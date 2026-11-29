@@ -9,7 +9,7 @@ import { OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryTransitionDto
 import { FunnelReportRepositoryQueryDto, funnelReportQuerySchema } from '../src/reports/reports.dto';
 import { LeadRepositoryAccessDto, QualificationFactRepositoryDto, createQualificationFactSchema, listQualificationFactsSchema } from '../src/leads/leads.dto';
 import { LEAD_QUALIFICATION_FACT_AUDIT_ACTION, LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_RESULT, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE } from '../src/leads/constants';
-import { ConversationControlDto, ConversationMessagesQueryDto, ConversationReadDto } from '../src/inbox/inbox.dto';
+import { ConversationControlDto, ConversationMessagesQueryDto, ConversationReadDto, ConversationRepositoryListDto } from '../src/inbox/inbox.dto';
 import { INBOX_COMMAND_RESULT } from '../src/inbox/inbox.constants';
 import { CampaignPerformanceRepositoryDto } from '../src/campaigns/campaigns.dto';
 import { CAMPAIGN_AUDIT, CAMPAIGN_ATTRIBUTABLE_DELIVERY_STATES, CAMPAIGN_DELIVERED_STATES, CAMPAIGN_MEETING_ACTIVITY_TYPE, CAMPAIGN_OUTBOX_STATUS, CAMPAIGN_OUTREACH_EVENT, CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX, CAMPAIGN_WON_OPPORTUNITY_STAGE } from '../src/campaigns/campaigns.constants';
@@ -399,6 +399,67 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
     expect(claim).toMatchObject({ id: conversationId, ownerUserId: ownerBId, automationMode: 'human' });
     expect(read).toMatchObject({ conversationId, lastReadAt: expect.any(String) });
     expect(crossOrganizationClaim).toBe(INBOX_COMMAND_RESULT.notFound);
+  });
+
+  it('keeps read and unread cursors aligned with the visible timeline order', async () => {
+    const conversationId = randomUUID();
+    const earlierVisibleMessageId = randomUUID();
+    const latestVisibleMessageId = randomUUID();
+    const [channel] = await database.select({ id: messagingChannels.id }).from(messagingChannels)
+      .where(and(eq(messagingChannels.organizationId, organizationAId), eq(messagingChannels.businessLineId, lineA1Id))).limit(1);
+    if (!channel) throw new Error('The active line channel fixture is missing.');
+    await database.insert(conversations).values({
+      id: conversationId,
+      organizationId: organizationAId,
+      provider: 'evolution',
+      externalConversationId: `read-order-${conversationId}`,
+      channelId: channel.id,
+    });
+    await database.insert(messages).values([
+      {
+        id: earlierVisibleMessageId,
+        organizationId: organizationAId,
+        conversationId,
+        direction: 'inbound',
+        actorType: 'contact',
+        bodyText: 'Earlier in the visible history',
+        occurredAt: new Date('2026-11-29T10:00:00.000Z'),
+        createdAt: new Date('2026-11-29T10:05:00.000Z'),
+      },
+      {
+        id: latestVisibleMessageId,
+        organizationId: organizationAId,
+        conversationId,
+        direction: 'inbound',
+        actorType: 'contact',
+        bodyText: 'Latest visible message',
+        occurredAt: new Date('2026-11-29T10:10:00.000Z'),
+        createdAt: new Date('2026-11-29T10:01:00.000Z'),
+      },
+    ]);
+
+    const visibleRead = await inboxRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerAId, latestVisibleMessageId));
+    expect(visibleRead).toMatchObject({ conversationId, lastReadAt: '2026-11-29T10:10:00.000Z' });
+    const unreadAfterVisibleCursor = await inboxRepository.list(new ConversationRepositoryListDto(organizationAId, ownerAId, true, { conversationId, unreadOnly: true, limit: 25, offset: 0 }));
+    expect(unreadAfterVisibleCursor.pagination.total).toBe(0);
+
+    const newestMessageId = randomUUID();
+    const newestMessageAt = new Date('2026-11-29T10:20:00.000Z');
+    await database.insert(messages).values({
+      id: newestMessageId,
+      organizationId: organizationAId,
+      conversationId,
+      direction: 'inbound',
+      actorType: 'contact',
+      bodyText: 'Newest visible message arrived out of order',
+      occurredAt: newestMessageAt,
+      createdAt: new Date('2026-11-29T10:03:00.000Z'),
+    });
+    const latestRead = await inboxRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerAId, null));
+    expect(latestRead).toMatchObject({ conversationId, lastReadAt: newestMessageAt.toISOString() });
+    const unreadAfterLatestCursor = await inboxRepository.list(new ConversationRepositoryListDto(organizationAId, ownerAId, true, { conversationId, unreadOnly: true, limit: 25, offset: 0 }));
+
+    expect(unreadAfterLatestCursor.pagination.total).toBe(0);
   });
 
   it('does not attribute a meeting on a pre-existing opportunity to an outbound campaign', async () => {

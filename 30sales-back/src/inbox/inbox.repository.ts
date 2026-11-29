@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, lte, notExists, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { accountPeople, accounts, agentSettings, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
@@ -433,7 +433,42 @@ export class InboxRepository {
   async list(input: ConversationRepositoryListDto): Promise<ConversationPageDto> {
     const conditions = [eq(conversations.organizationId, input.organizationId)];
     const accessibleBusinessLineIds = input.canManageAll ? null : await this.accessibleBusinessLineIds(input.organizationId, input.userId);
-    const firstUnreadMessageId = sql<string | null>`(select unread_message.id from messages unread_message left join conversation_reads conversation_read on conversation_read.organization_id = unread_message.organization_id and conversation_read.conversation_id = unread_message.conversation_id and conversation_read.user_id = ${input.userId} where unread_message.organization_id = ${input.organizationId} and unread_message.conversation_id = ${conversations.id} and unread_message.direction = 'inbound' and ((conversation_read.last_read_message_id is not null and (unread_message.created_at > conversation_read.last_read_at or (unread_message.created_at = conversation_read.last_read_at and unread_message.id > conversation_read.last_read_message_id))) or (conversation_read.last_read_message_id is null and unread_message.created_at > coalesce(conversation_read.last_read_at, 'epoch'::timestamptz))) order by unread_message.created_at asc, unread_message.id asc limit 1)`;
+    const firstUnreadMessageId = sql<string | null>`(
+      select unread_message.id
+      from messages unread_message
+      left join conversation_reads conversation_read
+        on conversation_read.organization_id = unread_message.organization_id
+        and conversation_read.conversation_id = unread_message.conversation_id
+        and conversation_read.user_id = ${input.userId}
+      left join messages read_cursor_message
+        on read_cursor_message.id = conversation_read.last_read_message_id
+        and read_cursor_message.organization_id = conversation_read.organization_id
+        and read_cursor_message.conversation_id = conversation_read.conversation_id
+        and read_cursor_message.direction = 'inbound'
+      where unread_message.organization_id = ${input.organizationId}
+        and unread_message.conversation_id = ${conversations.id}
+        and unread_message.direction = 'inbound'
+        and (
+          (
+            conversation_read.last_read_message_id is not null
+            and (
+              unread_message.occurred_at > coalesce(read_cursor_message.occurred_at, conversation_read.last_read_at)
+              or (
+                unread_message.occurred_at = coalesce(read_cursor_message.occurred_at, conversation_read.last_read_at)
+                and unread_message.id > conversation_read.last_read_message_id
+              )
+            )
+          )
+          or (
+            conversation_read.last_read_message_id is null
+            and unread_message.created_at > coalesce(conversation_read.last_read_at, 'epoch'::timestamptz)
+          )
+        )
+      order by
+        case when conversation_read.last_read_message_id is null then unread_message.created_at else unread_message.occurred_at end asc,
+        unread_message.id asc
+      limit 1
+    )`;
     const unreadExists = sql<boolean>`${firstUnreadMessageId} is not null`;
     if (input.query.businessLineId) conditions.push(eq(messagingChannels.businessLineId, input.query.businessLineId));
     if (accessibleBusinessLineIds) conditions.push(inArray(messagingChannels.businessLineId, accessibleBusinessLineIds));
@@ -681,7 +716,7 @@ export class InboxRepository {
         // A null cursor marks the conversation through its latest inbound message.
         const [latestInbound] = await transaction.select({ id: messages.id }).from(messages)
           .where(and(eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId), eq(messages.direction, 'inbound')))
-          .orderBy(desc(messages.createdAt), desc(messages.id)).limit(1);
+          .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
         lastInboundMessageId = latestInbound?.id ?? null;
         if (!lastInboundMessageId) {
           const [current] = await transaction.select({ lastReadAt: conversationReads.lastReadAt }).from(conversationReads)
@@ -689,20 +724,27 @@ export class InboxRepository {
           return new ConversationReadResultDto(input.conversationId, current?.lastReadAt?.toISOString() ?? null);
         }
       }
-      const [message] = await transaction.select({ createdAt: messages.createdAt }).from(messages)
+      const [message] = await transaction.select({ occurredAt: messages.occurredAt }).from(messages)
         .where(and(eq(messages.id, lastInboundMessageId), eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId), eq(messages.direction, 'inbound'))).limit(1);
       if (!message) return 'invalid_message';
       const [current] = await transaction.select({ id: conversationReads.id, lastReadAt: conversationReads.lastReadAt, lastReadMessageId: conversationReads.lastReadMessageId }).from(conversationReads)
         .where(and(eq(conversationReads.organizationId, input.organizationId), eq(conversationReads.conversationId, input.conversationId), eq(conversationReads.userId, input.userId))).for('update').limit(1);
-      const lastReadAt = message.createdAt;
+      const lastReadAt = message.occurredAt;
       if (current?.lastReadMessageId) {
-        const [currentMessage] = await transaction.select({ createdAt: messages.createdAt }).from(messages)
+        const [currentMessage] = await transaction.select({ occurredAt: messages.occurredAt }).from(messages)
           .where(and(eq(messages.id, current.lastReadMessageId), eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId))).limit(1);
-        if (currentMessage && (currentMessage.createdAt > lastReadAt || (currentMessage.createdAt.getTime() === lastReadAt.getTime() && current.lastReadMessageId >= lastInboundMessageId))) {
-          return new ConversationReadResultDto(input.conversationId, current.lastReadAt?.toISOString() ?? currentMessage.createdAt.toISOString());
+        if (currentMessage && (currentMessage.occurredAt > lastReadAt || (currentMessage.occurredAt.getTime() === lastReadAt.getTime() && current.lastReadMessageId >= lastInboundMessageId))) {
+          return new ConversationReadResultDto(input.conversationId, currentMessage.occurredAt.toISOString());
         }
-      } else if (current?.lastReadAt && current.lastReadAt > lastReadAt) {
-        return new ConversationReadResultDto(input.conversationId, current.lastReadAt.toISOString());
+      } else if (current?.lastReadAt) {
+        // Rows created before the message cursor migration have only lastReadAt,
+        // which uses createdAt. Resolve that legacy cursor to its message before
+        // comparing it with the displayed timeline's occurredAt order.
+        const [legacyCursorMessage] = await transaction.select({ id: messages.id, occurredAt: messages.occurredAt }).from(messages)
+          .where(and(eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId), eq(messages.direction, 'inbound'), lte(messages.createdAt, current.lastReadAt))).orderBy(desc(messages.createdAt), desc(messages.id)).limit(1);
+        if (legacyCursorMessage && (legacyCursorMessage.occurredAt > lastReadAt || (legacyCursorMessage.occurredAt.getTime() === lastReadAt.getTime() && legacyCursorMessage.id >= lastInboundMessageId))) {
+          return new ConversationReadResultDto(input.conversationId, legacyCursorMessage.occurredAt.toISOString());
+        }
       }
       if (current) {
         await transaction.update(conversationReads).set({ lastReadAt, lastReadMessageId: lastInboundMessageId, updatedAt: new Date() }).where(and(eq(conversationReads.id, current.id), eq(conversationReads.organizationId, input.organizationId)));

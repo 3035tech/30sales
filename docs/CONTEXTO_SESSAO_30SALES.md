@@ -1,3 +1,10 @@
+## Destino Evolution privado bloqueado no envio — 29/11/2026
+
+- A tentativa para Sofia falhou no preflight SSRF, antes de qualquer chamada à Evolution: `TARGET_NOT_PUBLIC` no canal `a7f52ba0-7bf3-4204-8ce8-89f882a1117a`. As mensagens da interface são compatíveis com esse bloqueio; não indicam erro do frontend nem rejeição do provider.
+- Adicionada exceção operacional por hostname DNS exato em `EVOLUTION_ALLOWED_PRIVATE_HOSTS`. O guard de DNS só aceita endereços privados para hostnames explicitamente listados; a mesma exceção é aplicada à validação da URL na configuração global e nas credenciais. IPs literais, curingas e hostnames não listados seguem bloqueados.
+- Para liberar o envio no ambiente, identificar o hostname da URL Evolution cadastrada e configurar somente esse hostname na variável do backend, em seguida atualizar/reiniciar o deployment. A URL e a chave da integração não aparecem nos logs fornecidos, então essa configuração ainda não foi aplicada nem validada em produção.
+- `git diff --check` passou. Sem build ou testes automatizados nesta etapa.
+
 ## Atividade diária por vendedor e número — 28/11/2026
 
 - Implementado indicador “Meu ritmo de hoje” na página Hoje, com contagem separada de novos contatos diretos e conversas de dias anteriores continuadas, barras de progresso e metas por número.

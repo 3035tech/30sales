@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isAllowedPrivateEvolutionHost } from '../common/evolution-target-policy';
 import { CHANNEL_ASSISTANT_SCHEDULE_MODES, CHANNEL_CONNECTION_STATUSES, CHANNEL_OPERATION_MODES, CHANNEL_PROVIDER, CHANNEL_PROVIDERS, EVOLUTION_WEBHOOK_CONFIGURATION_STATUSES } from './channels.constants';
 import { CHANNEL_DAILY_MESSAGE_LIMIT_MAX, CHANNEL_DAILY_MESSAGE_LIMIT_MIN } from './channels.constants';
 import type { eventProcessingState } from '../db/schema';
@@ -66,7 +67,8 @@ export const channelCredentialsSchema = z.discriminatedUnion('provider', [evolut
   if (input.provider !== 'evolution') return;
   const url = new URL(input.baseUrl);
   const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!['https:', 'http:'].includes(url.protocol) || (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash || ['localhost', '127.0.0.1', '::1'].includes(hostname) || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal')) context.addIssue({ code: 'custom', path: ['baseUrl'], message: 'The Evolution API URL must be a secure HTTP(S) origin without credentials, query, or fragment.' });
+  const privateHostname = ['localhost', '127.0.0.1', '::1'].includes(hostname) || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal');
+  if (!['https:', 'http:'].includes(url.protocol) || (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash || (privateHostname && !isAllowedPrivateEvolutionHost(hostname))) context.addIssue({ code: 'custom', path: ['baseUrl'], message: 'The Evolution API URL must be a secure HTTP(S) origin without credentials, query, or fragment.' });
 });
 export type ChannelCredentialsDto = z.infer<typeof channelCredentialsSchema>;
 const configuredEvolutionCredentialsSchema = z.object({ provider: z.literal(CHANNEL_PROVIDER.evolution), webhookSecret: z.string().min(32).max(500).optional() }).strict();

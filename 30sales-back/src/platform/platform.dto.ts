@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isAllowedPrivateEvolutionHost } from '../common/evolution-target-policy';
 import { PLATFORM_AI_USAGE } from './platform.constants';
 import { PLATFORM_INVITABLE_ORGANIZATION_ROLES } from '../auth/authorization.constants';
 
@@ -27,7 +28,8 @@ export type PlatformAiUsageQueryDto = z.infer<typeof platformAiUsageQuerySchema>
 const validatePlatformEvolutionBaseUrl = (baseUrl: string, context: z.RefinementCtx) => {
   const url = new URL(baseUrl);
   const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!['https:', 'http:'].includes(url.protocol) || (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash || ['localhost', '127.0.0.1', '::1'].includes(hostname) || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal')) context.addIssue({ code: 'custom', path: ['baseUrl'], message: 'The Evolution API URL must be a secure HTTP(S) origin without credentials, query, or fragment.' });
+  const privateHostname = ['localhost', '127.0.0.1', '::1'].includes(hostname) || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal');
+  if (!['https:', 'http:'].includes(url.protocol) || (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash || (privateHostname && !isAllowedPrivateEvolutionHost(hostname))) context.addIssue({ code: 'custom', path: ['baseUrl'], message: 'The Evolution API URL must be a secure HTTP(S) origin without credentials, query, or fragment.' });
 };
 export const savePlatformEvolutionConfigurationSchema = z.object({ displayName: z.string().trim().min(2).max(100), baseUrl: z.string().url().max(2048), apiKey: z.string().trim().min(1).max(500) }).strict().superRefine((input, context) => validatePlatformEvolutionBaseUrl(input.baseUrl, context));
 export type SavePlatformEvolutionConfigurationDto = z.infer<typeof savePlatformEvolutionConfigurationSchema>;

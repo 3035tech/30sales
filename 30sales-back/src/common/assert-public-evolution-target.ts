@@ -1,5 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { isIP, type LookupFunction } from 'node:net';
+import { isAllowedPrivateEvolutionHost } from './evolution-target-policy';
 
 export class UnsafeExternalTargetError extends Error {
   constructor() {
@@ -11,15 +12,16 @@ export class UnsafeExternalTargetError extends Error {
 export async function assertPublicEvolutionTarget(baseUrl: string): Promise<void> {
   const url = new URL(baseUrl);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new UnsafeExternalTargetError();
-  const addresses = await resolvePublicAddresses(url.hostname.replace(/^\[|\]$/g, '').toLowerCase());
-  if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) throw new UnsafeExternalTargetError();
+  const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const addresses = await resolvePublicAddresses(hostname);
+  if (!addresses.length || (!isAllowedPrivateEvolutionHost(hostname) && addresses.some(({ address }) => isPrivateAddress(address)))) throw new UnsafeExternalTargetError();
 }
 
 /** Validate DNS only when Node opens a socket; pooled connections skip repeated DNS work. */
 export const lookupPublicEvolutionTarget: LookupFunction = (rawHostname, options, callback) => {
   const hostname = rawHostname.replace(/^\[|\]$/g, '').toLowerCase();
   void resolvePublicAddresses(hostname).then((addresses) => {
-    if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) throw new UnsafeExternalTargetError();
+    if (!addresses.length || (!isAllowedPrivateEvolutionHost(hostname) && addresses.some(({ address }) => isPrivateAddress(address)))) throw new UnsafeExternalTargetError();
     const family = options.family;
     const candidates = family ? addresses.filter((entry) => entry.family === family) : addresses;
     if (!candidates.length) throw new UnsafeExternalTargetError();

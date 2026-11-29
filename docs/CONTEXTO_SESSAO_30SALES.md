@@ -1,3 +1,10 @@
+## Hierarquia operacional da Central do closer — 29/11/2026
+
+- A fila principal agora exclui conversas não lidas por padrão; o contador persistente abre essa lista quando acionado. Isso evita que volume de conversas esconda tarefas, eventos e passagens que pedem ação.
+- Contadores são derivados da base completa carregada, sem mudar ao aplicar busca ou filtro; antes, eram calculados sobre as linhas já filtradas.
+- A faixa de indicadores virou compacta e o estado vazio explica que conversas não lidas continuam acessíveis. Textos pt-BR/en alinhados.
+- Alterações em `CloserQueueWorkspace.tsx`, `.css` e catálogo i18n. `git diff --check` passou; sem build ou teste visual nesta etapa.
+
 ## Restaurar Inbox no fim do histórico — 29/11/2026
 
 - A restauração guardava apenas `scrollTop` absoluto. Quando chegavam mensagens enquanto a conversa estava fechada, reabrir restaurava a posição antiga em vez do fim atualizado.
@@ -11,6 +18,12 @@
 - Os controles agora ocupam lados opostos: lead inbound com reação à direita e ações à esquerda; mensagem outbound da equipe com reação à esquerda e ações à direita.
 - Polimento: alvos de ação compactos com transição curta (respeitando movimento reduzido), camada acima das mensagens vizinhas, foco visível e menu de ações abrindo para dentro do balão em mensagens inbound.
 - Alteração local em `InboxWorkspace.css`; validar visualmente em tela estreita e desktop.
+- Ajuste seguinte com base na captura: o seletor de reação fica limitado a 228px com grade compacta; o diálogo de informações da mensagem fica limitado a 460px de largura e 420px de altura.
+
+## Exclusão local de mensagem no Inbox — 29/11/2026
+
+- “Apagar para mim” continua sendo individual e não chama o provider. A mensagem agora permanece como tombstone “Mensagem apagada para você”, com conteúdo/anexos/metadados redigidos na resposta da API e evento de auditoria tenant-scoped. A exclusão enviada pelo provider já aparece como “Mensagem apagada”.
+- Não existe comando de exclusão para todos no adapter atual; não apresentar essa opção até haver suporte/confirmação externa.
 
 ## Destino Evolution privado bloqueado no envio — 29/11/2026
 

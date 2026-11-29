@@ -9,7 +9,7 @@ import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationU
 import { hasOrganizationRole, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { OUTBOUND_MEDIA_ATTACHMENT_STATUS, OUTBOUND_MEDIA_ERROR } from './outbound-media.constants';
 import { CHANNEL_CONNECTION_ERROR, CHANNEL_MESSAGE_QUOTA_ERROR, CHANNEL_PROVIDER, CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../channels/channels.constants';
-import { INBOX_ACTIVE_CONVERSATION_STATUSES, INBOX_CONTACT_RECONCILIATION_AUDIT_ACTION, INBOX_CONTACT_RECONCILIATION_RESULT } from './inbox.constants';
+import { INBOX_ACTIVE_CONVERSATION_STATUSES, INBOX_CONTACT_RECONCILIATION_AUDIT_ACTION, INBOX_CONTACT_RECONCILIATION_RESULT, INBOX_MESSAGE_HIDDEN_AUDIT_ACTION } from './inbox.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants';
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
@@ -640,26 +640,31 @@ export class InboxRepository {
       ? Boolean((await database.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).limit(1))[0])
       : await this.canAccessConversationLine(input.organizationId, input.conversationId, input.userId);
     if (!canReadConversation) return null;
-    const rows = await database.select({ id: messages.id, externalMessageId: messages.externalMessageId, direction: messages.direction, actorType: messages.actorType, actorUserId: messages.actorUserId, actorName: authUser.name, bodyText: messages.bodyText, providerMetadata: messages.providerMetadata, transcriptText: messages.transcriptText, isDeleted: messages.isDeleted, deliveryState: messages.deliveryState, occurredAt: messages.occurredAt })
-      .from(messages).leftJoin(authUser, eq(authUser.id, messages.actorUserId)).where(and(eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), notExists(database.select({ id: messageHiddenForUsers.messageId }).from(messageHiddenForUsers).where(and(eq(messageHiddenForUsers.messageId, messages.id), eq(messageHiddenForUsers.organizationId, input.organizationId), eq(messageHiddenForUsers.userId, input.userId)))), input.search ? or(ilike(messages.bodyText, `%${input.search}%`), ilike(messages.transcriptText, `%${input.search}%`)) : undefined, input.search ? eq(messages.isDeleted, false) : undefined))
+    const hiddenForCurrentUser = exists(database.select({ id: messageHiddenForUsers.messageId }).from(messageHiddenForUsers).where(and(eq(messageHiddenForUsers.messageId, messages.id), eq(messageHiddenForUsers.organizationId, input.organizationId), eq(messageHiddenForUsers.userId, input.userId))));
+    const rows = await database.select({ id: messages.id, externalMessageId: messages.externalMessageId, direction: messages.direction, actorType: messages.actorType, actorUserId: messages.actorUserId, actorName: authUser.name, bodyText: messages.bodyText, providerMetadata: messages.providerMetadata, transcriptText: messages.transcriptText, isDeleted: messages.isDeleted, isHiddenForUser: hiddenForCurrentUser, deliveryState: messages.deliveryState, occurredAt: messages.occurredAt })
+      .from(messages).leftJoin(authUser, eq(authUser.id, messages.actorUserId)).where(and(eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), input.search ? notExists(database.select({ id: messageHiddenForUsers.messageId }).from(messageHiddenForUsers).where(and(eq(messageHiddenForUsers.messageId, messages.id), eq(messageHiddenForUsers.organizationId, input.organizationId), eq(messageHiddenForUsers.userId, input.userId)))) : undefined, input.search ? or(ilike(messages.bodyText, `%${input.search}%`), ilike(messages.transcriptText, `%${input.search}%`)) : undefined, input.search ? eq(messages.isDeleted, false) : undefined))
       .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(input.limit).offset(input.offset);
-    const attachmentRows = rows.length ? await database.select({ messageId: messageAttachments.messageId, id: messageAttachments.id, mediaType: messageAttachments.mediaType, mimeType: messageAttachments.mimeType, fileName: messageAttachments.fileName, sizeBytes: messageAttachments.sizeBytes, status: messageAttachments.status, attemptCount: messageAttachments.attemptCount, lastErrorCode: messageAttachments.lastErrorCode, lastErrorStage: messageAttachments.lastErrorStage })
-      .from(messageAttachments).where(and(eq(messageAttachments.organizationId, input.organizationId), inArray(messageAttachments.messageId, rows.map((row) => row.id)))) : [];
+    const visibleMessageIds = rows.filter((row) => !row.isHiddenForUser && !row.isDeleted).map((row) => row.id);
+    const attachmentRows = visibleMessageIds.length ? await database.select({ messageId: messageAttachments.messageId, id: messageAttachments.id, mediaType: messageAttachments.mediaType, mimeType: messageAttachments.mimeType, fileName: messageAttachments.fileName, sizeBytes: messageAttachments.sizeBytes, status: messageAttachments.status, attemptCount: messageAttachments.attemptCount, lastErrorCode: messageAttachments.lastErrorCode, lastErrorStage: messageAttachments.lastErrorStage })
+      .from(messageAttachments).where(and(eq(messageAttachments.organizationId, input.organizationId), inArray(messageAttachments.messageId, visibleMessageIds))) : [];
     const attachmentsByMessage = new Map<string, MessageAttachmentDto[]>();
     for (const attachment of attachmentRows) {
       const messageAttachmentsForRow = attachmentsByMessage.get(attachment.messageId);
       if (messageAttachmentsForRow) messageAttachmentsForRow.push(new MessageAttachmentDto(attachment.id, attachment.mediaType, attachment.mimeType, attachment.fileName, attachment.sizeBytes, attachment.status, attachment.attemptCount, attachment.lastErrorCode, attachment.lastErrorStage));
       else attachmentsByMessage.set(attachment.messageId, [new MessageAttachmentDto(attachment.id, attachment.mediaType, attachment.mimeType, attachment.fileName, attachment.sizeBytes, attachment.status, attachment.attemptCount, attachment.lastErrorCode, attachment.lastErrorStage)]);
     }
-    return rows.reverse().map((row) => new MessageRecordDto(row.id, row.direction, row.actorType, row.bodyText, row.deliveryState, row.occurredAt.toISOString(), row.actorUserId, row.actorName, attachmentsByMessage.get(row.id) ?? [], row.transcriptText, row.isDeleted, row.providerMetadata, row.externalMessageId));
+    return rows.reverse().map((row) => new MessageRecordDto(row.id, row.direction, row.actorType, row.isHiddenForUser || row.isDeleted ? null : row.bodyText, row.deliveryState, row.occurredAt.toISOString(), row.actorUserId, row.actorName, attachmentsByMessage.get(row.id) ?? [], row.isHiddenForUser || row.isDeleted ? null : row.transcriptText, row.isDeleted, row.isHiddenForUser || row.isDeleted ? null : row.providerMetadata, row.isHiddenForUser || row.isDeleted ? null : row.externalMessageId, row.isHiddenForUser));
   }
 
-  async hideMessageForUser(input: { organizationId: string; conversationId: string; messageId: string; userId: string }): Promise<boolean> {
-    if (!await this.canAccessConversationLine(input.organizationId, input.conversationId, input.userId)) return false;
-    const [message] = await database.select({ id: messages.id }).from(messages).where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId))).limit(1);
-    if (!message) return false;
-    await database.insert(messageHiddenForUsers).values({ ...input }).onConflictDoNothing();
-    return true;
+  async hideMessageForUser(input: { organizationId: string; conversationId: string; messageId: string; userId: string; correlationId: string | null; isPlatformOrganizationContext: boolean }): Promise<boolean> {
+    return database.transaction(async (transaction) => {
+      if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.userId, input.isPlatformOrganizationContext)) return false;
+      const [message] = await transaction.select({ id: messages.id }).from(messages).where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId))).limit(1);
+      if (!message) return false;
+      const [hidden] = await transaction.insert(messageHiddenForUsers).values({ organizationId: input.organizationId, messageId: input.messageId, userId: input.userId }).onConflictDoNothing().returning({ messageId: messageHiddenForUsers.messageId });
+      if (hidden) await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: INBOX_MESSAGE_HIDDEN_AUDIT_ACTION, entityType: 'message', entityId: input.messageId, correlationId: input.correlationId, afterState: { conversationId: input.conversationId, scope: 'user' } });
+      return true;
+    });
   }
 
   async markRead(input: ConversationReadDto): Promise<ConversationReadResultDto | 'not_found' | 'invalid_message'> {

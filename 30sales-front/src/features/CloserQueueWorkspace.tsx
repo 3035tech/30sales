@@ -223,7 +223,7 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
     finally { setAcceptingId('') }
   }
 
-  const items = useMemo(() => {
+  const allItems = useMemo(() => {
     const handoffByOpportunity = new Map(handoffs.map((handoff) => [handoff.opportunityId, handoff]))
     const ownedOpportunityIds = new Set(opportunities.filter((opportunity) => opportunity.ownerUserId === userId && !['won', 'lost'].includes(opportunity.stage)).map((opportunity) => opportunity.id))
     const waitingForFirstActivity = acceptedHandoffs.filter((handoff) => ownedOpportunityIds.has(handoff.opportunityId) && !handoff.firstActivityAt && handoff.acceptedAt)
@@ -255,8 +255,17 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
       return { id: `task:${task.id}`, kind: isOverdue ? 'overdue' as const : 'task' as const, accountName: task.accountName, contactName: task.contactName ?? '', title: task.title, context: isOverdue ? t('closerQueue.taskOverdueContext') : t('closerQueue.taskDueContext'), occurredAt: task.dueAt, deadline: task.dueAt, task }
     }))
     work.push(...unreadConversations.map((conversation) => ({ id: `conversation:${conversation.id}`, kind: 'unread_conversation' as const, accountName: conversation.accountName ?? conversation.channelName ?? conversation.provider, contactName: conversation.personName ?? '', title: t('closerQueue.unreadConversationTitle'), context: t('closerQueue.unreadConversationContext', { status: t(`inbox.status.${conversation.status}`) }), occurredAt: conversation.lastMessageAt ?? conversation.createdAt, deadline: null, conversation })))
+    return work
+  }, [handoffs, acceptedHandoffs, opportunities, closerEvents, openTasks, unreadConversations, userId, t, i18n.language])
+
+  const items = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase()
-    const filtered = work.filter((item) => (!kindFilter || (kindFilter === CLOSER_QUEUE_EVENT_FILTER ? Boolean(item.event) : kindFilter === CLOSER_QUEUE_TASK_FILTER ? Boolean(item.task) : kindFilter === CLOSER_QUEUE_UNREAD_FILTER ? Boolean(item.conversation) : item.kind === kindFilter)) && (!normalizedQuery || `${item.accountName} ${item.contactName} ${item.title} ${item.context}`.toLocaleLowerCase().includes(normalizedQuery)))
+    const filtered = allItems.filter((item) => {
+      const matchesKind = kindFilter
+        ? kindFilter === CLOSER_QUEUE_EVENT_FILTER ? Boolean(item.event) : kindFilter === CLOSER_QUEUE_TASK_FILTER ? Boolean(item.task) : kindFilter === CLOSER_QUEUE_UNREAD_FILTER ? Boolean(item.conversation) : item.kind === kindFilter
+        : item.kind !== 'unread_conversation'
+      return matchesKind && (!normalizedQuery || `${item.accountName} ${item.contactName} ${item.title} ${item.context}`.toLocaleLowerCase().includes(normalizedQuery))
+    })
     const priority: Record<WorkKind, number> = { handoff: 0, awaiting_first_activity: 0, lead_reply: 0, unread_conversation: 0, overdue: 1, task: 2, no_action: 3 }
     const direction = sortDirection === 'asc' ? 1 : -1
     return filtered.sort((left, right) => {
@@ -267,7 +276,7 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
       if (sortKey === 'deadline') comparison = (left.deadline ? new Date(left.deadline).getTime() : Number.POSITIVE_INFINITY) - (right.deadline ? new Date(right.deadline).getTime() : Number.POSITIVE_INFINITY)
       return comparison * direction || (sortKey === 'priority' ? new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime() : 0) || left.id.localeCompare(right.id)
     })
-  }, [handoffs, acceptedHandoffs, opportunities, closerEvents, openTasks, unreadConversations, query, kindFilter, sortKey, sortDirection, userId, t])
+  }, [allItems, query, kindFilter, sortKey, sortDirection])
 
   const columns: DataTableColumn<WorkItem, SortKey>[] = [
     { id: 'priority', label: t('closerQueue.columns.priority'), render: (item) => <span className={`closer-priority closer-priority-${item.event?.priority ?? item.kind}`}>{item.event?.priority === 'urgent' ? <ShieldAlert size={14} /> : item.task ? <ListTodo size={14} /> : item.conversation ? <MessageCircle size={14} /> : item.kind === 'handoff' || item.kind === 'lead_reply' ? <UserRoundCheck size={14} /> : <Clock3 size={14} />}{item.event ? t(`closerEventKinds.${item.event.eventType}`) : t(`closerQueue.kinds.${item.kind}`)}</span> },
@@ -288,24 +297,40 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
     { id: 'deadline', label: t('closerQueue.columns.deadline'), render: (item) => <span className="closer-deadline">{item.deadline ? <>{dateLabel(item.deadline)}{item.kind === 'overdue' && <small>{t(item.task ? 'tasks.overdue' : 'closerSlaSettings.overdue')}</small>}</> : '—'}</span> },
   ]
   const summaryValue = (value: number) => !hasLoadedQueueRef.current || queueLoadFailed || summaryLoadFailed ? '—' : value
-  const handoffCount = items.filter((item) => item.kind === 'handoff').length
-  const waitingFirstActivityCount = items.filter((item) => item.kind === 'awaiting_first_activity').length
-  const replyCount = items.filter((item) => Boolean(item.event)).length
-  const overdueCount = items.filter((item) => item.kind === 'overdue').length
-  const noActionCount = items.filter((item) => item.kind === 'no_action').length
-  const openTaskCount = items.filter((item) => Boolean(item.task)).length
-  const unreadConversationCount = items.filter((item) => Boolean(item.conversation)).length
+  const handoffCount = allItems.filter((item) => item.kind === 'handoff').length
+  const waitingFirstActivityCount = allItems.filter((item) => item.kind === 'awaiting_first_activity').length
+  const replyCount = allItems.filter((item) => Boolean(item.event)).length
+  const overdueCount = allItems.filter((item) => item.kind === 'overdue').length
+  const noActionCount = allItems.filter((item) => item.kind === 'no_action').length
+  const openTaskCount = allItems.filter((item) => Boolean(item.task)).length
+  const unreadConversationCount = allItems.filter((item) => Boolean(item.conversation)).length
+  const actionItemCount = allItems.filter((item) => item.kind !== 'unread_conversation').length
   const pageRows = items.slice(offset, offset + limit)
-  const emptyState = <div><strong>{error || t('closerQueue.empty')}</strong></div>
+  const emptyState = <div><strong>{error || (!kindFilter && unreadConversationCount > 0 ? t('closerQueue.emptyWithUnread') : t('closerQueue.empty'))}</strong></div>
 
   return <section className="closer-queue-page">
     <header className="closer-queue-heading"><div><p className="eyebrow">{t('closerQueue.eyebrow')}</p><h2>{t('closerQueue.title')}</h2><p className="muted">{t('closerQueue.description')}</p></div><Button className={`refresh${refreshing ? ' is-refreshing' : ''}`} aria-busy={refreshing ? 'true' : undefined} type="button" onClick={requestRefresh} aria-label={t('closerQueue.refresh')}><RefreshCw size={16} /></Button></header>
     {slaNotifications.length > 0 && <section className="closer-sla-notifications" aria-label={t('closerSlaSettings.notifications.title')}><h3>{t('closerSlaSettings.notifications.title')}</h3>{slaNotifications.map((notification) => <article key={notification.id}><div><strong>{t(`closerSlaSettings.notifications.${notification.notificationType === 'closer_event_sla_escalated' ? 'escalated' : 'overdue'}`)}</strong><span>{notification.accountName ?? notification.summary}</span><small>{t(`closerEventTypes.${notification.eventType}`)} · {dateLabel(notification.dueAt)}</small></div><Button type="button" disabled={Boolean(acceptingId)} onClick={() => void openSlaNotification(notification)}>{t('closerQueue.openConversation')}<ArrowRight size={13} /></Button></article>)}</section>}
+    <div className="closer-queue-focus">
+      <div className="closer-queue-focus-copy">
+        <div><h3>{t('closerQueue.actionHeading')}</h3><span className="closer-action-count">{summaryValue(actionItemCount)}</span></div>
+        <p>{t('closerQueue.actionHint')}</p>
+      </div>
+      <Button
+        type="button"
+        className={`closer-unread-link${kindFilter === CLOSER_QUEUE_UNREAD_FILTER ? ' is-active' : ''}`}
+        aria-pressed={kindFilter === CLOSER_QUEUE_UNREAD_FILTER}
+        onClick={() => { setKindFilter((current) => current === CLOSER_QUEUE_UNREAD_FILTER ? '' : CLOSER_QUEUE_UNREAD_FILTER); setOffset(0) }}
+      >
+        <MessageCircle size={16} />
+        <span>{t('closerQueue.unreadCountLabel', { count: summaryValue(unreadConversationCount) })}</span>
+        <ArrowRight size={15} />
+      </Button>
+    </div>
     <div className="closer-queue-summary" role="group" aria-label={t('closerQueue.summary.label')}>
       <Button type="button" className={`summary-handoffs${kindFilter === 'handoff' ? ' is-active' : ''}`} aria-pressed={kindFilter === 'handoff'} onClick={() => { setKindFilter((current) => current === 'handoff' ? '' : 'handoff'); setOffset(0) }}><span><UserRoundCheck size={15} />{t('closerQueue.summary.handoffs')}</span><strong>{summaryValue(handoffCount)}</strong></Button>
       <Button type="button" className={`summary-replies${kindFilter === CLOSER_QUEUE_EVENT_FILTER ? ' is-active' : ''}`} aria-pressed={kindFilter === CLOSER_QUEUE_EVENT_FILTER} onClick={() => { setKindFilter((current) => current === CLOSER_QUEUE_EVENT_FILTER ? '' : CLOSER_QUEUE_EVENT_FILTER); setOffset(0) }}><span><MessageCircle size={15} />{t('closerEventActions.eventsSummary')}</span><strong>{summaryValue(replyCount)}</strong></Button>
       <Button type="button" className={kindFilter === CLOSER_QUEUE_TASK_FILTER ? 'summary-tasks is-active' : 'summary-tasks'} aria-pressed={kindFilter === CLOSER_QUEUE_TASK_FILTER} onClick={() => { setKindFilter((current) => current === CLOSER_QUEUE_TASK_FILTER ? '' : CLOSER_QUEUE_TASK_FILTER); setOffset(0) }}><span><ListTodo size={15} />{t('closerQueue.summary.openTasks')}</span><strong>{summaryValue(openTaskCount)}</strong></Button>
-      <Button type="button" className={kindFilter === CLOSER_QUEUE_UNREAD_FILTER ? 'summary-unread is-active' : 'summary-unread'} aria-pressed={kindFilter === CLOSER_QUEUE_UNREAD_FILTER} onClick={() => { setKindFilter((current) => current === CLOSER_QUEUE_UNREAD_FILTER ? '' : CLOSER_QUEUE_UNREAD_FILTER); setOffset(0) }}><span><MessageCircle size={15} />{t('closerQueue.summary.unreadConversations')}</span><strong>{summaryValue(unreadConversationCount)}</strong></Button>
       <Button type="button" className={`summary-overdue${kindFilter === 'overdue' ? ' is-active' : ''}`} aria-pressed={kindFilter === 'overdue'} onClick={() => { setKindFilter((current) => current === 'overdue' ? '' : 'overdue'); setOffset(0) }}><span><Clock3 size={15} />{t('closerQueue.summary.overdue')}</span><strong>{summaryValue(overdueCount)}</strong></Button>
       <Button type="button" className={`summary-waiting${kindFilter === 'awaiting_first_activity' ? ' is-active' : ''}`} aria-pressed={kindFilter === 'awaiting_first_activity'} onClick={() => { setKindFilter((current) => current === 'awaiting_first_activity' ? '' : 'awaiting_first_activity'); setOffset(0) }}><span><Clock3 size={15} />{t('closerQueue.summary.waitingFirstActivity')}</span><strong>{summaryValue(waitingFirstActivityCount)}</strong></Button>
       <Button type="button" className={kindFilter === 'no_action' ? 'is-active' : ''} aria-pressed={kindFilter === 'no_action'} onClick={() => { setKindFilter((current) => current === 'no_action' ? '' : 'no_action'); setOffset(0) }}><span><ShieldAlert size={15} />{t('closerQueue.summary.noAction')}</span><strong>{summaryValue(noActionCount)}</strong></Button>

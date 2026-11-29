@@ -47,7 +47,7 @@
 .inbox-message-actions .inbox-message-action-menu>div>button:hover { background:#f1f5f9; }
 .inbox-message-action-menu-items>.inbox-message-reaction-menu>summary { display:flex; width:100%; min-height:34px; justify-content:flex-start; gap:9px; padding:0 9px; border-radius:6px; color:#344054; font-size:var(--font-size-sm); cursor:pointer; }
 .inbox-message-action-menu-items>.inbox-message-reaction-menu>summary:hover,.inbox-message-action-menu-items>.inbox-message-reaction-menu[open]>summary { background:#f1f5f9; }
-.inbox-message-actions .inbox-message-reaction-menu>.inbox-message-reaction-picker { top:calc(100% + 7px); right:auto; bottom:auto; left:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(28px,34px)); gap:2px; width:min(max-content, var(--reaction-picker-max-width, calc(100vw - 24px))); max-width:calc(100vw - 24px); max-height:min(238px, var(--reaction-picker-max-height, calc(100dvh - 24px))); overflow-y:auto; padding:6px; }
+.inbox-message-actions .inbox-message-reaction-menu>.inbox-message-reaction-picker { top:calc(100% + 7px); right:auto; bottom:auto; left:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(28px,34px)); gap:2px; width:min(228px, var(--reaction-picker-max-width, calc(100vw - 24px))); max-width:min(228px, calc(100vw - 24px)); max-height:min(238px, var(--reaction-picker-max-height, calc(100dvh - 24px))); overflow-y:auto; padding:6px; }
 .inbox-message-actions .inbox-message-reaction-menu[data-placement="above"]>.inbox-message-reaction-picker { top:auto; bottom:calc(100% + 7px); }
 .inbox-message-actions .inbox-message-reaction-menu[data-align="right"]>.inbox-message-reaction-picker { right:0; left:auto; }
 .inbox-message-actions .inbox-message-reaction-menu>.inbox-message-reaction-picker>button { width:34px; height:34px; padding:0; font-size:20px; }
@@ -344,6 +344,10 @@
 .inbox-selection-toolbar strong { margin-right:auto; font-size:var(--font-size-sm); }
 .inbox-selection-toolbar button { flex:0 0 auto; min-height:30px; }
 .inbox-message-info-list { display:grid; gap:14px; margin:0; }
+.ui-modal.inbox-message-info-modal { grid-template-rows:auto auto; width:min(460px,calc(100vw - 32px)); max-height:min(80dvh,420px); }
+.inbox-message-info-modal .ui-modal-header { padding:16px 20px; }
+.inbox-message-info-modal .ui-modal-body { padding:14px 20px 18px; }
+.inbox-message-info-list { gap:10px; }
 .inbox-message-info-list>div { display:grid; gap:4px; }
 .inbox-message-info-list dt { color:#64748b; font-size:var(--font-size-xs); }
 .inbox-message-info-list dd { margin:0; color:#344054; font-size:var(--font-size-sm); overflow-wrap:anywhere; }

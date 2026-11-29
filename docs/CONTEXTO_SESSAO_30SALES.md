@@ -1,3 +1,15 @@
+## Restaurar Inbox no fim do histórico — 29/11/2026
+
+- A restauração guardava apenas `scrollTop` absoluto. Quando chegavam mensagens enquanto a conversa estava fechada, reabrir restaurava a posição antiga em vez do fim atualizado.
+- A posição por conversa agora registra também se o usuário estava no fim. Ao reabrir, esse estado rola até o fim atual; posições intermediárias continuam sendo preservadas e a regra de primeiro item não lido continua valendo quando não há posição salva.
+- Ao chegar ao fim, a leitura avança no backend até a mensagem inbound mais recente; a lista e o contador global de conversas não lidas são atualizados após confirmação.
+- Alteração local em `InboxWorkspace.tsx`; `git diff --check` passou. Sem build ou testes automatizados nesta etapa.
+
+## Ações e seletor de reação no Inbox — 29/11/2026
+
+- Removida a contenção de pintura `content-visibility:auto` dos balões, que podia recortar os controles posicionados para fora deles. Em telas estreitas, os balões reservam espaço lateral para as ações; o seletor adapta as colunas à largura disponível e ganha camada/foco visível ao abrir.
+- Alteração local em `InboxWorkspace.css`; validar visualmente em tela estreita e desktop.
+
 ## Destino Evolution privado bloqueado no envio — 29/11/2026
 
 - A tentativa para Sofia falhou no preflight SSRF, antes de qualquer chamada à Evolution: `TARGET_NOT_PUBLIC` no canal `a7f52ba0-7bf3-4204-8ce8-89f882a1117a`. As mensagens da interface são compatíveis com esse bloqueio; não indicam erro do frontend nem rejeição do provider.

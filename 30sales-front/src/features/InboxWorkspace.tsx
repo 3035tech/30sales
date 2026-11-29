@@ -379,12 +379,16 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const audioCancelRequestedRef = useRef(false)
   const conversationQueueRef = useRef<HTMLElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
-  const messageScrollPositionsRef = useRef<Map<string, number>>(new Map())
+  const messageScrollPositionsRef = useRef<Map<string, { top: number; atBottom: boolean }>>(new Map())
   const messageScrollRestoreKeyRef = useRef('')
   const isAtBottomRef = useRef(true)
   const [showScrollButton, setShowScrollButton] = useState(false)
   const [scrollAwayCount, setScrollAwayCount] = useState(0)
   const prevMessageCountRef = useRef(0)
+  const saveMessageScrollPosition = useCallback((conversationId: string, search: string, container: HTMLDivElement) => {
+    const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 80
+    messageScrollPositionsRef.current.set(`${conversationId}:${search}`, { top: container.scrollTop, atBottom })
+  }, [])
   const hiddenMessageIdsRef = useRef<Set<string>>(new Set())
   const [olderMessagesAvailable, setOlderMessagesAvailable] = useState(false)
   const [olderMessagesOffset, setOlderMessagesOffset] = useState(0)
@@ -523,8 +527,9 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     if (!container) return
     const restoreKey = `${selectedId}:${messageSearch}`
     if (messageScrollRestoreKeyRef.current !== restoreKey) {
-      const savedScrollTop = messageScrollPositionsRef.current.get(restoreKey)
-      if (savedScrollTop !== undefined) container.scrollTop = Math.min(savedScrollTop, Math.max(0, container.scrollHeight - container.clientHeight))
+      const savedPosition = messageScrollPositionsRef.current.get(restoreKey)
+      if (savedPosition?.atBottom) container.scrollTop = container.scrollHeight
+      else if (savedPosition) container.scrollTop = Math.min(savedPosition.top, Math.max(0, container.scrollHeight - container.clientHeight))
       else if (!messageSearch && selected?.firstUnreadMessageId) {
         const unreadMessage = container.querySelector<HTMLElement>(`[data-message-id="${selected.firstUnreadMessageId}"]`)
         if (unreadMessage) container.scrollTop = Math.max(0, unreadMessage.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 24)
@@ -532,7 +537,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       } else container.scrollTop = container.scrollHeight
       messageScrollRestoreKeyRef.current = restoreKey
     }
-    messageScrollPositionsRef.current.set(restoreKey, container.scrollTop)
+    saveMessageScrollPosition(selectedId, messageSearch, container)
     const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 80
     isAtBottomRef.current = atBottom
     setShowScrollButton(!atBottom)
@@ -700,14 +705,18 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     const container = messagesContainerRef.current
     if (!selectedId || messagesConversationId !== selectedId || document.visibilityState !== 'visible' || !container) return
     const bounds = container.getBoundingClientRect()
+    const isAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 80
     const visibleInbound = [...container.querySelectorAll<HTMLElement>('.inbox-message[data-direction="inbound"][data-message-id]')]
       .filter((message) => { const rect = message.getBoundingClientRect(); return rect.bottom > bounds.top && rect.top < bounds.bottom })
     const lastVisible = visibleInbound.at(-1)?.dataset.messageId
     if (!lastVisible) return
-    const cursor = `${selectedId}:${lastVisible}`
+    const cursor = `${selectedId}:${lastVisible}:${isAtBottom ? 'latest' : 'visible'}`
     if (readCursorKey.current === cursor) return
     readCursorKey.current = cursor
-    api.inbox.markRead(selectedId, lastVisible).then(() => {
+    // At the end of the thread, let the server advance through its newest inbound
+    // message. This also clears the unread badge when several messages arrived
+    // while the conversation was open.
+    api.inbox.markRead(selectedId, isAtBottom ? null : lastVisible).then(() => {
       refreshAfterConversationRead(selectedId)
     }).catch(() => { readCursorKey.current = ''; setError(t('inbox.readFailed')) })
   }
@@ -1137,14 +1146,14 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     markVisibleMessagesRead()
     const container = messagesContainerRef.current
     if (!container) return
-    if (selectedId && messagesConversationId === selectedId) messageScrollPositionsRef.current.set(`${selectedId}:${messageSearch}`, container.scrollTop)
+    if (selectedId && messagesConversationId === selectedId) saveMessageScrollPosition(selectedId, messageSearch, container)
     const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 80
     isAtBottomRef.current = atBottom
     if (atBottom) { setShowScrollButton(false); setScrollAwayCount(0) } else setShowScrollButton(true)
   }
   const selectConversation = (conversationId: string) => {
     const container = messagesContainerRef.current
-    if (container && selectedId && messagesConversationId === selectedId) messageScrollPositionsRef.current.set(`${selectedId}:${messageSearch}`, container.scrollTop)
+    if (container && selectedId && messagesConversationId === selectedId) saveMessageScrollPosition(selectedId, messageSearch, container)
     setSelectedId(conversationId)
     if (window.matchMedia('(max-width: 760px)').matches) conversationThreadRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
   }

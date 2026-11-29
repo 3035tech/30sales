@@ -8,6 +8,8 @@
 ## Ações e seletor de reação no Inbox — 29/11/2026
 
 - Removida a contenção de pintura `content-visibility:auto` dos balões, que podia recortar os controles posicionados para fora deles. Em telas estreitas, os balões reservam espaço lateral para as ações; o seletor adapta as colunas à largura disponível e ganha camada/foco visível ao abrir.
+- Os controles agora ocupam lados opostos: lead inbound com reação à direita e ações à esquerda; mensagem outbound da equipe com reação à esquerda e ações à direita.
+- Polimento: alvos de ação compactos com transição curta (respeitando movimento reduzido), camada acima das mensagens vizinhas, foco visível e menu de ações abrindo para dentro do balão em mensagens inbound.
 - Alteração local em `InboxWorkspace.css`; validar visualmente em tela estreita e desktop.
 
 ## Destino Evolution privado bloqueado no envio — 29/11/2026

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { evolutionFetch } from '../common/evolution-http-client';
-import { assertPublicEvolutionTarget } from '../common/assert-public-evolution-target';
+import { assertPublicEvolutionTarget, UnsafeExternalTargetError } from '../common/assert-public-evolution-target';
 import { readLimitedJsonResponse } from '../common/read-limited-json-response';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import type { ChannelCredentialsDto } from '../channels/channels.dto';
@@ -101,10 +101,25 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
 
   private async post(url: string, body: unknown, headers: Record<string, string>, timeout = 15_000, context?: MessagingAdapterContext): Promise<ProviderSendResult> {
     if (!body) return { deliveryState: 'failed', externalMessageId: null };
-    try { await assertPublicEvolutionTarget(url) } catch { return { deliveryState: 'failed', externalMessageId: null }; }
+    try { await assertPublicEvolutionTarget(url); } catch (error) {
+      this.logTargetPreflightFailure(url, context, error);
+      return { deliveryState: 'failed', externalMessageId: null };
+    }
     let response: Response;
     try { response = await evolutionFetch(url, { method: 'POST', headers: { ...headers, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout), redirect: 'error' }); }
-    catch { return { deliveryState: 'unknown', externalMessageId: null }; }
+    catch (error) {
+      this.logger.warn(JSON.stringify({
+        event: 'whatsapp_provider_transport_failure',
+        provider: this.provider,
+        endpoint: this.endpointName(url),
+        errorCode: this.safeErrorCode(error),
+        organizationId: context?.organizationId,
+        channelId: context?.channelId,
+        messageId: context?.messageId,
+        correlationId: context?.correlationId,
+      }));
+      return { deliveryState: 'unknown', externalMessageId: null };
+    }
     if (!response.ok) {
       await this.logProviderRejection(response, url, context);
       return { deliveryState: response.status >= 500 ? 'unknown' : 'failed', externalMessageId: null };
@@ -115,10 +130,25 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
   }
 
   private async postForm(url: string, body: FormData, headers: Record<string, string>, timeout: number, context?: MessagingAdapterContext): Promise<ProviderSendResult> {
-    try { await assertPublicEvolutionTarget(url) } catch { return { deliveryState: 'failed', externalMessageId: null }; }
+    try { await assertPublicEvolutionTarget(url); } catch (error) {
+      this.logTargetPreflightFailure(url, context, error);
+      return { deliveryState: 'failed', externalMessageId: null };
+    }
     let response: Response;
     try { response = await evolutionFetch(url, { method: 'POST', headers: { ...headers, accept: 'application/json' }, body, signal: AbortSignal.timeout(timeout), redirect: 'error' }); }
-    catch { return { deliveryState: 'unknown', externalMessageId: null }; }
+    catch (error) {
+      this.logger.warn(JSON.stringify({
+        event: 'whatsapp_provider_transport_failure',
+        provider: this.provider,
+        endpoint: this.endpointName(url),
+        errorCode: this.safeErrorCode(error),
+        organizationId: context?.organizationId,
+        channelId: context?.channelId,
+        messageId: context?.messageId,
+        correlationId: context?.correlationId,
+      }));
+      return { deliveryState: 'unknown', externalMessageId: null };
+    }
     if (!response.ok) {
       await this.logProviderRejection(response, url, context);
       return { deliveryState: response.status >= 500 ? 'unknown' : 'failed', externalMessageId: null };
@@ -136,11 +166,10 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
   private async logProviderRejection(response: Response, url: string, context?: MessagingAdapterContext): Promise<void> {
     const result = await readLimitedJsonResponse(response, MAX_PROVIDER_RESPONSE_BYTES);
     const code = result.ok ? this.readProviderErrorCode(result.payload) : null;
-    const endpoint = new URL(url).pathname.split('/').slice(-2, -1)[0] ?? 'unknown';
     this.logger.warn(JSON.stringify({
       event: 'whatsapp_provider_rejection',
       provider: this.provider,
-      endpoint,
+      endpoint: this.endpointName(url),
       status: response.status,
       providerErrorCode: code,
       responseParsed: result.ok,
@@ -149,6 +178,28 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
       messageId: context?.messageId,
       correlationId: context?.correlationId,
     }));
+  }
+
+  private logTargetPreflightFailure(url: string, context: MessagingAdapterContext | undefined, error: unknown): void {
+    this.logger.warn(JSON.stringify({
+      event: 'whatsapp_target_preflight_failure',
+      provider: this.provider,
+      endpoint: this.endpointName(url),
+      errorCode: error instanceof UnsafeExternalTargetError ? 'TARGET_NOT_PUBLIC' : this.safeErrorCode(error),
+      organizationId: context?.organizationId,
+      channelId: context?.channelId,
+      messageId: context?.messageId,
+      correlationId: context?.correlationId,
+    }));
+  }
+
+  private endpointName(url: string): string {
+    return new URL(url).pathname.split('/').slice(-2, -1)[0] ?? 'unknown';
+  }
+
+  private safeErrorCode(error: unknown): string {
+    if (typeof error !== 'object' || error === null || !('code' in error) || typeof error.code !== 'string') return 'REQUEST_FAILED';
+    return /^[A-Z0-9_]{1,40}$/.test(error.code) ? error.code : 'REQUEST_FAILED';
   }
 
   private readProviderErrorCode(payload: unknown): string | number | null {

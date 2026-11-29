@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { lookup } from 'dns/promises';
 import type { MessageEvent } from '@nestjs/common';
 import { Observable } from 'rxjs';
@@ -61,6 +61,7 @@ const profilePictureRequests = new Map<string, Promise<void>>();
 
 @Injectable()
 export class InboxService {
+  private readonly logger = new Logger(InboxService.name);
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: InboxRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly realtime: InboxRealtimeService, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage, private readonly profilePictures: EvolutionProfilePictureAdapter, private readonly evolutionLabels: EvolutionLabelsAdapter) {}
 
   async profilePicture(request: ApiRequestDto, conversationId: string): Promise<{ stream: Awaited<ReturnType<MediaStorage['read']>>; mimeType: string }> {
@@ -330,14 +331,23 @@ export class InboxService {
     }
     try {
       const credentials = await this.credentialResolver.resolve(organizationId, prepared.channelId, prepared.credentials);
-      if (credentials.provider !== prepared.provider) throw new Error('Channel credential provider mismatch.');
+      if (credentials.provider !== prepared.provider) throw new Error('CHANNEL_CREDENTIAL_PROVIDER_MISMATCH');
       const destination = { providerChannelId: prepared.providerChannelId, recipientPhone: prepared.recipientPhone, credentials, organizationId, channelId: prepared.channelId, messageId: prepared.message.id, correlationId };
       delivery = contact
         ? await this.messagingAdapters.sendContact({ ...destination, contact })
         : media
           ? await this.messagingAdapters.sendMedia({ ...destination, bodyText: bodyText ?? '', media })
           : await this.messagingAdapters.sendText({ ...destination, bodyText: bodyText ?? '', targetMessage: prepared.targetMessage, mode });
-    } catch {
+    } catch (error) {
+      this.logger.error(JSON.stringify({
+        event: 'whatsapp_send_execution_failure',
+        provider: prepared.provider,
+        errorCode: error instanceof Error && /^[A-Z0-9_]{1,40}$/.test(error.message) ? error.message : error instanceof Error ? error.name : 'SEND_EXECUTION_FAILED',
+        organizationId,
+        channelId: prepared.channelId,
+        messageId: prepared.message.id,
+        correlationId,
+      }));
       delivery = { deliveryState: 'failed', externalMessageId: null };
     }
     const updated = await this.repository.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.message.id, userId, delivery.deliveryState, delivery.externalMessageId, correlationId));

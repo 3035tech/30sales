@@ -45,9 +45,10 @@ export class AttachmentsRepository {
   }
 
   async markFailed(input: MediaAttachmentWorkDto, errorCode: string, errorStage: string): Promise<void> {
-    const terminal = input.attemptCount >= 5 || ['MEDIA_SIZE_LIMIT_EXCEEDED', 'MEDIA_CHECKSUM_MISMATCH', 'MEDIA_SOURCE_INVALID'].includes(errorCode);
+    const circuitOpen = errorCode === 'MEDIA_PROVIDER_CIRCUIT_OPEN';
+    const terminal = !circuitOpen && (input.attemptCount >= 5 || ['MEDIA_SIZE_LIMIT_EXCEEDED', 'MEDIA_CHECKSUM_MISMATCH', 'MEDIA_SOURCE_INVALID'].includes(errorCode));
     const shouldNotify = terminal && !['MEDIA_SOURCE_INVALID', 'MEDIA_SIZE_LIMIT_EXCEEDED', 'MEDIA_CHECKSUM_MISMATCH'].includes(errorCode);
-    const retryDelaySeconds = Math.min(300, 5 * 2 ** (input.attemptCount - 1));
+    const retryDelaySeconds = circuitOpen ? 300 : Math.min(300, 5 * 2 ** (input.attemptCount - 1));
     await database.transaction(async (transaction) => {
       await transaction.update(messageAttachments).set({ status: terminal ? 'failed' : 'pending', availableAt: new Date(Date.now() + retryDelaySeconds * 1000), lockedUntil: null, lastErrorCode: errorCode, lastErrorStage: errorStage, updatedAt: new Date() })
         .where(and(eq(messageAttachments.id, input.id), eq(messageAttachments.organizationId, input.organizationId), eq(messageAttachments.status, 'processing')));

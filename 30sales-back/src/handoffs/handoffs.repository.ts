@@ -10,9 +10,14 @@ import { findLineDefaultPipelineId } from '../opportunities/line-default-pipelin
 
 const requester = alias(user, 'handoff_requester');
 const closer = alias(user, 'handoff_closer');
-type HandoffRow = { id: string; opportunityId: string; conversationId: string | null; leadId: string; opportunityName: string; accountName: string; contactName: string | null; status: string; reason: string; evidence: string; confirmedFacts: string[]; unknowns: string[]; nextStep: string; nextStepAt: Date; requestedByName: string; closerName: string | null; returnReason: string | null; requestedAt: Date; acceptedAt: Date | null; firstActivityAt: Date | null };
+type HandoffRow = { id: string; opportunityId: string; conversationId: string | null; leadId: string; opportunityName: string; accountName: string; contactName: string | null; status: string; reason: string; evidence: string; confirmedFacts: string[]; unknowns: string[]; nextStep: string; nextStepAt: Date; requestedByName: string; closerName: string | null; returnReason: string | null; requestedAt: Date; acceptedAt: Date | null; firstActivityAt: Date | string | null };
+function toIsoTimestamp(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) throw new Error('Invalid first customer activity timestamp returned by database.');
+  return date.toISOString();
+}
 function mapHandoff(row: HandoffRow): HandoffRecordDto {
-  return new HandoffRecordDto(row.id, row.opportunityId, row.conversationId, row.leadId, row.opportunityName, row.accountName, row.contactName, handoffStatusSchema.parse(row.status), row.reason, row.evidence, row.confirmedFacts, row.unknowns, row.nextStep, row.nextStepAt.toISOString(), row.requestedByName, row.closerName, row.returnReason, row.requestedAt.toISOString(), row.acceptedAt?.toISOString() ?? null, row.firstActivityAt?.toISOString() ?? null);
+  return new HandoffRecordDto(row.id, row.opportunityId, row.conversationId, row.leadId, row.opportunityName, row.accountName, row.contactName, handoffStatusSchema.parse(row.status), row.reason, row.evidence, row.confirmedFacts, row.unknowns, row.nextStep, row.nextStepAt.toISOString(), row.requestedByName, row.closerName, row.returnReason, row.requestedAt.toISOString(), row.acceptedAt?.toISOString() ?? null, row.firstActivityAt ? toIsoTimestamp(row.firstActivityAt) : null);
 }
 
 function leadLineMembershipCondition(organizationId: string, userId: string, canManageAll: boolean): SQL | undefined {
@@ -33,7 +38,7 @@ function handoffLineMembershipCondition(organizationId: string, userId: string, 
     .where(and(eq(opportunities.id, handoffs.opportunityId), eq(opportunities.organizationId, organizationId), eq(authMember.userId, userId), eq(businessLines.status, 'active'))));
 }
 
-const firstCustomerActivityAt = sql<Date | null>`(
+const firstCustomerActivityAt = sql<Date | string | null>`(
   select min(first_activity.occurred_at) from (
     select a.occurred_at from activities a
     where a.organization_id = ${handoffs.organizationId}

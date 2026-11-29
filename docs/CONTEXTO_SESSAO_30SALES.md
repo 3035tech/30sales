@@ -1,3 +1,32 @@
+## Correção da lista de passagens do closer — 29/11/2026
+
+- A auditoria local do seed encontrou HTTP 500 em `GET /api/v1/handoffs?status=accepted...`. Stack trace: `row.firstActivityAt?.toISOString is not a function` no mapper de `handoffs.repository.ts`.
+- O mapper agora aceita `Date | string | null` para o timestamp agregado e normaliza para ISO.
+- Build `npm run build` do backend passou após tipar como booleano o `EXISTS` usado para `isHiddenForUser`.
+- Atualização posterior: com o seed sintético no banco local descartável, `/api/v1/handoffs` e `/api/v1/handoffs/page` retornaram 200 e a tela renderizou dados. Ver a seção “Auditoria visual local” e o relatório para lacunas de conteúdo/filtros ainda pendentes.
+
+## Auditoria visual local — 29/11/2026
+
+- Com seed sintético no banco descartável, foram percorridas as 17 rotas em Playwright em desktop (1440), tablet (768) e mobile (390). Sem erros JavaScript ou HTTP 5xx; avatares sintéticos ausentes respondem 404.
+- Passagens do closer agora confirmadas em runtime: chamadas `/api/v1/handoffs` e `/page` retornam 200 e a tela renderiza itens.
+- Achados responsivos detalhados em `docs/auditoria_interface_runtime_2026-11-29.md`: tabelas cortadas/ilegíveis em Leads, Contas, Central do closer, Canais e Auditoria; overflow horizontal em Linhas de negócio, Relatórios e Importações; Inbox empilhado com pouco espaço vertical no celular.
+- Teste de leitura do Inbox reproduziu marcador persistente: selecionada conversa não lida, scroll em `.inbox-messages` ficou em 31/763 px; a classe `unread` e total 25 continuaram. Capturar chamada `/read` na próxima investigação.
+- Abas clicadas e menu de ações da mensagem inspecionado sem executar ações destrutivas. Reação não validada porque seed não tem canal ativo. Nenhum provider real foi conectado, sincronizado ou acionado.
+- Próximo passo: corrigir os achados de layout e o cursor de leitura; depois repetir toda rota nos três viewports e testar mutações apenas em registros sintéticos descartáveis.
+
+## Avaliação dos logs de produção — 29/11/2026
+
+- Quatro eventos distintos da mesma organização falharam na Anthropic com HTTP 400 não retryable e foram para revisão. Conforme orientação do usuário, o código agora envia literalmente `claude-haiku-5-5`, exibe Claude Haiku 5.5 e omite `output_config.effort` somente para esse modelo; Sonnet/Opus preservam `effort=low`. A aceitação do ID e a resolução dos 400 precisam ser confirmadas em staging com configuração autorizada; não houve chamada externa nem alteração em produção.
+- Dois vídeos no mesmo canal Evolution falharam lendo o corpo após HTTP 201, em ambas as variantes, em cinco tentativas cada. Imagem/sticker passaram; provável falha específica do stream de vídeo/proxy/payload. Adicionei ao adapter local status, content type, Content-Length, bytes lidos e código de transporte seguro às falhas de leitura. Corrigi também o retry: `MEDIA_PROVIDER_CIRCUIT_OPEN` deixa o anexo pendente por cinco minutos e não o encerra pelo limite de tentativas enquanto o circuito está aberto; a chave do breaker agora inclui organização e canal interno. `npm run build` e `git diff --check` passaram; sem testes ou chamadas externas.
+- Dois recibos `read` terminaram sem correspondência após dez tentativas/300 s. A implementação já aplica recibos pendentes ao persistir resposta de envio ou eco outbound da Evolution. Adicionei diagnóstico terminal, tenant-scoped, para diferenciar ID outbound encontrado em outro canal de ID sem outbound na organização; isso vale para futuras ocorrências, não altera os dois eventos existentes.
+- Detalhamento e limitações em `docs/auditoria_interface_runtime_2026-11-29.md`. Análise somente leitura dos logs fornecidos; sem acesso ou ação em produção.
+
+## Cobertura do seed para auditoria de UI — 29/11/2026
+
+- `scripts/seed-ux-demo.ts` mantém os 250 registros existentes e adiciona cobertura v3 idempotente com quatro canais Evolution simulados em estados conectado, conectando, desconectado e desconhecido, distribuindo conversas entre eles. Todos os canais ficam inativos, sem credenciais e com nomes `SIMULADO`; não há sincronização real nem envio externo.
+- Cada conversa ganha exemplos de mensagem de mídia recebida, nota interna e saída com estados de entrega variados; uma em cada cinco recebe reação vinculada a uma mensagem existente. Uma amostra recebe anexos fictícios de imagem, documento, áudio, vídeo e sticker, em estado de falha para validar o componente de erro sem depender de arquivos externos. Mensagens ricas de enquete e cartão também foram adicionadas.
+- O histórico das oportunidades ganha etapas intermediárias para permitir inspeção da linha do tempo; as 250 oportunidades existentes cobrem as 10 etapas comerciais. Build Nest e `git diff --check` passaram. A carga foi executada no banco local descartável; os achados da passagem visual estão no relatório `docs/auditoria_interface_runtime_2026-11-29.md`.
+
 ## Hierarquia operacional da Central do closer — 29/11/2026
 
 - A fila principal agora exclui conversas não lidas por padrão; o contador persistente abre essa lista quando acionado. Isso evita que volume de conversas esconda tarefas, eventos e passagens que pedem ação.
@@ -113,6 +142,19 @@
 - O workflow da imagem backend com a migration `0084` concluiu com sucesso; build de imagem não confirma aplicação da migration nem rollout do serviço.
 
 # Contexto de continuidade — 30Sales
+
+## Menu de ações da mensagem no Inbox — 29/11/2026
+
+- O menu dos três pontos agora mede a área disponível dentro do histórico e abre acima ou abaixo da mensagem conforme o espaço. Alinha para o lado que cabe na conversa e limita a altura com rolagem própria, evitando que ações fiquem escondidas pelo rodapé do Inbox.
+- Alterações em `30sales-front/src/features/InboxWorkspace.tsx` e `.css`. Build de produção Vite/TypeScript e `git diff --check` passaram; sem inspeção visual em navegador nesta alteração.
+
+## Seed ampliado para auditoria de interface — 29/11/2026
+
+- `30sales-back/scripts/seed-ux-demo.ts` agora gera o conjunto `ui-demo-v2`, aditivo e idempotente, no tenant de demonstração já existente `Acme Brasil (dados de demonstração)`. Não cria um segundo tenant nem altera organizações reais; a própria empresa teste é esse tenant e os registros sintéticos são contas/contatos/leads dentro dele.
+- Volume por carga: 250 contas, contatos e leads; 250 tarefas, oportunidades, conversas, handoffs, eventos do closer, notificações e eventos de auditoria; 750 atividades e fatos de qualificação; 1.166 mensagens; 84 propostas; 30 campanhas em rascunho com 300 vínculos de audiência; 4 linhas de negócio, 6 segmentos, 6 etiquetas, 8 perfis de assistente, 25 anexos em estado de falha para validar o estado visual, 10 conversas em grupo e 40 participantes. Isso permite navegar além da primeira página de 25 itens nas listagens principais.
+- O canal é fictício, inativo e sem credenciais. Campanhas ficam exclusivamente em rascunho; assistentes ficam desativados. O seed não cria jobs, outbox/inbox de processamento, execuções de agente, credenciais, sessões, nem objetos em storage, evitando efeitos externos e dados operacionais falsos.
+- Comandos no diretório `30sales-back`: `DEMO_DATABASE_URL=... DEMO_ORGANIZATION_ID=... DEMO_ACTOR_USER_ID=... DEMO_SEED_CONFIRM=LOAD_SYNTHETIC_DATA_IN_LOCAL_UX_DB npm run db:seed:ux-demo`; a URL precisa apontar para `localhost`/loopback, porta `55432`, banco `30sales`, e a organização/membro são validados pelo script. Para configurar login em uma instalação local limpa, usar `npm run db:seed:ux-demo-user` depois da carga v2. Atualização: a carga sintética foi executada no banco descartável local para a auditoria registrada neste documento; a nota anterior de indisponibilidade é histórica.
+- Verificação: `git diff --check` passou. `npm run build` chegou ao Nest e apontou um erro TypeScript preexistente em `src/inbox/inbox.repository.ts:656` (`row.isHiddenForUser` inferido como `unknown`); não alterei esse código fora do escopo.
 
 ## Menu e ações de mensagem no Inbox — 28/11/2026
 

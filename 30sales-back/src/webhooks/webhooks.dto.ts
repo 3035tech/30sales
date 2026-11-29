@@ -3,6 +3,7 @@ import { PROVIDER_EVENT_FAMILY, PROVIDER_MESSAGE_DELIVERY_STATES } from './provi
 
 export type WebhookProvider = 'evolution' | 'whatsapp_cloud_api';
 export type ProviderEventFamily = (typeof PROVIDER_EVENT_FAMILY)[keyof typeof PROVIDER_EVENT_FAMILY];
+export type EvolutionMessageStatusMatchOutcome = 'other_channel' | 'no_outbound_in_organization';
 
 export class EvolutionMessageStatusReviewEventDto {
   constructor(
@@ -15,6 +16,7 @@ export class EvolutionMessageStatusReviewEventDto {
     readonly correlationId: string | null,
     readonly deliveryState: string | null,
     readonly externalMessageIdFingerprint: string | null,
+    readonly matchOutcome: EvolutionMessageStatusMatchOutcome | null = null,
   ) {}
 }
 

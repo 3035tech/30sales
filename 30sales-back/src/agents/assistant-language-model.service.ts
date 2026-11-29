@@ -9,7 +9,6 @@ const assistantRuntimeInstructions = 'You are Assistant, a sales development ass
 
 // Persisted model keys are retained for compatibility with existing tenant settings.
 const anthropicModelIds: Readonly<Record<string, string>> = {
-  'claude-haiku-5-5': 'claude-haiku-4-5-20251001',
   'claude-sonnet-5-5': 'claude-sonnet-5',
   'claude-opus-5-5': 'claude-opus-5',
 };
@@ -140,7 +139,7 @@ export class AssistantLanguageModelService {
         body: JSON.stringify({
           model: anthropicModelIds[input.model] ?? input.model,
           max_tokens: 1800,
-          output_config: { effort: 'low' },
+          ...(input.model === 'claude-haiku-5-5' ? {} : { output_config: { effort: 'low' } }),
           tools: [input.tool],
           tool_choice: { type: 'tool', name: input.tool.name },
           system: input.systemPrompt,

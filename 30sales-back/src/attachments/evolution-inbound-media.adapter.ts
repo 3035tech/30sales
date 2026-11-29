@@ -43,9 +43,9 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
   }
 
   async download(input: InboundMediaAdapterInput): Promise<MediaDownloadResult> {
-    const circuit = this.getCircuit(input.providerChannelId);
+    const circuit = this.getCircuit(`${input.organizationId}:${input.channelId}`);
     if (circuit.openUntil !== null) {
-      if (Date.now() < circuit.openUntil) throw new Error('MEDIA_PROVIDER_UNAVAILABLE');
+      if (Date.now() < circuit.openUntil) throw new Error('MEDIA_PROVIDER_CIRCUIT_OPEN');
       circuit.openUntil = null;
       circuit.transportErrors = 0;
     }
@@ -87,12 +87,21 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
       const requestVariant: EvolutionResponseVariant = index === 0 ? 'full_message' : 'message_key';
       const requestStartedAt = Date.now();
       let receivedHeaders = false;
+      let responseStatusCode: number | null = null;
+      let responseContentType: string | null = null;
+      let responseContentLengthBytes: number | null = null;
+      let responseBytesRead = 0;
       try {
         const response = await evolutionFetch(url, { method: 'POST', headers: { apikey: credentials.apiKey, 'content-type': 'application/json' },
           body: JSON.stringify(payload), signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
         receivedHeaders = true;
         providerResponded = true;
         const contentType = this.safeContentType(response.headers.get('content-type'));
+        responseStatusCode = response.status;
+        responseContentType = contentType;
+        const contentLengthHeader = response.headers.get('content-length');
+        const contentLength = contentLengthHeader && /^\d+$/.test(contentLengthHeader) ? Number(contentLengthHeader) : Number.NaN;
+        responseContentLengthBytes = Number.isSafeInteger(contentLength) ? contentLength : null;
         if (!response.ok) {
           providerRejected = true;
           this.logResponse(input, requestVariant, 'rejected', requestStartedAt, { statusCode: response.status, contentType });
@@ -102,7 +111,7 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
           this.logResponse(input, requestVariant, 'invalid', requestStartedAt, { statusCode: response.status, contentType, failureReason: 'body_missing' });
           continue;
         }
-        const raw = await this.readBytes(response, MAX_EVOLUTION_MEDIA_RESPONSE_BYTES);
+        const raw = await this.readBytes(response, MAX_EVOLUTION_MEDIA_RESPONSE_BYTES, (byteLength) => { responseBytesRead += byteLength; });
         let decoded: unknown;
         try {
           decoded = JSON.parse(raw.toString('utf8')) as unknown;
@@ -136,7 +145,14 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
         const transportCode = safeTransportCode(error);
         const failureReason = error instanceof Error && error.name === 'TimeoutError' || transportCode?.includes('TIMEOUT') || transportCode === 'ETIMEDOUT'
           ? 'timeout' : receivedHeaders ? 'response_read_error' : 'network_error';
-        this.logResponse(input, requestVariant, 'transport_error', requestStartedAt, { failureReason, ...(transportCode ? { transportCode } : {}) });
+        this.logResponse(input, requestVariant, 'transport_error', requestStartedAt, {
+          failureReason,
+          ...(responseStatusCode !== null ? { statusCode: responseStatusCode } : {}),
+          ...(responseContentType ? { contentType: responseContentType } : {}),
+          ...(responseContentLengthBytes !== null ? { contentLengthBytes: responseContentLengthBytes } : {}),
+          ...(receivedHeaders ? { responseBytesRead } : {}),
+          ...(transportCode ? { transportCode } : {}),
+        });
         continue;
       }
     }
@@ -193,7 +209,7 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
     return credentials;
   }
 
-  private async readBytes(response: Response, maximumBytes: number): Promise<Buffer> {
+  private async readBytes(response: Response, maximumBytes: number, onBytesRead?: (byteLength: number) => void): Promise<Buffer> {
     const contentLength = Number(response.headers.get('content-length'));
     if (Number.isFinite(contentLength) && contentLength > maximumBytes) throw new Error('MEDIA_SIZE_LIMIT_EXCEEDED');
     if (!response.body) throw new Error('MEDIA_PROVIDER_RESPONSE_INVALID');
@@ -204,6 +220,7 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
       const chunk = await reader.read();
       if (chunk.done) break;
       total += chunk.value.byteLength;
+      onBytesRead?.(chunk.value.byteLength);
       if (total > maximumBytes) { await reader.cancel(); throw new Error('MEDIA_SIZE_LIMIT_EXCEEDED'); }
       chunks.push(Buffer.from(chunk.value));
     }

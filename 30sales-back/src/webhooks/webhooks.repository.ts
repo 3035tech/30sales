@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { requestContext } from '../common/request-context';
 import { agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, closerEventSlaPolicies, closerEvents, conversationGroupParticipants, conversations, evolutionGroupMetadata, evolutionHistoryBatches, externalRecords, handoffs, inboxEvents, jobs, leadContacts, leads, messageAttachments, messages, messagingChannels, opportunities, outboxEvents, people, userNotifications, type JsonValue } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
 import type { WebhookChannelDto } from './webhooks.dto';
-import { EvolutionChatStateDto, EvolutionContactUpdateDto, EvolutionGroupMetadataDto, EvolutionGroupParticipantsUpdateDto, EvolutionHistoryBatchDto, EvolutionMessageMutationDto, EvolutionMessageStatusReviewEventDto, IncomingWhatsappMessageDto, InterpretationFailureSignalDto, ProviderWebhookEventDto, WhatsappMessageStatusDto, type EvolutionPollResults } from './webhooks.dto';
+import { EvolutionChatStateDto, EvolutionContactUpdateDto, EvolutionGroupMetadataDto, EvolutionGroupParticipantsUpdateDto, EvolutionHistoryBatchDto, EvolutionMessageMutationDto, EvolutionMessageStatusReviewEventDto, IncomingWhatsappMessageDto, InterpretationFailureSignalDto, ProviderWebhookEventDto, WhatsappMessageStatusDto, type EvolutionMessageStatusMatchOutcome, type EvolutionPollResults } from './webhooks.dto';
 import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { INBOX_ACTIVE_CONVERSATION_STATUSES } from '../inbox/inbox.constants';
 import { EVOLUTION_STATUS_RECONCILIATION, META_EXTERNAL_RECORD_TYPE, PROVIDER_EVENT_FAMILY, PROVIDER_MESSAGE_DELIVERY_STATES, PROVIDER_MESSAGE_STATUS_EVENT, WEBHOOK_EVENT_PROCESSING_STATE } from './provider-webhook-events.constants';
@@ -493,13 +493,26 @@ export class WebhooksRepository {
         }
 
         const exhausted = attempts >= EVOLUTION_STATUS_RECONCILIATION.maximumAttempts;
+        let matchOutcome: EvolutionMessageStatusMatchOutcome | null = null;
+        if (exhausted) {
+          const [otherChannelMessage] = await transaction.select({ id: messages.id }).from(messages)
+            .innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
+            .where(and(
+              eq(messages.organizationId, event.organizationId),
+              eq(messages.externalMessageId, externalMessageId),
+              eq(messages.direction, 'outbound'),
+              eq(conversations.provider, CHANNEL_PROVIDER.evolution),
+              ne(conversations.channelId, channelId),
+            )).limit(1);
+          matchOutcome = otherChannelMessage ? 'other_channel' : 'no_outbound_in_organization';
+        }
         await transaction.update(inboxEvents).set({
           status: exhausted ? WEBHOOK_EVENT_PROCESSING_STATE.failed : WEBHOOK_EVENT_PROCESSING_STATE.pending,
           attempts: String(attempts),
           processedAt: exhausted ? new Date() : null,
           lastErrorCode: exhausted ? EVOLUTION_STATUS_RECONCILIATION.unmatchedErrorCode : null,
         }).where(and(eq(inboxEvents.id, event.id), eq(inboxEvents.organizationId, event.organizationId), eq(inboxEvents.status, WEBHOOK_EVENT_PROCESSING_STATE.pending)));
-        if (exhausted) reviewEvents.push(new EvolutionMessageStatusReviewEventDto(event.id, event.organizationId, attempts, EVOLUTION_STATUS_RECONCILIATION.unmatchedErrorCode, Math.max(0, Math.floor((Date.now() - event.receivedAt.getTime()) / 1000)), channelId, correlationId, deliveryState, this.externalMessageIdFingerprint(externalMessageId)));
+        if (exhausted) reviewEvents.push(new EvolutionMessageStatusReviewEventDto(event.id, event.organizationId, attempts, EVOLUTION_STATUS_RECONCILIATION.unmatchedErrorCode, Math.max(0, Math.floor((Date.now() - event.receivedAt.getTime()) / 1000)), channelId, correlationId, deliveryState, this.externalMessageIdFingerprint(externalMessageId), matchOutcome));
       }
       return { reconciled, reviewEvents };
     });

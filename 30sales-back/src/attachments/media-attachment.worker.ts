@@ -7,7 +7,7 @@ import { MEDIA_STORAGE, type MediaStorage } from './media-storage';
 import { MAX_EVOLUTION_INBOUND_MEDIA_BYTES, MAX_META_CLOUD_INBOUND_MEDIA_BYTES } from './media-limits.constants';
 import { MEDIA_ATTACHMENT_ERROR_STAGE, MEDIA_ATTACHMENT_PROVIDER_REJECTED_ERROR } from './media-attachment.constants';
 
-const SAFE_ERROR_CODES = new Set(['MEDIA_SOURCE_INVALID', 'MEDIA_PROVIDER_UNAVAILABLE', MEDIA_ATTACHMENT_PROVIDER_REJECTED_ERROR, 'MEDIA_PROVIDER_RESPONSE_INVALID', 'MEDIA_SIZE_LIMIT_EXCEEDED', 'MEDIA_CHECKSUM_MISMATCH', 'MEDIA_PROVIDER_REDIRECT_INVALID', 'MEDIA_PROVIDER_URL_INVALID']);
+const SAFE_ERROR_CODES = new Set(['MEDIA_SOURCE_INVALID', 'MEDIA_PROVIDER_UNAVAILABLE', 'MEDIA_PROVIDER_CIRCUIT_OPEN', MEDIA_ATTACHMENT_PROVIDER_REJECTED_ERROR, 'MEDIA_PROVIDER_RESPONSE_INVALID', 'MEDIA_SIZE_LIMIT_EXCEEDED', 'MEDIA_CHECKSUM_MISMATCH', 'MEDIA_PROVIDER_REDIRECT_INVALID', 'MEDIA_PROVIDER_URL_INVALID']);
 
 @Injectable()
 export class MediaAttachmentWorker implements OnModuleInit, OnModuleDestroy {
@@ -57,7 +57,7 @@ export class MediaAttachmentWorker implements OnModuleInit, OnModuleDestroy {
         ciphertext: attachment.sourceCiphertext, iv: attachment.sourceIv, authTag: attachment.sourceAuthTag,
       });
       stage = MEDIA_ATTACHMENT_ERROR_STAGE.evolutionDownload;
-      const media = await this.provider.download({ provider: attachment.provider, providerChannelId: attachment.providerChannelId,
+      const media = await this.provider.download({ provider: attachment.provider, organizationId: attachment.organizationId, channelId: attachment.channelId, providerChannelId: attachment.providerChannelId,
         mediaId: attachment.sourceMediaId, sourcePayload, credentials, correlationId: attachment.id, mediaType: attachment.mediaType });
       this.logAttachment('completed', attachment, stage);
       stage = MEDIA_ATTACHMENT_ERROR_STAGE.s3Upload;
@@ -69,7 +69,7 @@ export class MediaAttachmentWorker implements OnModuleInit, OnModuleDestroy {
       this.logAttachment('completed', attachment, 'database_finalize');
     } catch (error) {
       const code = error instanceof Error && SAFE_ERROR_CODES.has(error.message) ? error.message : 'MEDIA_DOWNLOAD_FAILED';
-      const errorStage = code === 'MEDIA_PROVIDER_UNAVAILABLE' || code === MEDIA_ATTACHMENT_PROVIDER_REJECTED_ERROR ? MEDIA_ATTACHMENT_ERROR_STAGE.evolutionFetch : code === 'MEDIA_PROVIDER_RESPONSE_INVALID' ? MEDIA_ATTACHMENT_ERROR_STAGE.evolutionResponse : stage;
+      const errorStage = code === 'MEDIA_PROVIDER_UNAVAILABLE' || code === 'MEDIA_PROVIDER_CIRCUIT_OPEN' || code === MEDIA_ATTACHMENT_PROVIDER_REJECTED_ERROR ? MEDIA_ATTACHMENT_ERROR_STAGE.evolutionFetch : code === 'MEDIA_PROVIDER_RESPONSE_INVALID' ? MEDIA_ATTACHMENT_ERROR_STAGE.evolutionResponse : stage;
       this.logAttachment('failed', attachment, errorStage, code);
       try { await this.repository.markFailed(attachment, code, errorStage); }
       catch { this.logger.error(JSON.stringify({ event: 'media_attachment', outcome: 'state_update_failed', attachmentId: attachment.id, correlationId: attachment.id, channelId: attachment.channelId })); }

@@ -5,12 +5,12 @@ import { Pool } from 'pg';
 import * as auth from '../src/db/auth-schema';
 import * as schema from '../src/db/schema';
 
-const datasetVersion = 'ui-demo-v1';
+const datasetVersion = 'ui-demo-v2';
 const expectedOrganizationName = 'Acme Brasil (dados de demonstração)';
 const expectedDatabaseName = '30sales';
 const expectedDatabasePort = '55432';
-const demoRowCount = 60;
-const demoConversationCount = 50;
+const demoRowCount = 250;
+const demoConversationCount = 250;
 const now = new Date();
 
 function requiredEnvironment(name: string) {
@@ -66,7 +66,7 @@ async function main() {
       .from(auth.member).where(and(eq(auth.member.organizationId, organizationId), eq(auth.member.userId, actorUserId))).limit(1);
     if (!membership) throw new Error('The demo actor must already be a member of the target organization.');
 
-    const markerId = stableUuid('dataset-marker');
+    const markerId = stableUuid('coverage-dataset-marker-v3');
     const [existingMarker] = await database.select({ id: schema.auditEvents.id }).from(schema.auditEvents)
       .where(and(eq(schema.auditEvents.organizationId, organizationId), eq(schema.auditEvents.id, markerId))).limit(1);
     if (existingMarker) {
@@ -86,10 +86,35 @@ async function main() {
     const eventTypes = ['qualified_handoff', 'human_requested', 'buying_intent', 'closer_question', 'lead_replied_after_handoff', 'interpretation_failure'] as const;
     const tagNames = ['Prioridade alta', 'Retorno hoje', 'Proposta enviada', 'Sem resposta', 'Indicação', 'Demonstração'];
 
+    const segmentNames = ['Escolas particulares', 'Centros esportivos', 'Academias', 'Cursos livres', 'Redes regionais', 'Serviços profissionais'];
+    const segments = segmentNames.map((name, index) => ({ id: stableUuid(`account-segment:${index + 1}`), organizationId, name, createdByUserId: actorUserId, createdAt: now }));
+    const businessLineDefinitions = [
+      ['Educação', 'educacao', 'Escolas, cursos e redes de ensino.'],
+      ['Esportes', 'esportes', 'Clubes, arenas e centros esportivos.'],
+      ['Fitness', 'fitness', 'Academias e estúdios de atividade física.'],
+      ['Serviços', 'servicos', 'Empresas de serviços profissionais.'],
+    ] as const;
+    const businessLines = businessLineDefinitions.map(([name, slug, description], index) => ({
+      id: stableUuid(`business-line:${index + 1}`), organizationId, name, slug, description,
+      status: 'active' as const, isDefault: index === 0, createdByUserId: actorUserId, createdAt: now, updatedAt: now,
+    }));
+
     const accounts = Array.from({ length: demoRowCount }, (_, index) => {
       const number = index + 1;
       const name = `${companyRoots[index % companyRoots.length]} ${industries[index % industries.length]} ${String(number).padStart(2, '0')}`;
-      return { id: stableUuid(`account:${number}`), organizationId, name, createdAt: daysFromNow(-120 + (index % 90)), updatedAt: daysFromNow(-(index % 20)) };
+      const segment = segments[index % segments.length];
+      return {
+        id: stableUuid(`account:${number}`), organizationId, name, legalName: `${name} Ltda.`,
+        taxId: `00.${String(number).padStart(3, '0')}.000/0001-${String((number % 99) + 1).padStart(2, '0')}`,
+        phone: `+55113000${String(1000 + number).slice(-4)}`, address: `Av. Paulista, ${100 + number}, São Paulo - SP`,
+        addressLine1: `Av. Paulista, ${100 + number}`, addressLine2: `Conjunto ${index + 1}`,
+        addressPostalCode: `0131${String(number % 10)}-000`, addressCity: ['São Paulo', 'Campinas', 'Curitiba', 'Belo Horizonte', 'Recife'][index % 5],
+        addressState: ['SP', 'SP', 'PR', 'MG', 'PE'][index % 5], addressCountry: 'BR',
+        industry: (['education', 'sports', 'vehicle_rental', 'professional_services', 'retail', 'hospitality', 'nonprofit', 'other'] as const)[index % 8],
+        segmentId: segment.id, marketSegment: (['education', 'sports', 'fitness', 'other'] as const)[index % 4],
+        studentCount: index % 5 === 0 ? null : 120 + index * 7, employeeCount: 8 + (index * 3) % 180,
+        createdAt: daysFromNow(-120 + (index % 90)), updatedAt: daysFromNow(-(index % 20)),
+      };
     });
     const people = Array.from({ length: demoRowCount }, (_, index) => {
       const number = index + 1;
@@ -101,17 +126,31 @@ async function main() {
         createdAt: accounts[index].createdAt, updatedAt: accounts[index].updatedAt,
       };
     });
+    const accountPeople = accounts.map((account, index) => ({ organizationId, accountId: account.id, personId: people[index].id, createdByUserId: actorUserId, status: 'active' as const, revokedByUserId: null, revokedAt: null, createdAt: account.createdAt }));
     const leads = Array.from({ length: demoRowCount }, (_, index) => {
       const number = index + 1;
       const status = leadStatuses[(index * 5) % leadStatuses.length];
       return {
-        id: stableUuid(`lead:${number}`), organizationId, accountId: accounts[index].id, personId: people[index].id,
+        id: stableUuid(`lead:${number}`), organizationId, businessLineId: businessLines[index % businessLines.length].id, accountId: accounts[index].id, personId: people[index].id,
         createdByUserId: actorUserId, assignedToUserId: index % 7 === 0 ? null : actorUserId,
         source: leadSources[index % leadSources.length], status,
         nextActionAt: index % 9 === 0 ? null : daysFromNow((index % 17) - 8, 9 + index % 8),
         createdAt: accounts[index].createdAt, updatedAt: accounts[index].updatedAt,
       };
     });
+    const leadContacts = leads.map((lead, index) => ({
+      id: stableUuid(`lead-contact:${index + 1}`), organizationId, leadId: lead.id, personId: people[index].id,
+      jobTitle: ['Diretora administrativa', 'Coordenador comercial', 'Proprietária', 'Gerente de operações'][index % 4],
+      isPrimary: true, isInterested: index % 4 !== 0,
+      outreachDecision: (['approved', 'pending', 'blocked'] as const)[index % 3],
+      outreachBasis: index % 3 === 0 ? 'documented_permission' as const : index % 3 === 1 ? null : 'organization_policy' as const,
+      outreachEvidence: index % 3 === 0 ? 'Permissão de contato registrada durante a demonstração.' : index % 3 === 1 ? null : 'Contato bloqueado pela política de demonstração.',
+      outreachReviewedByUserId: index % 3 === 1 ? null : actorUserId,
+      outreachReviewedAt: index % 3 === 1 ? null : daysFromNow(-1),
+      referralNote: index % 6 === 0 ? 'Indicação feita por parceiro local.' : null,
+      notes: 'Contato sintético criado para validar a ficha e os filtros.', createdByUserId: actorUserId,
+      createdAt: lead.createdAt, updatedAt: lead.updatedAt,
+    }));
     const leadHistory = leads.map((lead, index) => ({
       id: stableUuid(`lead-history:${index + 1}`), organizationId, leadId: lead.id,
       fromStatus: null, toStatus: lead.status, changedByUserId: actorUserId, changedAt: lead.updatedAt,
@@ -154,6 +193,17 @@ async function main() {
       if (opportunity.stage === 'qualification') return [initial];
       return [initial, { id: stableUuid(`opportunity-stage:${index + 1}:2`), organizationId, opportunityId: opportunity.id, fromStage: 'qualification' as const, fromPipelineStageKey: null, toStage: opportunity.stage, toPipelineStageKey: null, actorUserId, reason: 'Avanço de etapa de demonstração.', occurredAt: opportunity.stageChangedAt }];
     });
+    const expandedStageHistory = opportunities.flatMap((opportunity, index) => {
+      const targetIndex = pipelineStageNames.indexOf(opportunity.stage);
+      if (targetIndex < 2) return [];
+      return pipelineStageNames.slice(1, targetIndex).map((toStage, historyIndex) => ({
+        id: stableUuid(`opportunity-stage:${index + 1}:path:${historyIndex + 1}`), organizationId,
+        opportunityId: opportunity.id, fromStage: pipelineStageNames[historyIndex] as typeof opportunity.stage,
+        fromPipelineStageKey: null, toStage: toStage as typeof opportunity.stage, toPipelineStageKey: null,
+        actorUserId, reason: 'Etapa intermediária registrada para demonstrar o histórico completo do negócio.',
+        occurredAt: new Date(opportunity.stageChangedAt.getTime() - (targetIndex - historyIndex) * 24 * 60 * 60_000),
+      }));
+    });
     const activities = opportunities.flatMap((opportunity, index) => [0, 1, 2].map((activityIndex) => ({
       id: stableUuid(`activity:${index + 1}:${activityIndex + 1}`), organizationId, opportunityId: opportunity.id,
       type: activityTypes[(index + activityIndex) % activityTypes.length],
@@ -195,11 +245,27 @@ async function main() {
       .where(and(eq(schema.messagingChannels.organizationId, organizationId), eq(schema.messagingChannels.providerChannelId, 'demo-ux-channel-v1'))).limit(1);
     const effectiveChannelId = existingChannel[0]?.id ?? channelId;
     const channelRows = existingChannel.length ? [] : [{
-      id: effectiveChannelId, organizationId, provider: 'evolution', displayName: 'Canal fictício de demonstração',
+      id: effectiveChannelId, organizationId, provider: 'evolution', displayName: 'SIMULADO · WhatsApp principal',
       phoneNumber: '+5511999900001', providerChannelId: 'demo-ux-channel-v1', providerAccountId: 'local-demo-only',
       credentialsCiphertext: null, credentialsIv: null, credentialsAuthTag: null, isActive: false,
+      connectionStatus: 'connected', connectionUpdatedAt: now, pairedAt: now,
       createdAt: now, updatedAt: now,
     }];
+    const syntheticChannelDefinitions = [
+      ['SIMULADO · WhatsApp conectado', '+5511999900002', 'connected', 'hybrid'],
+      ['SIMULADO · WhatsApp conectando', '+5511999900003', 'connecting', 'inbound'],
+      ['SIMULADO · WhatsApp desconectado', '+5511999900004', 'disconnected', 'outbound'],
+      ['SIMULADO · WhatsApp sem estado', '+5511999900005', 'unknown', 'hybrid'],
+    ] as const;
+    const syntheticChannels = syntheticChannelDefinitions.map(([displayName, phoneNumber, connectionStatus, operationMode], index) => ({
+      id: stableUuid(`synthetic-channel:${index + 1}`), organizationId, provider: 'evolution', displayName, phoneNumber,
+      providerChannelId: `demo-ux-channel-v3-${index + 1}`, providerAccountId: 'local-demo-only',
+      credentialsCiphertext: null, credentialsIv: null, credentialsAuthTag: null, isActive: false,
+      connectionStatus, connectionUpdatedAt: now, pairedAt: connectionStatus === 'connected' ? now : null,
+      operationMode, businessLineId: businessLines[index]?.id ?? null,
+      createdAt: now, updatedAt: now,
+    }));
+    const conversationChannelIds = [effectiveChannelId, ...syntheticChannels.map((channel) => channel.id)];
     const conversations = Array.from({ length: demoConversationCount }, (_, index) => {
       const number = index + 1;
       const status: (typeof schema.conversationStatus.enumValues)[number] = index % 9 === 0 ? 'resolved' : index % 6 === 0 ? 'snoozed' : index % 4 === 0 ? 'pending' : 'open';
@@ -209,7 +275,9 @@ async function main() {
       const finalMessageAt = hasLatestInbound ? lastMessageAt : new Date(lastMessageAt.getTime() - 10 * 60_000);
       return {
         id: stableUuid(`conversation:${number}`), organizationId, provider: 'evolution',
-        externalConversationId: `demo-thread-${String(number).padStart(3, '0')}`, channelId: effectiveChannelId,
+        externalConversationId: `demo-thread-${String(number).padStart(3, '0')}`, channelId: conversationChannelIds[index % conversationChannelIds.length],
+        conversationType: index % 25 === 0 ? 'group' : 'direct',
+        displayName: index % 25 === 0 ? `Grupo comercial ${String(number).padStart(3, '0')}` : null,
         accountId: accounts[index].id, personId: people[index].id, opportunityId: opportunities[index].id,
         status, ownerUserId: index % 8 === 0 ? null : actorUserId, automationMode,
         assistantQualificationIntent: index % 3 === 0 ? ['qualification', 'information_request', 'meeting_request', 'proposal_request'][index % 4] : null,
@@ -239,8 +307,99 @@ async function main() {
         createdAt: new Date(conversation.lastMessageAt!.getTime() - (count - messageIndex - 1) * 8 * 60_000),
       }));
     });
+    const coverageMessages = conversations.flatMap((conversation, index) => {
+      const historyAt = new Date(conversation.lastMessageAt!.getTime() - 2 * 60 * 60_000);
+      const outboundStates = ['accepted', 'delivered', 'read', 'failed', 'unknown', 'requested'] as const;
+      const richContent = index % 10 === 0
+        ? { kind: 'poll' as const, title: 'Qual horário funciona melhor?', options: ['Manhã', 'Tarde', 'Próxima semana'], resultsStatus: 'available' as const, results: { updatedAt: historyAt.toISOString(), options: [{ name: 'Manhã', count: 3, voters: [] }, { name: 'Tarde', count: 2, voters: [] }, { name: 'Próxima semana', count: 1, voters: [] }] } }
+        : index % 10 === 1
+          ? { kind: 'card' as const, title: 'Apresentação da plataforma', body: 'Conheça os principais recursos para organizar o atendimento.', buttonLabel: 'Ver apresentação', buttonUrl: 'https://example.invalid/demo' }
+          : null;
+      return [
+        {
+          id: stableUuid(`coverage-message:${index + 1}:media`), organizationId, conversationId: conversation.id,
+          externalMessageId: `demo-coverage-${String(index + 1).padStart(3, '0')}-media`, direction: 'inbound' as const,
+          actorType: 'contact' as const, actorUserId: null,
+          bodyText: index % 4 === 0 ? null : 'Enviei um material para complementar o que conversamos.', providerMetadata: null,
+          deliveryState: 'received' as const, idempotencyKey: null, occurredAt: historyAt, createdAt: historyAt,
+        },
+        {
+          id: stableUuid(`coverage-message:${index + 1}:note`), organizationId, conversationId: conversation.id,
+          externalMessageId: null, direction: 'internal' as const, actorType: 'user' as const, actorUserId,
+          bodyText: 'Nota interna: confirmar responsáveis pela decisão e combinar o próximo passo.', providerMetadata: null,
+          deliveryState: 'unknown' as const, idempotencyKey: `demo-coverage-note-${index + 1}`, occurredAt: new Date(historyAt.getTime() + 30_000), createdAt: new Date(historyAt.getTime() + 30_000),
+        },
+        {
+          id: stableUuid(`coverage-message:${index + 1}:outbound`), organizationId, conversationId: conversation.id,
+          externalMessageId: `demo-coverage-${String(index + 1).padStart(3, '0')}-outbound`, direction: 'outbound' as const,
+          actorType: index % 2 === 0 ? 'user' as const : 'assistant' as const, actorUserId: index % 2 === 0 ? actorUserId : null,
+          bodyText: richContent ? null : 'Separei as informações e posso apresentar os próximos passos quando for melhor para vocês.',
+          providerMetadata: richContent ? { evolution: { richContent } } : null,
+          deliveryState: outboundStates[(index * 5) % outboundStates.length], idempotencyKey: null,
+          occurredAt: new Date(historyAt.getTime() + 60_000), createdAt: new Date(historyAt.getTime() + 60_000),
+        },
+        ...(index % 5 === 0 ? [{
+          id: stableUuid(`coverage-message:${index + 1}:reaction`), organizationId, conversationId: conversation.id,
+          externalMessageId: `demo-coverage-${String(index + 1).padStart(3, '0')}-reaction`, direction: 'inbound' as const,
+          actorType: 'contact' as const, actorUserId: null, bodyText: null,
+          providerMetadata: { evolution: { reaction: { targetExternalMessageId: `demo-message-${String(index + 1).padStart(3, '0')}-1`, emoji: ['👍', '❤️', '👏', '🎉', '😊'][index % 5] } } },
+          deliveryState: 'received' as const, idempotencyKey: null,
+          occurredAt: new Date(historyAt.getTime() + 15_000), createdAt: new Date(historyAt.getTime() + 15_000),
+        }] : []),
+      ];
+    });
+    const coverageAttachments = conversations.flatMap((conversation, index) => {
+      if (index % 4 !== 0) return [];
+      const mediaTypes = ['image', 'document', 'audio', 'video', 'sticker'] as const;
+      const mediaType = mediaTypes[(index / 4) % mediaTypes.length];
+      const sourceMessageId = stableUuid(`coverage-message:${index + 1}:media`);
+      return [{
+        id: stableUuid(`coverage-attachment:${index + 1}`), organizationId, messageId: sourceMessageId,
+        channelId: conversation.channelId, provider: 'evolution' as const, mediaType,
+        sourceMediaId: `demo-coverage-media-${String(index + 1).padStart(3, '0')}`,
+        sourceCiphertext: null, sourceIv: null, sourceAuthTag: null,
+        mimeType: mediaType === 'image' ? 'image/jpeg' : mediaType === 'audio' ? 'audio/ogg' : mediaType === 'video' ? 'video/mp4' : mediaType === 'sticker' ? 'image/webp' : 'application/pdf',
+        fileName: `SIMULADO-${mediaType}-${String(index + 1).padStart(3, '0')}.${mediaType === 'image' ? 'jpg' : mediaType === 'audio' ? 'ogg' : mediaType === 'video' ? 'mp4' : mediaType === 'sticker' ? 'webp' : 'pdf'}`,
+        sizeBytes: 48_000 + index * 512, sha256: null, storageKey: null, status: 'failed' as const,
+        attemptCount: 1, availableAt: now, lockedUntil: null, lastErrorCode: 'MEDIA_STORAGE_FAILED', lastErrorStage: 'storage',
+        createdAt: new Date(conversation.lastMessageAt!.getTime() - 2 * 60 * 60_000), updatedAt: now,
+      }];
+    });
     const lastInboundMessageByConversation = new Map<string, typeof messageRows[number]>();
     for (const message of messageRows) if (message.direction === 'inbound') lastInboundMessageByConversation.set(message.conversationId, message);
+    const groupConversations = conversations.filter((conversation) => conversation.conversationType === 'group');
+    const groupParticipants = groupConversations.flatMap((conversation, index) => Array.from({ length: 4 }, (_, participantIndex) => ({
+      organizationId, conversationId: conversation.id, provider: 'evolution',
+      externalParticipantId: `demo-participant-${index + 1}-${participantIndex + 1}@s.whatsapp.net`,
+      phone: `+551198${String(2000000 + index * 4 + participantIndex).padStart(7, '0')}`,
+      displayName: `${firstNames[(index + participantIndex) % firstNames.length]} ${lastNames[(index * 2 + participantIndex) % lastNames.length]}`,
+      isAdmin: participantIndex === 0, isPresent: participantIndex !== 3 || index % 2 === 0, updatedAt: now,
+    })));
+    const groupMetadata = groupConversations.map((conversation, index) => ({
+      organizationId, channelId: conversation.channelId, groupJid: `demo-group-${index + 1}@g.us`,
+      displayName: conversation.displayName!, updatedAt: now,
+    }));
+    const opportunityConversationContexts = conversations.filter((_, index) => index % 2 === 0).map((conversation, index) => ({
+      id: stableUuid(`opportunity-conversation-context:${index + 1}`), organizationId,
+      opportunityId: conversation.opportunityId!, conversationId: conversation.id,
+      summary: 'O contato está avaliando organizar o atendimento e pediu próximos passos para uma demonstração.',
+      confirmedFacts: ['Equipe comercial identificada', 'Interesse em centralizar conversas'],
+      unknowns: ['Orçamento final', 'Data de decisão'], capturedAt: conversation.lastMessageAt!,
+    }));
+    const messageAttachments = conversations.filter((_, index) => index % 10 === 0).flatMap((conversation, index) => {
+      const sourceMessage = lastInboundMessageByConversation.get(conversation.id)!;
+      const mediaType = (['image', 'document', 'audio', 'video', 'sticker'] as const)[index % 5];
+      return [{
+        id: stableUuid(`message-attachment:${index + 1}`), organizationId, messageId: sourceMessage.id,
+        channelId: effectiveChannelId, provider: 'evolution' as const, mediaType,
+        sourceMediaId: `demo-media-${String(index + 1).padStart(3, '0')}`, sourceCiphertext: null, sourceIv: null, sourceAuthTag: null,
+        mimeType: mediaType === 'image' ? 'image/jpeg' : mediaType === 'audio' ? 'audio/ogg' : mediaType === 'video' ? 'video/mp4' : 'application/pdf',
+        fileName: mediaType === 'audio' ? 'audio-da-conversa.ogg' : mediaType === 'image' ? 'referencia-visual.jpg' : `material-${index + 1}.${mediaType === 'video' ? 'mp4' : 'pdf'}`,
+        sizeBytes: 128_000 + index * 1024, sha256: null, storageKey: null, status: 'failed' as const,
+        attemptCount: 1, availableAt: now, lockedUntil: null, lastErrorCode: 'MEDIA_STORAGE_FAILED', lastErrorStage: 'storage',
+        createdAt: sourceMessage.createdAt, updatedAt: now,
+      }];
+    });
 
     const tagRows = tagNames.map((name, index) => ({ id: stableUuid(`conversation-tag:${index + 1}`), organizationId, name, normalizedName: name.toLocaleLowerCase('en-US'), createdByUserId: actorUserId, createdAt: now }));
     const conversationReads = conversations.filter((_, index) => index % 2 === 0).map((conversation) => ({
@@ -273,7 +432,7 @@ async function main() {
       };
     });
     const notificationTypes = ['closer_event_sla_overdue', 'closer_event_sla_escalated', 'inbox_new_message', 'task_overdue', 'handoff_accepted', 'handoff_returned', 'conversation_assigned', 'opportunity_assigned'] as const;
-    const notifications = Array.from({ length: 60 }, (_, index) => {
+    const notifications = Array.from({ length: demoRowCount }, (_, index) => {
       const notificationType = notificationTypes[index % notificationTypes.length];
       const conversation = conversations[index % conversations.length];
       const task = tasks[index % tasks.length];
@@ -313,35 +472,98 @@ async function main() {
       escalateToManagers: false, updatedByUserId: actorUserId, createdAt: now, updatedAt: now,
     }));
     const stages = pipelineStageNames.map((key, position) => ({ organizationId, key, name: null, position, isSystem: true, isActive: true, createdByUserId: actorUserId, createdAt: now, updatedAt: now }));
+    const qualificationFacts = leads.flatMap((lead, index) => [
+      { id: stableUuid(`qualification-fact:${index + 1}:need`), organizationId, leadId: lead.id, factKey: 'need', value: 'Organizar o atendimento e acompanhar oportunidades em uma única plataforma.', state: 'confirmed' as const, source: 'manual' as const, evidence: 'Necessidade informada em conversa de demonstração.', sourceMessageId: null, confidence: 0.96, createdByUserId: actorUserId, recordedAt: lead.updatedAt },
+      { id: stableUuid(`qualification-fact:${index + 1}:decision-role`), organizationId, leadId: lead.id, factKey: 'decision_role', value: ['Decisora', 'Influenciador', 'Responsável pela operação'][index % 3], state: index % 7 === 0 ? 'estimate' as const : 'confirmed' as const, source: 'manual' as const, evidence: 'Papel registrado durante o levantamento comercial.', sourceMessageId: null, confidence: 0.83, createdByUserId: actorUserId, recordedAt: lead.updatedAt },
+      { id: stableUuid(`qualification-fact:${index + 1}:timing`), organizationId, leadId: lead.id, factKey: 'purchase_timing', value: ['Neste mês', 'Neste trimestre', 'Em avaliação'][index % 3], state: 'confirmed' as const, source: 'manual' as const, evidence: 'Prazo compartilhado pelo contato fictício.', sourceMessageId: null, confidence: 0.9, createdByUserId: actorUserId, recordedAt: lead.updatedAt },
+    ]);
+    const assistantProfiles = businessLines.flatMap((line, index) => (['inbound', 'outbound'] as const).map((direction) => ({
+      id: stableUuid(`assistant-profile:${index + 1}:${direction}`), organizationId, businessLineId: line.id, direction,
+      name: `Assistente ${direction === 'inbound' ? 'receptivo' : 'ativo'} · ${line.name}`, enabled: false,
+      model: 'claude-haiku-5-5', transcribeAudio: false,
+      systemPrompt: 'Perfil fictício desativado para demonstração. Não processa conversas nem envia mensagens.',
+      updatedByUserId: actorUserId, createdAt: now, updatedAt: now,
+    })));
+    const campaignDrafts = Array.from({ length: 30 }, (_, index) => ({
+      id: stableUuid(`campaign-draft:${index + 1}`), organizationId, channelId: effectiveChannelId,
+      name: [`Reativação de contatos`, `Convite para demonstração`, `Novidades do produto`, `Retorno de avaliação`][index % 4] + ` · ${String(index + 1).padStart(2, '0')}`,
+      openingMessage: 'Olá! Esta é uma mensagem fictícia de campanha, mantida em rascunho para validar a interface.',
+      windowStart: '09:00', windowEnd: '17:00', timeZone: 'America/Sao_Paulo', dailyMessageLimit: 60,
+      minimumDelaySeconds: 30, status: index % 5 === 0 ? 'paused' as const : 'draft' as const, createdByUserId: actorUserId,
+      createdAt: daysFromNow(-((index % 45) + 1)), updatedAt: daysFromNow(-(index % 8)),
+    }));
+    const campaignDraftChannels = campaignDrafts.map((draft, index) => ({ organizationId, campaignDraftId: draft.id, channelId: effectiveChannelId, position: 0 }));
+    const campaignDraftAudiences = campaignDrafts.flatMap((draft, index) => Array.from({ length: 10 }, (_, audienceIndex) => ({
+      organizationId, campaignDraftId: draft.id, leadId: leads[(index * 7 + audienceIndex) % leads.length].id,
+      selectedByUserId: actorUserId, createdAt: draft.createdAt,
+    })));
+    const campaignNoSendDates = Array.from({ length: 12 }, (_, index) => {
+      const date = new Date(now);
+      date.setDate(date.getDate() + index + 1);
+      return { id: stableUuid(`campaign-no-send-date:${index + 1}`), organizationId, date: date.toISOString().slice(0, 10), name: ['Feriado local', 'Planejamento interno', 'Recesso comercial'][index % 3], createdByUserId: actorUserId, createdAt: now };
+    });
+    const proposals = opportunities.filter((_, index) => index % 3 === 0).map((opportunity, index) => ({
+      id: stableUuid(`proposal:${index + 1}`), organizationId, opportunityId: opportunity.id, version: 1,
+      amount: opportunity.amount ?? '12000', currency: 'BRL', billingTerm: (['monthly', 'quarterly', 'annual', 'one_time'] as const)[index % 4],
+      sentAt: daysFromNow(-((index % 20) + 1)), fileName: `proposta-${String(index + 1).padStart(3, '0')}.pdf`,
+      mimeType: 'application/pdf', fileSize: 184320 + index * 32, storageKey: `demo-unavailable/${organizationId}/proposal-${index + 1}.pdf`,
+      createdByUserId: actorUserId, createdAt: daysFromNow(-((index % 20) + 1)),
+    }));
     const policyId = stableUuid('assistant-settings');
     const marker = {
       id: markerId, organizationId, actorUserId, actorType: 'system', action: 'demo.dataset_seeded',
       entityType: 'demo_dataset', entityId: null, reason: datasetVersion,
       beforeState: null,
       afterState: {
+        businessLines: businessLines.length, accountSegments: segments.length,
         accounts: accounts.length, people: people.length, leads: leads.length, tasks: tasks.length,
         opportunities: opportunities.length, activities: activities.length, handoffs: handoffs.length,
-        conversations: conversations.length, messages: messageRows.length, closerEvents: closerEvents.length,
-        notifications: notifications.length, auditEvents: auditEvents.length,
+        conversations: conversations.length, messages: messageRows.length, attachments: messageAttachments.length, groupParticipants: groupParticipants.length, closerEvents: closerEvents.length,
+        notifications: notifications.length, auditEvents: auditEvents.length, campaignDrafts: campaignDrafts.length,
+        qualificationFacts: qualificationFacts.length, proposals: proposals.length,
       },
       correlationId: datasetVersion, occurredAt: now,
     };
 
     await database.transaction(async (transaction) => {
+      await transaction.insert(schema.accountSegments).values(segments).onConflictDoNothing();
+      await transaction.insert(schema.businessLines).values(businessLines).onConflictDoNothing();
       await transaction.insert(schema.pipelineStages).values(stages).onConflictDoNothing();
       await transaction.insert(schema.accounts).values(accounts).onConflictDoNothing();
       await transaction.insert(schema.people).values(people).onConflictDoNothing();
+      await transaction.insert(schema.accountPeople).values(accountPeople).onConflictDoNothing();
       await transaction.insert(schema.leads).values(leads).onConflictDoNothing();
+      await transaction.insert(schema.leadContacts).values(leadContacts).onConflictDoNothing();
       await transaction.insert(schema.leadStatusHistory).values(leadHistory).onConflictDoNothing();
       await transaction.insert(schema.tasks).values(tasks).onConflictDoNothing();
       await transaction.insert(schema.opportunities).values(opportunities).onConflictDoNothing();
-      await transaction.insert(schema.opportunityStageHistory).values(stageHistory).onConflictDoNothing();
+      await transaction.insert(schema.opportunityProposals).values(proposals).onConflictDoNothing();
+      await transaction.insert(schema.opportunityStageHistory).values([...stageHistory, ...expandedStageHistory]).onConflictDoNothing();
+      for (const [index, opportunity] of opportunities.entries()) {
+        const stageIndex = pipelineStageNames.indexOf(opportunity.stage);
+        if (stageIndex > 0) await transaction.update(schema.opportunityStageHistory).set({
+          fromStage: pipelineStageNames[stageIndex - 1] as typeof opportunity.stage,
+          toStage: opportunity.stage,
+          reason: 'Avanço de etapa registrado para demonstrar o histórico completo do negócio.',
+          occurredAt: opportunity.stageChangedAt,
+        }).where(and(eq(schema.opportunityStageHistory.organizationId, organizationId), eq(schema.opportunityStageHistory.id, stableUuid(`opportunity-stage:${index + 1}:2`))));
+      }
       await transaction.insert(schema.activities).values(activities).onConflictDoNothing();
       await transaction.insert(schema.handoffs).values(handoffs).onConflictDoNothing();
       await transaction.insert(schema.handoffHistory).values(handoffHistory).onConflictDoNothing();
       if (channelRows.length) await transaction.insert(schema.messagingChannels).values(channelRows).onConflictDoNothing();
+      await transaction.insert(schema.messagingChannels).values(syntheticChannels).onConflictDoNothing();
+      if (existingChannel.length) await transaction.update(schema.messagingChannels).set({ displayName: 'SIMULADO · WhatsApp principal', isActive: false, connectionStatus: 'connected', connectionUpdatedAt: now, pairedAt: now, updatedAt: now }).where(and(eq(schema.messagingChannels.organizationId, organizationId), eq(schema.messagingChannels.id, effectiveChannelId)));
       await transaction.insert(schema.conversations).values(conversations).onConflictDoNothing();
+      for (const conversation of conversations) await transaction.update(schema.conversations).set({ channelId: conversation.channelId }).where(and(eq(schema.conversations.organizationId, organizationId), eq(schema.conversations.id, conversation.id)));
       await transaction.insert(schema.messages).values(messageRows).onConflictDoNothing();
+      await transaction.insert(schema.messages).values(coverageMessages).onConflictDoNothing();
+      await transaction.insert(schema.messageAttachments).values(messageAttachments).onConflictDoNothing();
+      await transaction.insert(schema.messageAttachments).values(coverageAttachments).onConflictDoNothing();
+      await transaction.insert(schema.conversationGroupParticipants).values(groupParticipants).onConflictDoNothing();
+      await transaction.insert(schema.evolutionGroupMetadata).values(groupMetadata).onConflictDoNothing();
+      await transaction.insert(schema.opportunityConversationContexts).values(opportunityConversationContexts).onConflictDoNothing();
+      await transaction.insert(schema.leadQualificationFacts).values(qualificationFacts).onConflictDoNothing();
       await transaction.insert(schema.conversationTags).values(tagRows).onConflictDoNothing();
       const savedTags = await transaction.select({ id: schema.conversationTags.id, normalizedName: schema.conversationTags.normalizedName })
         .from(schema.conversationTags).where(and(eq(schema.conversationTags.organizationId, organizationId), inArray(schema.conversationTags.normalizedName, tagRows.map((tag) => tag.normalizedName))));
@@ -361,12 +583,18 @@ async function main() {
         model: 'claude-haiku-5-5', systemPrompt: 'Configuração fictícia desativada para demonstração. Nenhuma mensagem será enviada.',
         updatedByUserId: actorUserId, createdAt: now, updatedAt: now,
       }).onConflictDoNothing();
+      await transaction.insert(schema.assistantProfiles).values(assistantProfiles).onConflictDoNothing();
+      await transaction.insert(schema.campaignDrafts).values(campaignDrafts).onConflictDoNothing();
+      for (const draft of campaignDrafts) await transaction.update(schema.campaignDrafts).set({ status: draft.status, updatedAt: now }).where(and(eq(schema.campaignDrafts.organizationId, organizationId), eq(schema.campaignDrafts.id, draft.id)));
+      await transaction.insert(schema.campaignDraftChannels).values(campaignDraftChannels).onConflictDoNothing();
+      await transaction.insert(schema.campaignDraftAudiences).values(campaignDraftAudiences).onConflictDoNothing();
+      await transaction.insert(schema.campaignNoSendDates).values(campaignNoSendDates).onConflictDoNothing();
       await transaction.insert(schema.auditEvents).values(marker).onConflictDoNothing();
     });
 
-    process.stdout.write(`Loaded ${datasetVersion} into the isolated UX demo organization.\n`);
-    process.stdout.write(`Accounts ${accounts.length}; people ${people.length}; leads ${leads.length}; tasks ${tasks.length}; opportunities ${opportunities.length}; activities ${activities.length}; handoffs ${handoffs.length}; conversations ${conversations.length}; messages ${messageRows.length}; closer events ${closerEvents.length}; notifications ${notifications.length}; audit events ${auditEvents.length}.\n`);
-    process.stdout.write('Channel is inactive with no credentials; the seed cannot send external messages.\n');
+    process.stdout.write(`Loaded ${datasetVersion} with UX coverage v3 into the isolated demo organization.\n`);
+    process.stdout.write(`Business lines ${businessLines.length}; accounts ${accounts.length}; leads ${leads.length}; tasks ${tasks.length}; opportunities ${opportunities.length}; stage history ${stageHistory.length + expandedStageHistory.length}; handoffs ${handoffs.length}; conversations ${conversations.length}; messages ${messageRows.length + coverageMessages.length}; attachments ${messageAttachments.length + coverageAttachments.length}; synthetic channels ${syntheticChannels.length + 1}; group participants ${groupParticipants.length}; closer events ${closerEvents.length}; notifications ${notifications.length}; campaigns ${campaignDrafts.length}.\n`);
+    process.stdout.write('WhatsApp connection states are simulated; every demo channel is inactive and has no credentials. No provider sync, jobs, or outbound events are created.\n');
   } finally {
     await pool.end();
   }

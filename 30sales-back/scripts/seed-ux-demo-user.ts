@@ -13,7 +13,7 @@ const email = 'ux.demo@30sales.test';
 const name = 'UX Demo';
 
 function stableUuid(organizationId: string, key: string) {
-  const bytes = createHash('sha1').update(`30sales:ui-demo-v1:${organizationId}:${key}`).digest().subarray(0, 16);
+  const bytes = createHash('sha1').update(`30sales:ui-demo-v2:${organizationId}:${key}`).digest().subarray(0, 16);
   bytes[6] = (bytes[6] & 0x0f) | 0x50;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = bytes.toString('hex');
@@ -39,7 +39,7 @@ async function main() {
     const markerId = stableUuid(organization.id, 'dataset-marker');
     const [marker] = await database.select({ id: schema.auditEvents.id }).from(schema.auditEvents)
       .where(and(eq(schema.auditEvents.organizationId, organization.id), eq(schema.auditEvents.id, markerId))).limit(1);
-    if (!marker) throw new Error('The ui-demo-v1 dataset must exist before adding its login.');
+    if (!marker) throw new Error('The ui-demo-v2 dataset must exist before adding its login.');
 
     const [existingUser] = await database.select({ id: auth.user.id, name: auth.user.name }).from(auth.user).where(eq(auth.user.email, email)).limit(1);
     if (existingUser) {
@@ -63,9 +63,9 @@ async function main() {
       await transaction.insert(auth.user).values({ id: userId, name, email, emailVerified: true, createdAt: now, updatedAt: now });
       await transaction.insert(auth.account).values({ id: accountId, accountId: userId, providerId: 'credential', userId, password: passwordHash, createdAt: now, updatedAt: now });
       await transaction.insert(auth.member).values({ organizationId: organization.id, userId, role: 'owner', createdAt: now });
-      await transaction.insert(schema.auditEvents).values({ organizationId: organization.id, actorUserId: userId, actorType: 'user', action: 'demo.account.created', entityType: 'user', entityId: userId, afterState: { email, role: 'owner', source: 'ui-demo-v1' } });
+      await transaction.insert(schema.auditEvents).values({ organizationId: organization.id, actorUserId: userId, actorType: 'user', action: 'demo.account.created', entityType: 'user', entityId: userId, afterState: { email, role: 'owner', source: 'ui-demo-v2' } });
     });
-    process.stdout.write(`UX demo account created for ${expectedOrganizationName}.\nEmail: ${email}\nPassword: ${password}\nRole: owner\nThe account is joined to the existing ui-demo-v1 tenant; existing demo records were preserved.\n`);
+    process.stdout.write(`UX demo account created for ${expectedOrganizationName}.\nEmail: ${email}\nPassword: ${password}\nRole: owner\nThe account is joined to the existing ui-demo-v2 tenant; existing demo records were preserved.\n`);
   } finally {
     await pool.end();
   }

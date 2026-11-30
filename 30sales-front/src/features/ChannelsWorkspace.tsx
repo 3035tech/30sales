@@ -5,6 +5,7 @@ import { Activity, ArrowRightLeft, CalendarClock, Check, ChevronLeft, ChevronRig
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
+import { DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from '../components/ui/DropdownMenu'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { Modal } from '../components/ui/Modal'
@@ -548,31 +549,32 @@ export function ChannelsWorkspace() {
           {health && <small className="channel-health-result" role="status">{t(`channels.health.${health.status}`)} · {t('channels.healthCheckedAt', { date: checkedAt })}</small>}
           {healthCheckErrors[channel.id] && <small className="channel-health-result error" role="status">{t('channels.healthCheckFailed')}</small>}
         </div>
-        <details className="channel-actions-menu">
-          <summary><Ellipsis size={16} aria-hidden="true" /><span>{t('channels.manageChannel')}</span></summary>
-          <div className="channel-actions-panel" aria-label={t('channels.quickActions')}>
-            <section className="channel-actions-group">
-              <h4>{t('channels.connectionActions')}</h4>
-              <button type="button" onClick={() => { setWebhookEvents(null); setMediaHealth(null); setMediaHealthError(false); setWebhookEventsOffset(0); setEventsChannel(channel) }}><Activity size={15} aria-hidden="true" />{t('channels.viewEvents', { name: channel.displayName })}</button>
-              <button type="button" disabled={checking} onClick={() => void checkConnection(channel.id)}><RefreshCw size={15} aria-hidden="true" />{checking ? t('channels.checkingConnection') : t('channels.checkProvider')}</button>
+        <DropdownMenuRoot>
+          <DropdownMenuTrigger asChild><Button type="button" className="channel-actions-trigger"><Ellipsis size={16} aria-hidden="true" /><span>{t('channels.manageChannel')}</span></Button></DropdownMenuTrigger>
+          <DropdownMenuContent className="channel-actions-panel" align="end" aria-label={t('channels.quickActions')}>
+            <DropdownMenuGroup className="channel-actions-group">
+              <DropdownMenuLabel>{t('channels.connectionActions')}</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => { setWebhookEvents(null); setMediaHealth(null); setMediaHealthError(false); setWebhookEventsOffset(0); setEventsChannel(channel) }}><Activity size={15} aria-hidden="true" /><span>{t('channels.viewEvents', { name: channel.displayName })}</span></DropdownMenuItem>
+              <DropdownMenuItem disabled={checking} onSelect={() => void checkConnection(channel.id)}><RefreshCw size={15} aria-hidden="true" /><span>{checking ? t('channels.checkingConnection') : t('channels.checkProvider')}</span></DropdownMenuItem>
               {channel.provider === 'evolution' && channel.isConfigured && <>
-                <button type="button" disabled={!channel.isActive} onClick={() => void requestEvolutionConnection(channel)}><QrCode size={15} aria-hidden="true" />{t('channels.configurePairing', { name: channel.displayName })}</button>
-                <button type="button" disabled={!channel.isActive || configuringWebhook} onClick={() => void configureEvolutionWebhook(channel.id)}><Link2 size={15} aria-hidden="true" />{configuringWebhook ? t('channels.configuringWebhook') : t('channels.configureWebhook')}</button>
+                <DropdownMenuItem disabled={!channel.isActive} onSelect={() => void requestEvolutionConnection(channel)}><QrCode size={15} aria-hidden="true" /><span>{t('channels.configurePairing', { name: channel.displayName })}</span></DropdownMenuItem>
+                <DropdownMenuItem disabled={!channel.isActive || configuringWebhook} onSelect={() => void configureEvolutionWebhook(channel.id)}><Link2 size={15} aria-hidden="true" /><span>{configuringWebhook ? t('channels.configuringWebhook') : t('channels.configureWebhook')}</span></DropdownMenuItem>
               </>}
-            </section>
-            <section className="channel-actions-group">
-              <h4>{t('channels.channelSettings')}</h4>
+            </DropdownMenuGroup>
+            <DropdownMenuGroup className="channel-actions-group">
+              <DropdownMenuLabel>{t('channels.channelSettings')}</DropdownMenuLabel>
               {renderAssistantProfileAssignments(channel)}
-              {channel.provider === 'evolution' && channel.isConfigured && <button type="button" onClick={() => void discoverInstances(channel)}><Search size={15} aria-hidden="true" />{t('channels.discoverInstances', { name: channel.displayName })}</button>}
-              <button type="button" onClick={() => openPolicy(channel)}><Settings2 size={15} aria-hidden="true" />{t('channels.policyConfigure', { name: channel.displayName })}</button>
-              {channel.operationMode !== 'outbound' && <button type="button" onClick={() => openScheduleExceptions(channel)}><CalendarClock size={15} aria-hidden="true" />{t('channels.scheduleExceptionsManage', { name: channel.displayName, count: channel.scheduleExceptions.length })}</button>}
-              <button type="button" onClick={() => { setQuotaChannel(channel); setQuotaLimit(channel.dailyMessageLimit) }}><Gauge size={15} aria-hidden="true" />{t('channels.editQuota', { name: channel.displayName })}</button>
-              <button type="button" onClick={() => openCredentialForm(channel.id)}><KeyRound size={15} aria-hidden="true" />{t('channels.configureCredentials')}</button>
-            </section>
-            <button className="channel-actions-toggle" type="button" disabled={updatingId === channel.id} onClick={() => void toggleChannel(channel)}><Power size={15} aria-hidden="true" />{updatingId === channel.id ? t('common.saving') : channel.isActive ? t('channels.disable') : t('channels.enable')}</button>
-            {channel.provider === 'evolution' && <button className="channel-actions-delete" type="button" disabled={deletingId === channel.id || updatingId === channel.id} onClick={() => setChannelToDelete(channel)}><Trash2 size={15} aria-hidden="true" />{deletingId === channel.id ? t('channels.deleting') : t('channels.delete')}</button>}
-          </div>
-        </details>
+              {channel.provider === 'evolution' && channel.isConfigured && <DropdownMenuItem onSelect={() => void discoverInstances(channel)}><Search size={15} aria-hidden="true" /><span>{t('channels.discoverInstances', { name: channel.displayName })}</span></DropdownMenuItem>}
+              <DropdownMenuItem onSelect={() => openPolicy(channel)}><Settings2 size={15} aria-hidden="true" /><span>{t('channels.policyConfigure', { name: channel.displayName })}</span></DropdownMenuItem>
+              {channel.operationMode !== 'outbound' && <DropdownMenuItem onSelect={() => openScheduleExceptions(channel)}><CalendarClock size={15} aria-hidden="true" /><span>{t('channels.scheduleExceptionsManage', { name: channel.displayName, count: channel.scheduleExceptions.length })}</span></DropdownMenuItem>}
+              <DropdownMenuItem onSelect={() => { setQuotaChannel(channel); setQuotaLimit(channel.dailyMessageLimit) }}><Gauge size={15} aria-hidden="true" /><span>{t('channels.editQuota', { name: channel.displayName })}</span></DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCredentialForm(channel.id)}><KeyRound size={15} aria-hidden="true" /><span>{t('channels.configureCredentials')}</span></DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={updatingId === channel.id} onSelect={() => void toggleChannel(channel)}><Power size={15} aria-hidden="true" /><span>{updatingId === channel.id ? t('common.saving') : channel.isActive ? t('channels.disable') : t('channels.enable')}</span></DropdownMenuItem>
+            {channel.provider === 'evolution' && <DropdownMenuItem className="channel-actions-delete" disabled={deletingId === channel.id || updatingId === channel.id} onSelect={() => setChannelToDelete(channel)}><Trash2 size={15} aria-hidden="true" /><span>{deletingId === channel.id ? t('channels.deleting') : t('channels.delete')}</span></DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenuRoot>
       </div>
     } },
   ]

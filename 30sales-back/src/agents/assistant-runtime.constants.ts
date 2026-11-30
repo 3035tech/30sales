@@ -33,6 +33,31 @@ export const ASSISTANT_RUN_STATUSES = {
   completed: 'completed',
   failed: 'failed',
 } as const;
+export const ASSISTANT_RUNTIME_PROCESSING_STAGES = {
+  claimEvent: 'claim_event',
+  loadContext: 'load_context',
+  completeEvent: 'complete_event',
+  deferEvent: 'defer_event',
+  escalateUnsupportedMessage: 'escalate_unsupported_message',
+  startTranscriptionRun: 'start_transcription_run',
+  transcribeAudio: 'transcribe_audio',
+  completeTranscriptionRun: 'complete_transcription_run',
+  saveTranscript: 'save_transcript',
+  startAssistantRun: 'start_assistant_run',
+  generateReply: 'generate_reply',
+  completeAssistantRun: 'complete_assistant_run',
+  sendReply: 'send_reply',
+  resolveCredentials: 'resolve_credentials',
+  sendMessage: 'send_message',
+  completeAssistantRunDelivery: 'complete_assistant_run_delivery',
+  completeQueueEvent: 'complete_queue_event',
+  retryEvent: 'retry_event',
+} as const;
+export const ASSISTANT_RUNTIME_LOG_EVENTS = { failure: 'assistant_runtime_failure' } as const;
+export const ASSISTANT_RUNTIME_FAILURE_OUTCOMES = { pollingFailed: 'polling_failed', reviewRequired: 'review_required', retryScheduled: 'retry_scheduled', rescheduleFailed: 'reschedule_failed' } as const;
+export const ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN = /^[A-Za-z_]+$/;
+export const ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH = 80;
+export const ASSISTANT_RUNTIME_UNKNOWN_DIAGNOSTIC_ERROR_TYPE = 'UnknownError' as const;
 export const ASSISTANT_RUN_STATUS_VALUES = ['started', 'completed', 'failed'] as const;
 export type AssistantRunStatus = (typeof ASSISTANT_RUN_STATUSES)[keyof typeof ASSISTANT_RUN_STATUSES];
 

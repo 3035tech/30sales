@@ -7,8 +7,16 @@ import { AssistantRuntimeRepository } from './assistant-runtime.repository';
 import { assistantInboundEventSchema, type AssistantQueueEventDto } from './assistant-runtime.dto';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { AssistantAudioTranscriptionService } from './assistant-audio-transcription.service';
-import { ASSISTANT_RUN_OPERATIONS, ASSISTANT_TRANSCRIPTION_MODEL, estimateAssistantTranscriptionCostUsd } from './assistant-runtime.constants';
+import { ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN, ASSISTANT_RUNTIME_FAILURE_OUTCOMES, ASSISTANT_RUNTIME_LOG_EVENTS, ASSISTANT_RUNTIME_PROCESSING_STAGES, ASSISTANT_RUNTIME_UNKNOWN_DIAGNOSTIC_ERROR_TYPE, ASSISTANT_TRANSCRIPTION_MODEL, estimateAssistantTranscriptionCostUsd } from './assistant-runtime.constants';
 import { isWithinBusinessHours } from '../channels/channel-assistant-schedule';
+
+type AssistantRuntimeProcessingStage = (typeof ASSISTANT_RUNTIME_PROCESSING_STAGES)[keyof typeof ASSISTANT_RUNTIME_PROCESSING_STAGES];
+
+function diagnosticErrorType(error: unknown): string {
+  return error instanceof Error && ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN.test(error.name) && error.name.length <= ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH
+    ? error.name
+    : ASSISTANT_RUNTIME_UNKNOWN_DIAGNOSTIC_ERROR_TYPE;
+}
 
 const AFTER_HOURS_ASSISTANT_GUIDANCE = [
   'The regular service schedule is closed or a date-specific availability exception is active.',
@@ -46,31 +54,42 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
     let assistantRunId: string | null = null;
     let modelStartedAt: number | null = null;
     let assistantModelCompleted = false;
+    let processingStage: AssistantRuntimeProcessingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.claimEvent;
     try {
       queueEvent = await this.repository.claimNextEvent();
       if (!queueEvent) return;
+      processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.loadContext;
       const context = await this.repository.loadContext(queueEvent);
       if (!context || !context.enabled || context.automationMode !== 'assistant' || context.ownerUserId || !context.systemPrompt.trim()) {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
         await this.repository.completeEvent(queueEvent);
         return;
       }
       const messageType = context.event.messageType.toLowerCase();
       if (messageType === 'audio') {
         if (!context.transcribeAudio) {
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
           await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
           return;
         }
         if (!context.audioAttachment || ['pending', 'processing'].includes(context.audioAttachment.status)) {
-          if (context.audioAttachment) await this.repository.deferEvent(queueEvent);
-          else await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
+          if (context.audioAttachment) {
+            processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.deferEvent;
+            await this.repository.deferEvent(queueEvent);
+          } else {
+            processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
+            await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
+          }
           return;
         }
         if (context.audioAttachment.status !== 'available' || !context.audioAttachment.storageKey) {
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
           await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
           return;
         }
         let transcript = context.audioTranscript;
         if (!transcript) {
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.startTranscriptionRun;
           assistantRunId = await this.repository.startAssistantRun({
             organizationId: context.event.organizationId,
             conversationId: context.event.conversationId,
@@ -81,8 +100,10 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
             operation: ASSISTANT_RUN_OPERATIONS.audioTranscription,
           });
           modelStartedAt = Date.now();
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.transcribeAudio;
           const transcription = await this.transcription.transcribe({ organizationId: context.event.organizationId, attachmentId: context.audioAttachment.id, storageKey: context.audioAttachment.storageKey, mimeType: context.audioAttachment.mimeType, fileName: context.audioAttachment.fileName });
           transcript = transcription.text;
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeTranscriptionRun;
           await this.repository.completeAssistantTranscriptionRun({
             organizationId: context.event.organizationId,
             runId: assistantRunId,
@@ -94,7 +115,10 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           assistantRunId = null;
           modelStartedAt = null;
         }
-        if (!context.audioTranscript) await this.repository.saveTranscript(context.event.organizationId, context.event.messageId, transcript);
+        if (!context.audioTranscript) {
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.saveTranscript;
+          await this.repository.saveTranscript(context.event.organizationId, context.event.messageId, transcript);
+        }
         const audioContent = [context.event.bodyText, transcript].filter(Boolean).join('\n');
         const lastMessage = context.messages.at(-1);
         if (lastMessage?.role === 'user' && lastMessage.content.includes(transcript)) {
@@ -102,19 +126,23 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         } else if (lastMessage?.role === 'user') lastMessage.content = [lastMessage.content, audioContent].filter(Boolean).join('\n');
         else context.messages.push({ role: 'user', content: audioContent });
       } else if (messageType !== 'text') {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
         await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
         return;
       }
       if (!context.recipientPhone) {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
         await this.repository.completeEvent(queueEvent);
         return;
       }
       if (context.messages.at(-1)?.role !== 'user') {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
         await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
         return;
       }
       const afterHours = context.hasScheduleException || !isWithinBusinessHours({ timeZone: context.timeZone, businessHours: context.businessHours });
       const systemPrompt = afterHours ? `${context.systemPrompt}\n\n${AFTER_HOURS_ASSISTANT_GUIDANCE}` : context.systemPrompt;
+      processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.startAssistantRun;
       assistantRunId = await this.repository.startAssistantRun({
         organizationId: context.event.organizationId,
         conversationId: context.event.conversationId,
@@ -125,7 +153,9 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         promptHash: this.model.promptFingerprint(systemPrompt),
       });
       modelStartedAt = Date.now();
+      processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.generateReply;
       const execution = await this.model.generateReply({ model: context.model, systemPrompt, messages: context.messages });
+      processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRun;
       await this.repository.completeAssistantRun({
         organizationId: context.event.organizationId,
         runId: assistantRunId,
@@ -136,15 +166,19 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         stopReason: execution.stopReason,
       });
       assistantModelCompleted = true;
+      processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReply;
       const delivery = await this.repository.sendIfStillAutomated({
         queueEventId: queueEvent.id,
         context,
         result: execution.result,
         send: async (channel) => {
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.resolveCredentials;
           const credentials = await this.credentialResolver.resolve(context.event.organizationId, channel.channelId, channel.credentials);
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.sendMessage;
           return this.messagingAdapters.sendText({ providerChannelId: channel.providerChannelId, recipientPhone: channel.recipientPhone, bodyText: execution.result.replyText, credentials, targetMessage: null, mode: 'reply' });
         },
       });
+      processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRunDelivery;
       await this.repository.completeAssistantRunDelivery({
         organizationId: context.event.organizationId,
         runId: assistantRunId,
@@ -152,15 +186,22 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         deliveryState: delivery.skipped ? null : delivery.deliveryState,
         skipped: delivery.skipped,
       });
+      processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeQueueEvent;
       await this.repository.completeEvent(queueEvent);
     } catch (error) {
       if (!queueEvent) {
-        this.logger.error(`Assistant queue polling failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+        this.logger.error(JSON.stringify({
+          event: ASSISTANT_RUNTIME_LOG_EVENTS.failure,
+          outcome: ASSISTANT_RUNTIME_FAILURE_OUTCOMES.pollingFailed,
+          failureStage: processingStage,
+          failureType: diagnosticErrorType(error),
+        }));
         return;
       }
       const code = error instanceof AssistantRuntimeModelError ? error.code : 'ASSISTANT_RUNTIME_PROCESSING_FAILED';
       const retryable = error instanceof AssistantRuntimeModelError ? error.retryable : true;
       try {
+        const failureStage = processingStage;
         if (assistantRunId) await this.repository.failAssistantRun({
           organizationId: queueEvent.organizationId,
           runId: assistantRunId,
@@ -181,19 +222,30 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
             reason: `Assistant could not interpret this message (${code}).`,
           });
         }
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.retryEvent;
         const failed = await this.repository.retryOrFail(queueEvent, code, retryable);
         const modelDiagnostics = error instanceof AssistantRuntimeModelError ? error.diagnostics : null;
         this.logger.error(JSON.stringify({
-          event: 'assistant_runtime_failure',
-          outcome: failed ? 'review_required' : 'retry_scheduled',
+          event: ASSISTANT_RUNTIME_LOG_EVENTS.failure,
+          outcome: failed ? ASSISTANT_RUNTIME_FAILURE_OUTCOMES.reviewRequired : ASSISTANT_RUNTIME_FAILURE_OUTCOMES.retryScheduled,
           eventId: queueEvent.id,
           organizationId: queueEvent.organizationId,
           errorCode: code,
           retryable,
+          failureStage,
+          failureType: diagnosticErrorType(error),
+          assistantModelCompleted,
           ...(modelDiagnostics ?? {}),
         }));
       } catch (retryError) {
-        this.logger.error(`Assistant event ${queueEvent.id} could not be rescheduled: ${retryError instanceof Error ? retryError.message : 'unknown error'}`);
+        this.logger.error(JSON.stringify({
+          event: ASSISTANT_RUNTIME_LOG_EVENTS.failure,
+          outcome: ASSISTANT_RUNTIME_FAILURE_OUTCOMES.rescheduleFailed,
+          eventId: queueEvent.id,
+          organizationId: queueEvent.organizationId,
+          failureStage: processingStage,
+          failureType: diagnosticErrorType(retryError),
+        }));
       }
     } finally {
       this.processing = false;

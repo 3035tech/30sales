@@ -1,9 +1,38 @@
+## Diagnóstico do webhook Evolution — 29/11/2026
+
+- O status “conectado” vem de `/instance/connectionState/{instance}`; a configuração do webhook é verificada separadamente por `/webhook/find/{instance}`. A checagem compara callback derivado de `FRONTEND_URL`, header secreto, flags e lista completa de eventos. A tela de monitoramento já mostra os dois sinais separados, então conexão aberta não confirma que eventos estejam chegando.
+- O usuário confirmou que a instância usa Evolution `2.3.8`. Essa release corrige recebimento atrasado de mensagens em instâncias Baileys, mas isso não confirma que o callback esteja acessível nem que a configuração lida pelo 30Sales coincida. O relato de perda de configuração após restart é da `2.4.0-rc2` e não deve ser tratado como explicação para este canal.
+- A hipótese de falso positivo segue aberta: host público diferente, campos normalizados/omitidos ou eventos efetivamente configurados diferentes da allowlist. Para fechar, faltam a resposta redigida de `GET /webhook/find/{instance}` (ocultar caminho sensível da URL e valor do header; manter host, nomes dos campos e eventos) e eventos recentes do ledger do 30Sales mostrando aceite HTTP. Não recebemos evidência operacional de staging/produção neste turno; nenhuma chamada ou mudança externa foi feita.
+
+## Diagnóstico do uso de IA e tokens — 29/11/2026
+
+- A visão de plataforma agrega todos os `assistant_runs`, inclusive os `failed`; tokens nulos viram zero pela consulta e custo nulo entra na contagem “sem preço”. O relatório diário separa status, mas também exibe zero para tokens nulos. Falhas antes da resposta do provider não têm telemetria de uso; isso explica como execuções falhas aparecem sem custo e com tokens zero, mas os quatro 400 enviados não comprovam a composição das 32 execuções do painel. Confirmar status/modelo no banco autorizado antes de concluir a distribuição.
+- A categoria `model_configuration` nos logs é uma heurística local sobre o texto do erro e não identifica o parâmetro rejeitado. O payload atual envia `claude-haiku-5-5` e omite `output_config.effort` para esse modelo. A Anthropic documenta esse ID e preços de $0.10/$0.50 por milhão de tokens até 100 mil e $0.50/$2.50 acima; a tabela local coincide. A correção de payload ainda precisa de uma geração sintética controlada em staging. Nenhuma chamada externa ou alteração de produção foi feita.
+- A visão da plataforma foi ajustada para separar contagens concluídas/falhas/pendentes; falhas e pendências não entram nos totais de tokens/custo. Execuções concluídas com telemetria incompleta são contadas à parte e mostradas como indisponíveis quando não há dados de tokens. Chamadas manuais auditadas continuam como concluídas e reportam telemetria ausente quando não registrada.
+- O relatório diário do SDR IA agora também conta apenas execuções concluídas como respostas/transcrições, separa falhas e pendências e exibe custo indisponível quando não há estimativa; custo parcial informa quantas execuções ficaram sem preço.
+- Inspeção do adapter: tokens são lidos de `usage.input_tokens` e `usage.output_tokens`, mas o contrato do provider os aceita como opcionais; em respostas bem-sucedidas sem `usage`, persistimos `null` e custo fica indisponível. Erros Anthropic não têm tokens; o adapter conserva request ID/tipo e reduz o corpo do erro a uma categoria, sem registrar mensagem bruta. A categoria `model_configuration` usa correspondência textual ampla e não informa o campo rejeitado.
+- Builds `npm run build` do backend e frontend passaram antes do último ajuste apenas de tradução no conteúdo acessível; refazer build do frontend. Nenhum teste automatizado, acesso ao banco de produção ou chamada ao provider foi feito. Staging continua necessário para validar Haiku 5.5 e telemetria real.
+
+## Overflow em Importações e Relatórios — 29/11/2026
+
+- O item 2 da lista de correções responsivas foi ajustado: o input real de arquivo em Importações não herda mais a largura aplicada aos campos visíveis; tabelas acessíveis ocultas do Relatório ficam recortadas sem ocupar largura do layout.
+- `npm run build` do frontend e `git diff --check` passaram. O build mantém o aviso existente de chunk JavaScript acima de 500 kB.
+- Próximo: confirmar visualmente o overflow nos três viewports; depois seguir para o item 3 (ações de Linhas de negócio e tabela da Central do closer). Sem commit/push.
+
+## Cursor de leitura e badge do Inbox — 29/11/2026
+
+- Corrigida a divergência entre a ordem exibida no histórico (`occurredAt`) e a ordem do cursor de leitura/consulta de não lidas (`createdAt`). O cursor agora acompanha o histórico visual; a consulta preserva o comportamento de registros antigos sem ID de cursor.
+- Teste de regressão em `30sales-back/test/business-lines-isolation.e2e-spec.ts` cobre mensagens cuja ordem de chegada ao banco difere da ordem temporal e confirma que o cursor explícito e o cursor “até a mais recente” zeram a lista de não lidas. Build, migrations idempotentes no banco local isolado `30sales_test` e teste focado passaram. O fluxo visual com frontend e API integrados ainda precisa ser confirmado.
+- Commit `5bf565b fix(inbox): align read cursor with timeline` enviado para `main`; sem deploy.
+- Próximo: validar duas conversas e, se possível, dois usuários no ambiente local integrado; depois confirmar badge global, ponto na lista, divisor e restauração ao reabrir após a publicação autorizada.
+
 ## Correção da lista de passagens do closer — 29/11/2026
 
 - A auditoria local do seed encontrou HTTP 500 em `GET /api/v1/handoffs?status=accepted...`. Stack trace: `row.firstActivityAt?.toISOString is not a function` no mapper de `handoffs.repository.ts`.
 - O mapper agora aceita `Date | string | null` para o timestamp agregado e normaliza para ISO.
 - Build `npm run build` do backend passou após tipar como booleano o `EXISTS` usado para `isHiddenForUser`.
 - Atualização posterior: com o seed sintético no banco local descartável, `/api/v1/handoffs` e `/api/v1/handoffs/page` retornaram 200 e a tela renderizou dados. Ver a seção “Auditoria visual local” e o relatório para lacunas de conteúdo/filtros ainda pendentes.
+- Validação de API concluída no container descartável `30sales-ux-audit-db`: filtros `accepted` (65 registros) e `returned` (25) não misturam status; conteúdo essencial dos cards está presente e os devolvidos têm motivo. Com limite 10, percorri todas as 7 + 3 páginas: 90 IDs únicos, contagens e ordem iguais entre `/handoffs` e `/page`, e `hasNextPage: false` na última página. Nenhuma mutação foi executada. A inspeção visual dos controles ainda aguarda browser automation disponível.
 
 ## Auditoria visual local — 29/11/2026
 
@@ -19,6 +48,7 @@
 - Quatro eventos distintos da mesma organização falharam na Anthropic com HTTP 400 não retryable e foram para revisão. Conforme orientação do usuário, o código agora envia literalmente `claude-haiku-5-5`, exibe Claude Haiku 5.5 e omite `output_config.effort` somente para esse modelo; Sonnet/Opus preservam `effort=low`. A aceitação do ID e a resolução dos 400 precisam ser confirmadas em staging com configuração autorizada; não houve chamada externa nem alteração em produção.
 - Dois vídeos no mesmo canal Evolution falharam lendo o corpo após HTTP 201, em ambas as variantes, em cinco tentativas cada. Imagem/sticker passaram; provável falha específica do stream de vídeo/proxy/payload. Adicionei ao adapter local status, content type, Content-Length, bytes lidos e código de transporte seguro às falhas de leitura. Corrigi também o retry: `MEDIA_PROVIDER_CIRCUIT_OPEN` deixa o anexo pendente por cinco minutos e não o encerra pelo limite de tentativas enquanto o circuito está aberto; a chave do breaker agora inclui organização e canal interno. `npm run build` e `git diff --check` passaram; sem testes ou chamadas externas.
 - Dois recibos `read` terminaram sem correspondência após dez tentativas/300 s. A implementação já aplica recibos pendentes ao persistir resposta de envio ou eco outbound da Evolution. Adicionei diagnóstico terminal, tenant-scoped, para diferenciar ID outbound encontrado em outro canal de ID sem outbound na organização; isso vale para futuras ocorrências, não altera os dois eventos existentes.
+- Nova amostra de produção recebida depois disso contém quatro anexos de imagem concluídos em todas as etapas (`evolution_download`, `s3_upload`, `database_finalize`), sem nova tentativa de vídeo nem saída do reconciliador de status. Isso confirma o caminho de imagem nesse intervalo, mas não valida o circuito de vídeo nem esclarece os dois recibos antigos. Para fechar: observar uma próxima tentativa de vídeo com o diagnóstico atualizado e obter, para novos recibos órfãos, `matchOutcome` (`other_channel`/`no_outbound_in_organization`) ou correlação segura com envio e mensagem persistida. Eventos antigos permanecem inalterados.
 - Detalhamento e limitações em `docs/auditoria_interface_runtime_2026-11-29.md`. Análise somente leitura dos logs fornecidos; sem acesso ou ação em produção.
 
 ## Cobertura do seed para auditoria de UI — 29/11/2026

@@ -71,8 +71,8 @@ export class PlatformAuditEventDto {
 }
 
 export class PlatformAiUsagePointDto {
-  constructor(readonly organizationId: string, readonly organizationName: string, readonly organizationSlug: string, readonly operation: string, readonly model: string, readonly requestCount: number, readonly inputTokens: number, readonly outputTokens: number, readonly estimatedCostUsd: string | null, readonly unpricedRequestCount: number) {}
+  constructor(readonly organizationId: string, readonly organizationName: string, readonly organizationSlug: string, readonly operation: string, readonly model: string, readonly requestCount: number, readonly completedRequestCount: number, readonly failedRequestCount: number, readonly pendingRequestCount: number, readonly missingUsageCount: number, readonly inputTokens: number, readonly outputTokens: number, readonly estimatedCostUsd: string | null, readonly unpricedRequestCount: number) {}
 }
 export class PlatformAiUsageDto {
-  constructor(readonly from: string, readonly to: string, readonly requestCount: number, readonly inputTokens: number, readonly outputTokens: number, readonly estimatedCostUsd: string | null, readonly unpricedRequestCount: number, readonly points: PlatformAiUsagePointDto[], readonly pagination: { readonly limit: number; readonly offset: number; readonly total: number; readonly hasNextPage: boolean }, readonly generatedAt: string) {}
+  constructor(readonly from: string, readonly to: string, readonly requestCount: number, readonly completedRequestCount: number, readonly failedRequestCount: number, readonly pendingRequestCount: number, readonly missingUsageCount: number, readonly inputTokens: number, readonly outputTokens: number, readonly estimatedCostUsd: string | null, readonly unpricedRequestCount: number, readonly points: PlatformAiUsagePointDto[], readonly pagination: { readonly limit: number; readonly offset: number; readonly total: number; readonly hasNextPage: boolean }, readonly generatedAt: string) {}
 }

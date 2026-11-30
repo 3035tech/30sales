@@ -5,6 +5,7 @@ import { assistantRuns, auditEvents, platformAuditEvents, platformEvolutionConfi
 import { invitation, member, organization, user } from '../db/auth-schema';
 import { AUDIT_ACTOR_TYPE, AUTH_INVITATION_STATUS, ORGANIZATION_INVITATION_VALIDITY_DAYS, ORGANIZATION_ROLE, PLATFORM_AUDIT_ACTION, PLATFORM_AUDIT_ENTITY_TYPE, PLATFORM_ORGANIZATION_SLUG_UNIQUE_VIOLATION, PLATFORM_ROLE } from '../auth/authorization.constants';
 import { PLATFORM_AI_USAGE_AUDIT_ACTIONS, PLATFORM_AI_USAGE_AUDIT_OPERATIONS, PLATFORM_AI_USAGE } from './platform.constants';
+import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
 import { PlatformAiUsagePointDto, PlatformAuditEventDto, PlatformEvolutionConfigurationDto, PlatformInvitationCancellationDto, PlatformOrganizationListDto, PlatformOrganizationMembersDto, PlatformOrganizationRecordDto, type CreatePlatformOrganizationDto, type CreatePlatformOrganizationInvitationDto, type ListPlatformOrganizationsQueryDto, type PlatformAiUsageQueryDto, type PlatformAuditQueryDto, type SavePlatformEvolutionConfigurationDto } from './platform.dto';
 
 type CreatedPlatformOrganization = { organization: PlatformOrganizationRecordDto; invitationId: string };
@@ -92,10 +93,14 @@ export class PlatformRepository {
       operation: runOperation,
       model: assistantRuns.modelKey,
       requestCount: count().mapWith(Number),
-      inputTokens: sql<number>`coalesce(sum(${assistantRuns.usageInputTokens}), 0)::bigint`.mapWith(Number),
-      outputTokens: sql<number>`coalesce(sum(${assistantRuns.usageOutputTokens}), 0)::bigint`.mapWith(Number),
-      estimatedCostUsd: sql<string | null>`sum(${assistantRuns.estimatedCostUsd})::text`,
-      unpricedRequestCount: sql<number>`count(*) filter (where ${assistantRuns.estimatedCostUsd} is null)::int`,
+      completedRequestCount: sql<number>`count(*) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed})::int`.mapWith(Number),
+      failedRequestCount: sql<number>`count(*) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.failed})::int`.mapWith(Number),
+      pendingRequestCount: sql<number>`count(*) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.started})::int`.mapWith(Number),
+      missingUsageCount: sql<number>`count(*) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed} and (${assistantRuns.usageInputTokens} is null or ${assistantRuns.usageOutputTokens} is null))::int`.mapWith(Number),
+      inputTokens: sql<number>`coalesce(sum(${assistantRuns.usageInputTokens}) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed}), 0)::bigint`.mapWith(Number),
+      outputTokens: sql<number>`coalesce(sum(${assistantRuns.usageOutputTokens}) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed}), 0)::bigint`.mapWith(Number),
+      estimatedCostUsd: sql<string | null>`sum(${assistantRuns.estimatedCostUsd}) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed})::text`,
+      unpricedRequestCount: sql<number>`count(*) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed} and ${assistantRuns.estimatedCostUsd} is null)::int`.mapWith(Number),
     }).from(assistantRuns).innerJoin(organization, eq(organization.id, assistantRuns.organizationId))
       .where(and(gte(assistantRuns.startedAt, from), lt(assistantRuns.startedAt, toExclusive)))
       .groupBy(organization.id, organization.name, organization.slug, runOperation, assistantRuns.modelKey);
@@ -103,6 +108,7 @@ export class PlatformRepository {
     const auditModel = sql<string | null>`${auditEvents.afterState}->>'model'`;
     const inputTokens = sql<number>`coalesce(sum(case when ${auditEvents.afterState}->>'usageInputTokens' ~ ${PLATFORM_AI_USAGE.jsonIntegerPattern} then (${auditEvents.afterState}->>'usageInputTokens')::bigint else 0 end), 0)::bigint`.mapWith(Number);
     const outputTokens = sql<number>`coalesce(sum(case when ${auditEvents.afterState}->>'usageOutputTokens' ~ ${PLATFORM_AI_USAGE.jsonIntegerPattern} then (${auditEvents.afterState}->>'usageOutputTokens')::bigint else 0 end), 0)::bigint`.mapWith(Number);
+    const missingUsageCount = sql<number>`count(*) filter (where not coalesce(${auditEvents.afterState}->>'usageInputTokens' ~ ${PLATFORM_AI_USAGE.jsonIntegerPattern}, false) or not coalesce(${auditEvents.afterState}->>'usageOutputTokens' ~ ${PLATFORM_AI_USAGE.jsonIntegerPattern}, false))::int`.mapWith(Number);
     const estimatedCost = sql<string | null>`sum(case when ${auditEvents.afterState}->>'estimatedCostUsd' ~ ${PLATFORM_AI_USAGE.jsonDecimalPattern} then (${auditEvents.afterState}->>'estimatedCostUsd')::numeric else null end)::text`;
     const auditRows = database.select({
       organizationId: organization.id,
@@ -111,6 +117,10 @@ export class PlatformRepository {
       action: auditEvents.action,
       model: auditModel,
       requestCount: count().mapWith(Number),
+      completedRequestCount: count().mapWith(Number),
+      failedRequestCount: sql<number>`0`.mapWith(Number),
+      pendingRequestCount: sql<number>`0`.mapWith(Number),
+      missingUsageCount,
       inputTokens,
       outputTokens,
       estimatedCostUsd: estimatedCost,
@@ -121,10 +131,10 @@ export class PlatformRepository {
 
     const [automated, audited] = await Promise.all([runRows, auditRows]);
     return [
-      ...automated.map((row) => new PlatformAiUsagePointDto(row.organizationId, row.organizationName, row.organizationSlug, row.operation, row.model, row.requestCount, Number(row.inputTokens), Number(row.outputTokens), row.estimatedCostUsd, Number(row.unpricedRequestCount))),
+      ...automated.map((row) => new PlatformAiUsagePointDto(row.organizationId, row.organizationName, row.organizationSlug, row.operation, row.model, row.requestCount, Number(row.completedRequestCount), Number(row.failedRequestCount), Number(row.pendingRequestCount), Number(row.missingUsageCount), Number(row.inputTokens), Number(row.outputTokens), row.estimatedCostUsd, Number(row.unpricedRequestCount))),
       ...audited.map((row) => {
         const operation = Object.values(PLATFORM_AI_USAGE_AUDIT_OPERATIONS).find((candidate) => candidate.action === row.action)?.operation ?? PLATFORM_AI_USAGE_AUDIT_OPERATIONS.qualificationSuggestions.operation;
-        return new PlatformAiUsagePointDto(row.organizationId, row.organizationName, row.organizationSlug, operation, row.model ?? PLATFORM_AI_USAGE.unknownModel, row.requestCount, Number(row.inputTokens), Number(row.outputTokens), row.estimatedCostUsd, Number(row.unpricedRequestCount));
+        return new PlatformAiUsagePointDto(row.organizationId, row.organizationName, row.organizationSlug, operation, row.model ?? PLATFORM_AI_USAGE.unknownModel, row.requestCount, Number(row.completedRequestCount), Number(row.failedRequestCount), Number(row.pendingRequestCount), Number(row.missingUsageCount), Number(row.inputTokens), Number(row.outputTokens), row.estimatedCostUsd, Number(row.unpricedRequestCount));
       }),
     ];
   }

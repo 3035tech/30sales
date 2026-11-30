@@ -108,9 +108,11 @@ export function PlatformAiUsagePanel() {
 
     {report && <div className="platform-ai-usage-summary" aria-label={t('platformAiUsage.title')}>
       <article className="cost"><span>{t('platformAiUsage.estimatedCost')}</span><strong>{report.estimatedCostUsd === null ? '—' : currency.format(Number(report.estimatedCostUsd))}</strong></article>
-      <article><span>{t('platformAiUsage.requestCount')}</span><strong>{number.format(report.requestCount)}</strong></article>
-      <article><span>{t('platformAiUsage.inputTokens')}</span><strong>{number.format(report.inputTokens)}</strong></article>
-      <article><span>{t('platformAiUsage.outputTokens')}</span><strong>{number.format(report.outputTokens)}</strong></article>
+      <article><span>{t('platformAiUsage.completedRequests')}</span><strong>{number.format(report.completedRequestCount)}</strong></article>
+      <article className={report.failedRequestCount ? 'unpriced' : ''}><span>{t('platformAiUsage.failedRequests')}</span><strong>{number.format(report.failedRequestCount)}</strong></article>
+      <article><span>{t('platformAiUsage.pendingRequests')}</span><strong>{number.format(report.pendingRequestCount)}</strong></article>
+      <article><span>{t('platformAiUsage.inputTokens')}</span><strong>{report.completedRequestCount > 0 && report.missingUsageCount >= report.completedRequestCount ? '—' : number.format(report.inputTokens)}</strong></article>
+      <article><span>{t('platformAiUsage.outputTokens')}</span><strong>{report.completedRequestCount > 0 && report.missingUsageCount >= report.completedRequestCount ? '—' : number.format(report.outputTokens)}</strong></article>
       <article className={report.unpricedRequestCount ? 'unpriced' : ''}><span>{t('platformAiUsageLabels.unpricedRequests', { count: number.format(report.unpricedRequestCount) })}</span><strong>{number.format(report.unpricedRequestCount)}</strong></article>
     </div>}
 
@@ -121,8 +123,12 @@ export function PlatformAiUsagePanel() {
         {report.points.map((point) => <li key={`${point.organizationId}-${point.operation}-${point.model}`}>
           <div className="platform-ai-usage-company"><strong>{point.organizationName}</strong><small>{point.organizationSlug}</small></div>
           <div className="platform-ai-usage-operation"><strong>{t(`platformAiUsage.operations.${point.operation}`, { defaultValue: point.operation })}</strong><small>{point.model}</small></div>
-          <span className="platform-ai-usage-tokens" aria-label={t('platformAiUsage.tokenBreakdown', { input: number.format(point.inputTokens), output: number.format(point.outputTokens) })}>{number.format(point.inputTokens)} <i aria-hidden="true">/</i> {number.format(point.outputTokens)}</span>
-          <span className="platform-ai-usage-requests">{number.format(point.requestCount)}</span>
+          <div className="platform-ai-usage-activity">
+            <span className="platform-ai-usage-tokens" aria-label={point.missingUsageCount >= point.completedRequestCount && point.completedRequestCount > 0 ? t('platformAiUsage.usageMissing') : t('platformAiUsage.tokenBreakdown', { input: number.format(point.inputTokens), output: number.format(point.outputTokens) })}>{point.missingUsageCount >= point.completedRequestCount && point.completedRequestCount > 0 ? '—' : <>{number.format(point.inputTokens)} <i aria-hidden="true">/</i> {number.format(point.outputTokens)}</>}</span>
+            {Boolean(point.missingUsageCount) && <small>{t('platformAiUsageLabels.missingUsage', { count: number.format(point.missingUsageCount) })}</small>}
+            {(point.failedRequestCount > 0 || point.pendingRequestCount > 0) && <small>{[point.failedRequestCount > 0 ? t('platformAiUsageLabels.failedRequests', { count: number.format(point.failedRequestCount) }) : null, point.pendingRequestCount > 0 ? t('platformAiUsageLabels.pendingRequests', { count: number.format(point.pendingRequestCount) }) : null].filter(Boolean).join(' · ')}</small>}
+          </div>
+          <span className="platform-ai-usage-requests">{number.format(point.completedRequestCount)} / {number.format(point.requestCount)}</span>
           <div className="platform-ai-usage-cost"><strong>{point.estimatedCostUsd === null ? '—' : currency.format(Number(point.estimatedCostUsd))}</strong>{Boolean(point.unpricedRequestCount) && <small>{t('platformAiUsageLabels.unpricedRequests', { count: number.format(point.unpricedRequestCount) })}</small>}</div>
         </li>)}
       </ol>

@@ -1,7 +1,7 @@
-.data-table { display: grid; gap: 0; }
+.data-table { display: grid; gap: 0; min-width: 0; max-width: 100%; }
 .data-table-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; padding: 15px 18px; border-bottom: 1px solid #e2e8f0; }
-.data-table-scroll { width: 100%; overflow-x: auto; }
-.data-table table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+.data-table-scroll { width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; }
+.data-table table { width: max-content; min-width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
 .data-table th { background: #ffffff; color: #64748b; font-weight: 600; font-size:var(--font-size-xs); padding: 10px 16px; vertical-align: middle; }
 .data-table-sort { display: inline-flex; align-items: center; gap: 7px; border: 0; padding: 2px 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .data-table-sort:hover { color: #1d4ed8; background: transparent; box-shadow: none; }

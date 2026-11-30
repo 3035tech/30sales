@@ -263,9 +263,9 @@
   .inbox-context-collapsed .inbox-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:360px minmax(560px,auto);grid-template-areas:"conversations" "thread"}
 }
 @media(max-width:760px){
-  .inbox-layout{height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"conversations" "thread" "contact"}
-  .inbox-conversations{height:360px;max-height:360px;border-left:0;border-bottom:1px solid var(--line,#e7e9ed)}
-  .inbox-thread{min-height:620px}
+  .inbox-layout{height:auto;min-width:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"conversations" "thread" "contact"}
+  .inbox-conversations{height:240px;max-height:240px;min-width:0;border-left:0;border-bottom:1px solid var(--line,#e7e9ed)}
+  .inbox-thread{min-width:0;min-height:500px}
   .inbox-contact-panel{height:auto;max-height:460px;border-right:0;border-bottom:1px solid var(--line,#e7e9ed)}
   .inbox-thread-heading{flex-direction:column}
   .inbox-mobile-queue-nav{display:inline-flex;align-self:flex-start;margin:0 0 6px;padding:6px 10px;min-height:34px}

@@ -33,6 +33,9 @@ export class EvolutionMessageStatusWebhookAdapter implements MessageStatusWebhoo
     const data = record(value);
     const key = record(data.key);
     const update = record(data.update);
+    // Evolution also emits READ updates for messages received by this device.
+    // Those are local read receipts, not delivery updates for outbound messages.
+    if (data.fromMe === false || key.fromMe === false) return null;
     const externalMessageId = string(data.keyId) ?? string(key.id);
     const providerStatus = update.status ?? data.status;
     const deliveryState = this.mapStatus(providerStatus);

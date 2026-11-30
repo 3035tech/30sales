@@ -10,6 +10,7 @@
 .business-line-page-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -380,6 +381,15 @@
 @media (max-width: 620px) {
   .business-lines-panel {
     padding: 15px;
+  }
+
+  .business-line-page-actions {
+    width: 100%;
+  }
+
+  .business-line-page-actions > * {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .business-line-page-actions .primary {

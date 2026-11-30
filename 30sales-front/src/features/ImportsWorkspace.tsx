@@ -41,7 +41,7 @@ function readRecords(text: string): ImportRecord[] {
   const missing = headers.filter((header) => !columns.includes(header))
   if (missing.length) throw new Error('missingHeaders')
   const index = new Map(headers.map((header) => [header, columns.indexOf(header)] as const))
-  return rows.slice(1).map((row) => {
+  const records = rows.slice(1).map((row) => {
     const get = (key: (typeof headers)[number]) => {
       const columnIndex = index.get(key)
       return columnIndex === undefined ? '' : row[columnIndex]?.trim() ?? ''
@@ -50,6 +50,23 @@ function readRecords(text: string): ImportRecord[] {
     if (!targetType) throw new Error('invalidTargetType')
     return { recordType: get('recordType'), externalId: get('externalId'), targetType, accountName: get('accountName') || undefined, contactName: get('contactName') || undefined, email: get('email') || undefined, phone: get('phone') || undefined, sourceStatus: get('sourceStatus') || undefined }
   })
+  const identities = new Set<string>()
+  for (const record of records) {
+    if (!record.recordType || !record.externalId) throw new Error('missingIdentity')
+    if (record.recordType.length > 80 || !/^[a-zA-Z0-9_.:-]+$/.test(record.recordType) || record.externalId.length > 240) throw new Error('invalidIdentity')
+    const identity = `${record.recordType}\u0000${record.externalId}`
+    if (identities.has(identity)) throw new Error('duplicateIdentity')
+    identities.add(identity)
+    if (record.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(record.email)) throw new Error('invalidEmail')
+    if (record.phone) {
+      const digits = record.phone.replace(/\D/g, '')
+      if (digits.length < 8 || digits.length > 15) throw new Error('invalidPhone')
+    }
+    if ((record.targetType === 'account' || record.targetType === 'opportunity') && !record.accountName) throw new Error('missingAccount')
+    if (record.targetType === 'person' && !record.contactName && !record.email && !record.phone) throw new Error('missingContact')
+    if (record.targetType === IMPORT_TARGET_TYPE.lead && (!record.accountName || !record.contactName || (!record.email && !record.phone))) throw new Error('incompleteLead')
+  }
+  return records
 }
 
 export function ImportsWorkspace() {

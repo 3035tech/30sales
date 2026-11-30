@@ -38,7 +38,7 @@ export class PlatformService {
       const existing = aggregated.get(key);
       const costUnits = decimalToUnits(point.estimatedCostUsd);
       if (existing) {
-        existing.point = new PlatformAiUsagePointDto(point.organizationId, point.organizationName, point.organizationSlug, point.operation, point.model, existing.point.requestCount + point.requestCount, existing.point.inputTokens + point.inputTokens, existing.point.outputTokens + point.outputTokens, unitsToDecimal(sumCostUnits(existing.costUnits, costUnits)), existing.point.unpricedRequestCount + point.unpricedRequestCount);
+        existing.point = new PlatformAiUsagePointDto(point.organizationId, point.organizationName, point.organizationSlug, point.operation, point.model, existing.point.requestCount + point.requestCount, existing.point.completedRequestCount + point.completedRequestCount, existing.point.failedRequestCount + point.failedRequestCount, existing.point.pendingRequestCount + point.pendingRequestCount, existing.point.missingUsageCount + point.missingUsageCount, existing.point.inputTokens + point.inputTokens, existing.point.outputTokens + point.outputTokens, unitsToDecimal(sumCostUnits(existing.costUnits, costUnits)), existing.point.unpricedRequestCount + point.unpricedRequestCount);
         existing.costUnits = sumCostUnits(existing.costUnits, costUnits);
       } else {
         aggregated.set(key, { point, costUnits });
@@ -53,7 +53,7 @@ export class PlatformService {
     const allPoints = sorted.map(({ point }) => point);
     const totalCost = sorted.reduce<bigint | null>((total, item) => sumCostUnits(total, item.costUnits), null);
     const pagedPoints = allPoints.slice(query.offset, query.offset + query.limit);
-    return new PlatformAiUsageDto(query.from, query.to, allPoints.reduce((total, point) => total + point.requestCount, 0), allPoints.reduce((total, point) => total + point.inputTokens, 0), allPoints.reduce((total, point) => total + point.outputTokens, 0), unitsToDecimal(totalCost), allPoints.reduce((total, point) => total + point.unpricedRequestCount, 0), pagedPoints, { limit: query.limit, offset: query.offset, total: allPoints.length, hasNextPage: query.offset + pagedPoints.length < allPoints.length }, new Date().toISOString());
+    return new PlatformAiUsageDto(query.from, query.to, allPoints.reduce((total, point) => total + point.requestCount, 0), allPoints.reduce((total, point) => total + point.completedRequestCount, 0), allPoints.reduce((total, point) => total + point.failedRequestCount, 0), allPoints.reduce((total, point) => total + point.pendingRequestCount, 0), allPoints.reduce((total, point) => total + point.missingUsageCount, 0), allPoints.reduce((total, point) => total + point.inputTokens, 0), allPoints.reduce((total, point) => total + point.outputTokens, 0), unitsToDecimal(totalCost), allPoints.reduce((total, point) => total + point.unpricedRequestCount, 0), pagedPoints, { limit: query.limit, offset: query.offset, total: allPoints.length, hasNextPage: query.offset + pagedPoints.length < allPoints.length }, new Date().toISOString());
   }
 
   async getEvolutionConfiguration(request: ApiRequestDto): Promise<PlatformEvolutionConfigurationDto> {

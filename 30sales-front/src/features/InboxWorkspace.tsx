@@ -73,7 +73,7 @@ function InboxConversationAvatar({ conversationId, label, enabled }: { conversat
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [conversationId, enabled])
   return <span ref={containerRef} className="inbox-avatar" aria-label={label}>
-    {imageUrl ? <img src={imageUrl} alt="" /> : <MessageSquareText size={17} aria-hidden="true" />}
+    {imageUrl ? <img src={imageUrl} alt="" onError={() => setImageUrl(null)} /> : <MessageSquareText size={17} aria-hidden="true" />}
   </span>
 }
 

@@ -64,7 +64,7 @@ export class DailyActivityPointDto {
 export class DailyActivityReportDto { constructor(readonly date: string | null, readonly points: DailyActivityPointDto[], readonly generatedAt: string) {} }
 export class DailyActivityRepositoryQueryDto { constructor(readonly organizationId: string, readonly userId: string | null, readonly date: string | undefined, readonly businessLineIds: readonly string[] | null) {} }
 export class AiUsagePointDto {
-  constructor(readonly date: string, readonly operation: string, readonly status: string, readonly runCount: number, readonly averageLatencyMs: number | null, readonly latencySampleCount: number, readonly estimatedCostUsd: string | null, readonly audioDurationMs: number, readonly inputTokens: number, readonly outputTokens: number) {}
+  constructor(readonly date: string, readonly operation: string, readonly status: string, readonly runCount: number, readonly averageLatencyMs: number | null, readonly latencySampleCount: number, readonly estimatedCostUsd: string | null, readonly unpricedRunCount: number, readonly audioDurationMs: number, readonly inputTokens: number, readonly outputTokens: number) {}
 }
 export class AiUsageReportDto {
   constructor(readonly from: string, readonly to: string, readonly points: AiUsagePointDto[], readonly generatedAt: string) {}

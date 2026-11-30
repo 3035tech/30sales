@@ -115,6 +115,8 @@
 .team-page .member-remove:disabled{opacity:.55;cursor:not-allowed}
 .team-page .team-invitations-heading{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .team-page .team-invitations-heading h4{margin:0}
+.team-page .team-invitation-retry{justify-self:start;margin-top:4px;padding:5px 8px;border:1px solid #f0caca;border-radius:6px;background:#fff;color:#9f3030;font-size:var(--font-size-xs)}
+.team-page .team-invitation-retry:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 .team-page .team-invitation-count{display:inline-grid;min-width:22px;height:22px;place-items:center;padding:0 6px;border-radius:11px;background:#edf5f0;color:#426b53;font-size:var(--font-size-xs);font-weight:700}
 .team-page .team-invitation-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;padding:14px 0}
 .team-page .team-invitation-row .member-person{min-width:0}

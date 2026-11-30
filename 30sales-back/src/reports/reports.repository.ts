@@ -5,6 +5,7 @@ import { database } from '../db';
 import { assistantRuns, businessLineMembers, businessLines, conversations, handoffs, leadStatusHistory, leads, messages, messagingChannels, opportunities, pipelines, pipelineStages } from '../db/schema';
 import { member, user as authUser } from '../db/auth-schema';
 import { LEAD_STATUS } from '../leads/constants';
+import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
 import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, SalesTrendPointDto } from './reports.dto';
 
 const terminalStages = ['won', 'lost'] as const;
@@ -101,17 +102,18 @@ export class ReportsRepository {
       runCount: count(),
       averageLatencyMs: sql<number | null>`avg(${assistantRuns.latencyMs})::float8`,
       latencySampleCount: count(assistantRuns.latencyMs),
-      estimatedCostUsd: sql<string | null>`sum(${assistantRuns.estimatedCostUsd})::text`,
+      estimatedCostUsd: sql<string | null>`sum(${assistantRuns.estimatedCostUsd}) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed})::text`,
+      unpricedRunCount: sql<number>`count(*) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed} and ${assistantRuns.estimatedCostUsd} is null)::int`,
       audioDurationMs: sql<number>`coalesce(sum(${assistantRuns.audioDurationMs}), 0)::int`,
-      inputTokens: sql<number>`coalesce(sum(${assistantRuns.usageInputTokens}), 0)::int`,
-      outputTokens: sql<number>`coalesce(sum(${assistantRuns.usageOutputTokens}), 0)::int`,
+      inputTokens: sql<number>`coalesce(sum(${assistantRuns.usageInputTokens}) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed}), 0)::int`,
+      outputTokens: sql<number>`coalesce(sum(${assistantRuns.usageOutputTokens}) filter (where ${assistantRuns.status} = ${ASSISTANT_RUN_STATUSES.completed}), 0)::int`,
     }).from(assistantRuns)
       .where(and(eq(assistantRuns.organizationId, input.organizationId), gte(assistantRuns.startedAt, from), lt(assistantRuns.startedAt, toExclusive), this.assistantLineScope(input)))
       .groupBy(day, assistantRuns.operation, assistantRuns.status)
       .orderBy(day, assistantRuns.operation, assistantRuns.status);
     return new AiUsageReportDto(input.query.from, input.query.to, rows.map((row) => new AiUsagePointDto(
       row.date, row.operation, row.status, Number(row.runCount), row.averageLatencyMs, Number(row.latencySampleCount),
-      row.estimatedCostUsd, Number(row.audioDurationMs), Number(row.inputTokens), Number(row.outputTokens),
+      row.estimatedCostUsd, Number(row.unpricedRunCount), Number(row.audioDurationMs), Number(row.inputTokens), Number(row.outputTokens),
     )), new Date().toISOString());
   }
 

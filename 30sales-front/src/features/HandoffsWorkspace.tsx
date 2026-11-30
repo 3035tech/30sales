@@ -1,6 +1,6 @@
 import { Button, CalendarField, IconButton, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowDownLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronRight, RefreshCw, Plus } from 'lucide-react'
+import { ArrowDown, ArrowDownLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, type HandoffDto, type LeadDto } from '../lib/api'
@@ -51,6 +51,7 @@ export function HandoffsWorkspace() {
   const [nextStep, setNextStep] = useState('')
   const [nextStepAt, setNextStepAt] = useState('')
   const [returningId, setReturningId] = useState('')
+  const [expandedHandoffId, setExpandedHandoffId] = useState<string | null>(null)
   const [returnReason, setReturnReason] = useState('')
   const [returnNextStep, setReturnNextStep] = useState('')
   const [returnDueAt, setReturnDueAt] = useState('')
@@ -152,15 +153,17 @@ export function HandoffsWorkspace() {
       {loading && handoffs.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
       {loading && handoffs.length === 0 ? <WorkspaceState kind="loading" message={t('common.loading')} /> : handoffs.length === 0 ? error ? <WorkspaceState kind="error" message={error} /> : <WorkspaceState kind="empty" message={debouncedSearch ? t('handoffs.noSearchResults') : t('handoffs.empty')} detail={debouncedSearch ? t('handoffs.noSearchResultsHint') : t('handoffs.emptyHint')} /> : handoffs.map((handoff) => <article className="handoff-card" key={handoff.id}>
         <div className="handoff-card-head"><div><span className="eyebrow">{handoff.accountName} · {handoff.contactName ?? t('pipelineWorklist.unknownContact')}</span><h3>{handoff.opportunityName}</h3></div><span className={`handoff-badge handoff-${handoff.status}`}>{t(`handoffs.status.${handoff.status}`)}</span></div>
-        <div className="handoff-brief"><div><strong>{t('handoffs.reason')}</strong><p>{handoff.reason}</p></div><div><strong>{t('handoffs.evidence')}</strong><p>{handoff.evidence}</p></div>
+        <div className="handoff-brief"><div><strong>{t('handoffs.reason')}</strong><p>{handoff.reason}</p></div><div><strong>{t('handoffs.evidence')}</strong><p>{handoff.evidence}</p></div><div><strong>{t('handoffs.nextStep')}</strong><p>{handoff.nextStep} · {dateLabel(handoff.nextStepAt)}</p></div></div>
+        <Button type="button" className="handoff-details-toggle" aria-expanded={expandedHandoffId === handoff.id} aria-controls={`handoff-context-${handoff.id}`} onClick={() => setExpandedHandoffId((current) => current === handoff.id ? null : handoff.id)}><ChevronDown size={15} aria-hidden="true" />{t(expandedHandoffId === handoff.id ? 'handoffs.hideContext' : 'handoffs.showContext', { factCount: handoff.confirmedFacts.length, questionCount: handoff.unknowns.length })}</Button>
+        <div id={`handoff-context-${handoff.id}`} className="handoff-context-panel" hidden={expandedHandoffId !== handoff.id}>
+          <div><strong>{t('handoffs.reason')}</strong><p>{handoff.reason}</p></div><div><strong>{t('handoffs.evidence')}</strong><p>{handoff.evidence}</p></div>
           <div><strong>{t('handoffs.confirmedFacts')}</strong>{handoff.confirmedFacts.length ? <ul>{handoff.confirmedFacts.map((fact) => <li key={fact}>{fact}</li>)}</ul> : <p>{t('handoffs.noneRecorded')}</p>}</div>
           <div><strong>{t('handoffs.unknowns')}</strong>{handoff.unknowns.length ? <ul>{handoff.unknowns.map((item) => <li key={item}>{item}</li>)}</ul> : <p>{t('handoffs.noneRecorded')}</p>}</div>
-          <div><strong>{t('handoffs.nextStep')}</strong><p>{handoff.nextStep} · {dateLabel(handoff.nextStepAt)}</p></div>
         </div>
         {handoff.acceptedAt && <div className="handoff-response-clock"><strong>{handoff.firstActivityAt ? t('handoffTiming.firstActivity') : t('handoffTiming.waitingForActivity')}</strong><span>{handoff.firstActivityAt ? t('handoffTiming.firstActivityElapsed', { duration: elapsed(handoff.acceptedAt, handoff.firstActivityAt) }) : t('handoffTiming.waitingElapsed', { duration: elapsed(handoff.acceptedAt) })}</span><small>{t('handoffTiming.acceptedAt', { date: dateLabel(handoff.acceptedAt) })}</small></div>}
         <div className="handoff-card-foot"><span>{t('handoffs.requestedBy', { name: handoff.requestedByName })}{handoff.closerName ? ` · ${t('handoffs.closer', { name: handoff.closerName })}` : ''}</span>
-          {handoff.status === 'requested' && <IconButton className="handoff-action" label={t('handoffs.accept')} onClick={() => void accept(handoff)}><Check size={17} /></IconButton>}
-          {handoff.status === 'accepted' && <IconButton className="handoff-return-trigger" label={t('handoffs.return')} onClick={() => setReturningId(returningId === handoff.id ? '' : handoff.id)}><ArrowDownLeft size={17} /></IconButton>}
+          {handoff.status === 'requested' && <Button type="button" className="handoff-action" onClick={() => void accept(handoff)}><Check size={16} />{t('handoffs.accept')}</Button>}
+          {handoff.status === 'accepted' && <Button type="button" className="handoff-return-trigger" onClick={() => setReturningId(returningId === handoff.id ? '' : handoff.id)}><ArrowDownLeft size={16} />{t('handoffs.return')}</Button>}
         </div>
         {handoff.returnReason && <p className="handoff-return-reason"><strong>{t('handoffs.returnReason')}</strong> {handoff.returnReason}</p>}
         {returningId === handoff.id && <form className="handoff-return-form" onSubmit={returnHandoff}>

@@ -1,3 +1,9 @@
+## Metas de contatos por canal — 30/11/2026
+
+- O relatório de Atividade diária agora pode incluir canais sem usuário responsável, permitindo acompanhar um SDR pelo número mesmo sem acesso ao 30Sales. A contagem diária é de conversas diretas distintas com mensagem humana de saída confirmada no dia; o acumulado mensal conta cada conversa uma vez no mês até a data selecionada. Ecos Evolution sincronizados do WhatsApp são elegíveis.
+- Configuração por canal agora tem metas independentes diária e mensal. A migration `0102_brave_puppet_master.sql` adiciona essas metas e copia a antiga meta diária de novos contatos para a nova meta diária, preservando o valor configurado. As colunas antigas permanecem para compatibilidade.
+- Builds `npm run build` do backend e frontend passaram; `git diff --check` passou. Migration não aplicada e nenhuma publicação/deploy feita; o ambiente online não terá o ajuste até rollout com a migration.
+
 ## Diagnóstico do webhook Evolution — 29/11/2026
 
 - O status “conectado” vem de `/instance/connectionState/{instance}`; a configuração do webhook é verificada separadamente por `/webhook/find/{instance}`. A checagem compara callback derivado de `FRONTEND_URL`, header secreto, flags e lista completa de eventos. A tela de monitoramento já mostra os dois sinais separados, então conexão aberta não confirma que eventos estejam chegando.

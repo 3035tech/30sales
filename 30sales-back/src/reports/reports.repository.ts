@@ -27,6 +27,9 @@ export class ReportsRepository {
     const activityDate = (message: typeof messages | typeof priorMessage) => input.date
       ? sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = ${input.date}::date`
       : sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date`;
+    const monthActivityDate = (message: typeof messages) => input.date
+      ? sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date >= date_trunc('month', ${input.date}::date)::date and (${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date <= ${input.date}::date`
+      : sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date >= date_trunc('month', now() at time zone ${messagingChannels.dailyLimitTimeZone})::date and (${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date <= (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date`;
     const priorActivity = exists(database.select({ id: priorMessage.id }).from(priorMessage)
       .where(and(eq(priorMessage.organizationId, input.organizationId), eq(priorMessage.conversationId, conversations.id), eq(priorMessage.direction, 'outbound'), eq(priorMessage.actorType, 'user'), eligibleActivity(priorMessage), sql`(${priorMessage.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date < (${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`)));
     const rows = await database.select({
@@ -35,21 +38,25 @@ export class ReportsRepository {
       phoneNumber: messagingChannels.phoneNumber,
       ownerUserId: messagingChannels.activityOwnerUserId,
       ownerName: authUser.name,
-      newContacts: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and not ${priorActivity})::int`,
-      continuations: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${priorActivity})::int`,
+      newContacts: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and not ${priorActivity})::int`,
+      continuations: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and ${priorActivity})::int`,
+      contactsToday: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)})::int`,
+      contactsThisMonth: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null)::int`,
       dailyNewContactGoal: messagingChannels.dailyNewContactGoal,
       dailyContinuationGoal: messagingChannels.dailyContinuationGoal,
+      dailyContactGoal: messagingChannels.dailyContactGoal,
+      monthlyContactGoal: messagingChannels.monthlyContactGoal,
       date: input.date
         ? sql<string>`to_char(${input.date}::date, 'YYYY-MM-DD')`
         : sql<string>`to_char((now() at time zone ${messagingChannels.dailyLimitTimeZone})::date, 'YYYY-MM-DD')`,
     }).from(messagingChannels)
-      .innerJoin(authUser, eq(authUser.id, messagingChannels.activityOwnerUserId))
+      .leftJoin(authUser, eq(authUser.id, messagingChannels.activityOwnerUserId))
       .leftJoin(conversations, and(eq(conversations.organizationId, messagingChannels.organizationId), eq(conversations.channelId, messagingChannels.id), eq(conversations.conversationType, 'direct')))
-      .leftJoin(messages, and(eq(messages.organizationId, conversations.organizationId), eq(messages.conversationId, conversations.id), eq(messages.direction, 'outbound'), eq(messages.actorType, 'user'), eligibleActivity(messages), activityDate(messages)))
-      .where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), isNotNull(messagingChannels.activityOwnerUserId), input.userId ? eq(messagingChannels.activityOwnerUserId, input.userId) : undefined, input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds])))
+      .leftJoin(messages, and(eq(messages.organizationId, conversations.organizationId), eq(messages.conversationId, conversations.id), eq(messages.direction, 'outbound'), eq(messages.actorType, 'user'), eligibleActivity(messages), monthActivityDate(messages)))
+      .where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.userId ? eq(messagingChannels.activityOwnerUserId, input.userId) : undefined, input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds])))
       .groupBy(messagingChannels.id, authUser.name)
       .orderBy(authUser.name, messagingChannels.displayName);
-    return new DailyActivityReportDto(input.date ?? null, rows.map((row) => new DailyActivityPointDto(row.channelId, row.channelName, row.phoneNumber, row.ownerUserId!, row.ownerName, Number(row.newContacts), Number(row.continuations), row.dailyNewContactGoal, row.dailyContinuationGoal, row.date)), new Date().toISOString());
+    return new DailyActivityReportDto(input.date ?? null, rows.map((row) => new DailyActivityPointDto(row.channelId, row.channelName, row.phoneNumber, row.ownerUserId, row.ownerName, Number(row.newContacts), Number(row.continuations), row.dailyNewContactGoal, row.dailyContinuationGoal, row.date, Number(row.contactsToday), Number(row.contactsThisMonth), row.dailyContactGoal, row.monthlyContactGoal)), new Date().toISOString());
   }
 
   async isActiveBusinessLine(organizationId: string, businessLineId: string): Promise<boolean> {

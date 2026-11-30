@@ -59,7 +59,7 @@ export class FunnelReportDto {
 }
 export class FunnelReportRepositoryQueryDto { constructor(readonly organizationId: string, readonly query: FunnelReportQueryDto, readonly businessLineIds: readonly string[] | null) {} }
 export class DailyActivityPointDto {
-  constructor(readonly channelId: string, readonly channelName: string, readonly phoneNumber: string, readonly ownerUserId: string, readonly ownerName: string, readonly newContacts: number, readonly continuations: number, readonly dailyNewContactGoal: number | null, readonly dailyContinuationGoal: number | null, readonly date: string) {}
+  constructor(readonly channelId: string, readonly channelName: string, readonly phoneNumber: string, readonly ownerUserId: string | null, readonly ownerName: string | null, readonly newContacts: number, readonly continuations: number, readonly dailyNewContactGoal: number | null, readonly dailyContinuationGoal: number | null, readonly date: string, readonly contactsToday: number, readonly contactsThisMonth: number, readonly dailyContactGoal: number | null, readonly monthlyContactGoal: number | null) {}
 }
 export class DailyActivityReportDto { constructor(readonly date: string | null, readonly points: DailyActivityPointDto[], readonly generatedAt: string) {} }
 export class DailyActivityRepositoryQueryDto { constructor(readonly organizationId: string, readonly userId: string | null, readonly date: string | undefined, readonly businessLineIds: readonly string[] | null) {} }

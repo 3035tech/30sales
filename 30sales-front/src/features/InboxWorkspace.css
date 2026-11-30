@@ -290,8 +290,8 @@
 .inbox-thread-heading > div:first-child > small { font-size: var(--font-size-xs); }
 .inbox-control-actions { max-width: 64%; gap: 6px; }
 .inbox-control-actions button { min-height: 30px; padding: 5px 8px; font-size: var(--font-size-xs); }
-.inbox-quick-views { flex-wrap: wrap; overflow: visible; }
-.inbox-quick-views button { flex: 1 1 auto; justify-content: center; }
+.inbox-quick-views { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+.inbox-quick-views button { flex: 0 0 auto; justify-content: center; }
 .inbox-conversation { align-items: center; padding: 12px 14px; }
 .inbox-conversation-copy { gap: 3px; }
 .inbox-conversation-copy strong { font-size: var(--font-size-sm); }

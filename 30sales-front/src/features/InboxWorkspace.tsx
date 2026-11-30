@@ -731,10 +731,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   useEffect(() => { setAssistantConsultOpen(false); setAssistantConsultResult(null); setAssistantConsultError(false) }, [selectedId])
   const hasConversationFilters = Boolean(conversationIdFilter || businessLineFilter || channelFilter || tagFilter || statusFilter || ownerFilter || unreadOnly || conversationSearch.trim())
   const activeAdvancedFilterCount = [businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, unreadOnly ? 'unread' : '', conversationIdFilter].filter(Boolean).length
-  const quickView = unreadOnly ? 'unread' : currentUserId && ownerFilter === currentUserId ? 'mine' : ownerFilter === 'unassigned' ? 'unassigned' : 'all'
-  const applyQuickView = (view: 'all' | 'mine' | 'unassigned' | 'unread') => {
+  const quickView = statusFilter === 'open' ? 'open' : unreadOnly ? 'unread' : currentUserId && ownerFilter === currentUserId ? 'mine' : ownerFilter === 'unassigned' ? 'unassigned' : 'all'
+  const applyQuickView = (view: 'all' | 'mine' | 'unassigned' | 'unread' | 'open') => {
     setUnreadOnly(view === 'unread')
     setOwnerFilter(view === 'mine' ? currentUserId : view === 'unassigned' ? 'unassigned' : '')
+    setStatusFilter(view === 'open' ? 'open' : statusFilter === 'open' ? '' : statusFilter)
     setOffset(0)
   }
   const clearConversationFilters = () => { setConversationIdFilter(''); setConversationSearch(''); setDebouncedSearch(''); setStatusFilter(''); setOwnerFilter(''); setUnreadOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); setOffset(0) }
@@ -1298,7 +1299,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       <aside ref={conversationQueueRef} className="inbox-conversations" aria-label={t('inbox.conversationList')}>
         <div className="inbox-conversation-list-heading"><div><h3>{t('inbox.recentConversations')}</h3><span>{t('inbox.conversationCount', { count: conversationTotal })}</span></div><MessageSquareText size={17} /></div>
         <div className="inbox-quick-views" role="group" aria-label={t('inboxQuickViews.label')}>
-          {(['all', 'mine', 'unassigned', 'unread'] as const).map((view) => <Button key={view} type="button" className={quickView === view ? 'selected' : ''} aria-pressed={quickView === view} disabled={view === 'mine' && !currentUserId} onClick={() => applyQuickView(view)}>{t(`inboxQuickViews.${view}`)}</Button>)}
+          {(['all', 'mine', 'unassigned', 'unread', 'open'] as const).map((view) => <Button key={view} type="button" className={quickView === view ? 'selected' : ''} aria-pressed={quickView === view} disabled={view === 'mine' && !currentUserId} onClick={() => applyQuickView(view)}>{t(`inboxQuickViews.${view}`)}</Button>)}
         </div>
         <div className="inbox-conversation-filters"><label className="inbox-channel-filter">{t('inbox.searchConversations')}<span className="inbox-search-input-wrap"><TextField value={conversationSearch} onChange={(event) => { setConversationSearch(event.target.value); setOffset(0) }} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{conversationSearch && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setConversationSearch(''); setOffset(0) }}><X size={15} aria-hidden="true" /></button>}</span></label><button type="button" className={`inbox-filter-toggle ${filtersOpen ? 'is-open' : ''}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t(filtersOpen ? 'inbox.hideFilters' : 'inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</button>
           {filtersOpen && <div className="inbox-advanced-filters"><label className="inbox-channel-filter">{t('businessLines.title')}<SelectField value={businessLineFilter} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineFilter(nextLineId); setChannelFilter(''); setOffset(0); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>

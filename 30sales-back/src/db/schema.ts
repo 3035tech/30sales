@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { INBOX_MESSAGE_SEARCH_CONFIGURATION } from '../inbox/inbox.constants';
 import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { member as authMember, organization as authOrganization, user as authUser } from './auth-schema';
 import { ACCOUNT_INDUSTRIES, ACCOUNT_MARKET_SEGMENTS } from '../accounts/accounts.constants';
@@ -782,6 +783,8 @@ export const messages = pgTable('messages', {
   unique('messages_conversation_idempotency_unique').on(table.organizationId, table.conversationId, table.idempotencyKey),
   index('messages_org_conversation_occurred_idx').on(table.organizationId, table.conversationId, table.occurredAt, table.id),
   index('messages_org_conversation_direction_created_idx').on(table.organizationId, table.conversationId, table.direction, table.createdAt),
+  index('messages_body_text_search_idx').using('gin', sql`to_tsvector(${sql.raw(`'${INBOX_MESSAGE_SEARCH_CONFIGURATION}'`)}, coalesce(${table.bodyText}, ''))`),
+  index('messages_transcript_text_search_idx').using('gin', sql`to_tsvector(${sql.raw(`'${INBOX_MESSAGE_SEARCH_CONFIGURATION}'`)}, coalesce(${table.transcriptText}, ''))`),
 ]);
 
 export const conversationReads = pgTable('conversation_reads', {

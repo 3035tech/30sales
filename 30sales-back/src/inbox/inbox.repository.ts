@@ -9,7 +9,7 @@ import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationU
 import { hasOrganizationRole, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { OUTBOUND_MEDIA_ATTACHMENT_STATUS, OUTBOUND_MEDIA_ERROR } from './outbound-media.constants';
 import { CHANNEL_CONNECTION_ERROR, CHANNEL_MESSAGE_QUOTA_ERROR, CHANNEL_PROVIDER, CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../channels/channels.constants';
-import { INBOX_ACTIVE_CONVERSATION_STATUSES, INBOX_CONTACT_RECONCILIATION_AUDIT_ACTION, INBOX_CONTACT_RECONCILIATION_RESULT, INBOX_MESSAGE_HIDDEN_AUDIT_ACTION } from './inbox.constants';
+import { INBOX_ACTIVE_CONVERSATION_STATUSES, INBOX_CONTACT_RECONCILIATION_AUDIT_ACTION, INBOX_CONTACT_RECONCILIATION_RESULT, INBOX_MESSAGE_HIDDEN_AUDIT_ACTION, INBOX_MESSAGE_SEARCH_CONFIGURATION } from './inbox.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants';
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
@@ -481,7 +481,11 @@ export class InboxRepository {
       const pattern = `%${input.query.search.replace(/[\\%_]/g, '\\$&')}%`;
       const matchingGroupParticipant = exists(database.select({ id: conversationGroupParticipants.conversationId }).from(conversationGroupParticipants)
         .where(and(eq(conversationGroupParticipants.organizationId, input.organizationId), eq(conversationGroupParticipants.conversationId, conversations.id), eq(conversationGroupParticipants.isPresent, true), or(ilike(conversationGroupParticipants.displayName, pattern), ilike(conversationGroupParticipants.phone, pattern)))));
-      conditions.push(or(ilike(accounts.name, pattern), ilike(people.name, pattern), ilike(people.phone, pattern), ilike(conversations.displayName, pattern), matchingGroupParticipant)!);
+      const messageSearchQuery = sql`plainto_tsquery(${sql.raw(`'${INBOX_MESSAGE_SEARCH_CONFIGURATION}'`)}, ${input.query.search})`;
+      const matchingMessage = exists(database.select({ id: messages.id }).from(messages)
+        .where(and(eq(messages.organizationId, input.organizationId), eq(messages.conversationId, conversations.id), eq(messages.isDeleted, false), notExists(database.select({ id: messageHiddenForUsers.messageId }).from(messageHiddenForUsers)
+          .where(and(eq(messageHiddenForUsers.messageId, messages.id), eq(messageHiddenForUsers.organizationId, input.organizationId), eq(messageHiddenForUsers.userId, input.userId)))), or(sql`to_tsvector(${sql.raw(`'${INBOX_MESSAGE_SEARCH_CONFIGURATION}'`)}, coalesce(${messages.bodyText}, '')) @@ ${messageSearchQuery}`, sql`to_tsvector(${sql.raw(`'${INBOX_MESSAGE_SEARCH_CONFIGURATION}'`)}, coalesce(${messages.transcriptText}, '')) @@ ${messageSearchQuery}`))));
+      conditions.push(or(ilike(accounts.name, pattern), ilike(people.name, pattern), ilike(people.phone, pattern), ilike(conversations.displayName, pattern), matchingGroupParticipant, matchingMessage)!);
     }
     if (input.query.unreadOnly) conditions.push(unreadExists);
     if (input.query.tagId) conditions.push(sql`exists (select 1 from conversation_tag_links ctl where ctl.organization_id = ${input.organizationId} and ctl.conversation_id = ${conversations.id} and ctl.tag_id = ${input.query.tagId})`);

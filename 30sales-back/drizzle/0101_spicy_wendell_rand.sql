@@ -1,0 +1,2 @@
+CREATE INDEX "messages_body_text_search_idx" ON "messages" USING gin (to_tsvector('portuguese', coalesce("body_text", '')));--> statement-breakpoint
+CREATE INDEX "messages_transcript_text_search_idx" ON "messages" USING gin (to_tsvector('portuguese', coalesce("transcript_text", '')));

@@ -7,6 +7,7 @@ import { api, type HandoffDto, type LeadDto } from '../lib/api'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
+import { handleTabListKeyDown } from '../components/ui/tabs'
 import './HandoffsWorkspace.css'
 import './HandoffReadiness.css'
 
@@ -139,15 +140,15 @@ export function HandoffsWorkspace() {
     </form>
     </Modal>
     {error && handoffs.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
-    <div className="handoff-tabs" role="tablist" aria-label={t('handoffs.views')}>
-      {statuses.map((item) => <Button key={item} role="tab" type="button" aria-selected={status === item} className={status === item ? 'selected' : ''} onClick={() => { setStatus(item); setOffset(0); if (handoffId) setSearchParams({}) }}>{t(`handoffs.status.${item}`)}</Button>)}
+    <div className="handoff-tabs" role="tablist" aria-label={t('handoffs.views')} onKeyDown={handleTabListKeyDown}>
+      {statuses.map((item) => <Button key={item} role="tab" type="button" aria-selected={status === item} tabIndex={status === item ? 0 : -1} className={status === item ? 'selected' : ''} onClick={() => { setStatus(item); setOffset(0); if (handoffId) setSearchParams({}) }}>{t(`handoffs.status.${item}`)}</Button>)}
     </div>
     <div className="handoff-list-controls">
       <label>{t('handoffs.search')}<TextField type="search" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder={t('handoffs.searchHint')} /></label>
       <label>{t('handoffs.sortBy')}<SelectField value={sortBy} onChange={(event) => { setSortBy(event.target.value as typeof sortBy); setOffset(0) }}><option value="requestedAt">{t('handoffs.sort.requestedAt')}</option><option value="accountName">{t('handoffs.sort.accountName')}</option><option value="contactName">{t('handoffs.sort.contactName')}</option><option value="nextStepAt">{t('handoffs.sort.nextStepAt')}</option></SelectField></label>
       <IconButton className="handoff-sort-direction" label={t(sortDirection === 'asc' ? 'handoffs.sortDescending' : 'handoffs.sortAscending')} onClick={() => { setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'); setOffset(0) }}>{sortDirection === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}</IconButton>
     </div>
-    <div className="handoff-list" role="tabpanel" aria-label={t(`handoffs.status.${status}`)}>
+    <div key={status} className="handoff-list" role="tabpanel" aria-label={t(`handoffs.status.${status}`)}>
       {loading && handoffs.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
       {loading && handoffs.length === 0 ? <WorkspaceState kind="loading" message={t('common.loading')} /> : handoffs.length === 0 ? error ? <WorkspaceState kind="error" message={error} /> : <WorkspaceState kind="empty" message={debouncedSearch ? t('handoffs.noSearchResults') : t('handoffs.empty')} detail={debouncedSearch ? t('handoffs.noSearchResultsHint') : t('handoffs.emptyHint')} /> : handoffs.map((handoff) => <article className="handoff-card" key={handoff.id}>
         <div className="handoff-card-head"><div><span className="eyebrow">{handoff.accountName} · {handoff.contactName ?? t('pipelineWorklist.unknownContact')}</span><h3>{handoff.opportunityName}</h3></div><span className={`handoff-badge handoff-${handoff.status}`}>{t(`handoffs.status.${handoff.status}`)}</span></div>

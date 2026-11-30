@@ -7,6 +7,7 @@ import { api, type LeadDto, type TaskDto } from '../lib/api'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
+import { handleTabListKeyDown } from '../components/ui/tabs'
 import './TasksWorkspace.css'
 
 type TaskView = 'overdue' | 'today' | 'upcoming'
@@ -109,8 +110,8 @@ export function TasksWorkspace() {
     <header className="leads-heading"><div><p className="eyebrow">{t('tasks.eyebrow')}</p><h2>{t('tasks.title')}</h2><p className="muted">{t('tasks.description')}</p></div>
       <div className="task-header-actions"><Button className="primary" onClick={() => setCreateTaskOpen(true)}><Plus size={16} />{t('tasks.newTask')}</Button><Button className="refresh" onClick={() => void refresh()} aria-label={t('tasks.refresh')}><RefreshCw size={16} /></Button></div>
     </header>
-    <div className="task-views" role="tablist" aria-label={t('tasks.views')}>
-      {(['overdue', 'today', 'upcoming'] as const).map((item) => <Button key={item} role="tab" aria-selected={view === item} className={view === item ? 'selected' : ''} onClick={() => { setView(item); setOffset(0); if (taskId) { const next = new URLSearchParams(searchParams); next.delete('taskId'); setSearchParams(next, { replace: true }) } }}>{t(`tasks.${item}`)}</Button>)}
+    <div className="task-views" role="tablist" aria-label={t('tasks.views')} onKeyDown={handleTabListKeyDown}>
+      {(['overdue', 'today', 'upcoming'] as const).map((item) => <Button key={item} role="tab" aria-selected={view === item} tabIndex={view === item ? 0 : -1} className={view === item ? 'selected' : ''} onClick={() => { setView(item); setOffset(0); if (taskId) { const next = new URLSearchParams(searchParams); next.delete('taskId'); setSearchParams(next, { replace: true }) } }}>{t(`tasks.${item}`)}</Button>)}
     </div>
     <Modal open={createTaskOpen} onOpenChange={setCreateTaskOpen} title={t('tasks.newTask')} description={t('tasks.newTaskHint')} closeLabel={t('common.close')} className="task-create-modal">
     <form className="task-form" onSubmit={createTask}>
@@ -123,7 +124,7 @@ export function TasksWorkspace() {
     </form>
     </Modal>
     {error && tasks.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
-    <div className="lead-list-panel task-list" role="tabpanel" aria-label={t(`tasks.${view}`)}>
+    <div key={view} className="lead-list-panel task-list" role="tabpanel" aria-label={t(`tasks.${view}`)}>
       <div className="lead-list-toolbar"><div><h3>{t(`tasks.${view}`)}</h3><p>{taskId ? t('tasks.selectedTask') : t('tasks.count', { count: total })}</p></div><CalendarClock size={18} /></div>
       <div className="task-list-controls"><label>{t('tasks.search')}<TextField type="search" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder={t('tasks.searchHint')} /></label><label>{t('tasks.sortBy')}<SelectField value={sortBy} onChange={(event) => { setSortBy(event.target.value as typeof sortBy); setOffset(0) }}><option value="dueAt">{t('tasks.sort.dueAt')}</option><option value="title">{t('tasks.sort.title')}</option><option value="accountName">{t('tasks.sort.accountName')}</option><option value="contactName">{t('tasks.sort.contactName')}</option></SelectField></label><IconButton className="task-sort-direction" label={t(sortDirection === 'asc' ? 'tasks.sortDescending' : 'tasks.sortAscending')} onClick={() => { setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'); setOffset(0) }}>{sortDirection === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}</IconButton></div>
       {loading && tasks.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}

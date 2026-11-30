@@ -550,6 +550,7 @@ export default function App() {
           <div><h2 id="business-line-first-run-title">{t(allBusinessLines.length === 0 ? 'businessLines.homeSetupTitle' : 'businessLines.homeInactiveTitle')}</h2><p>{t(allBusinessLines.length === 0 ? 'businessLines.homeSetupDescription' : 'businessLines.homeInactiveDescription')}</p></div>
           <Button type="button" onClick={() => navigateToPage('businessLines')}>{t(allBusinessLines.length === 0 ? 'businessLines.homeSetupAction' : 'businessLines.homeInactiveAction')}<ArrowRight size={15} aria-hidden="true" /></Button>
         </section>}
+        <div key={page} className="workspace-transition">
         <Suspense fallback={<WorkspaceState kind="loading" compact message={t('common.loading')} />}>
         {page === 'closerSla' ? <CloserSlaSettingsWorkspace />
           : page === 'pipelineStages' ? <PipelineStagesWorkspace onBack={() => navigateToPage('pipeline')} />
@@ -569,6 +570,7 @@ export default function App() {
                   : page === 'imports' ? <ImportsWorkspace />
             : <TodayWorkspace userId={current.user.id} navigate={navigateToPage} />}
         </Suspense>
+        </div>
       </div>
     </section>
   </main>

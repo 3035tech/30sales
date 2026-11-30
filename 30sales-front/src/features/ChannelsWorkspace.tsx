@@ -1,7 +1,7 @@
 import { Button, CheckboxField, IconButton, NumericField, SelectField, TextField } from '../components/ui/FormControls'
 import { PhoneField } from '../components/ui/PhoneField'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, ArrowRightLeft, CalendarClock, Check, ChevronLeft, ChevronRight, Link2, Plus, Power, QrCode, RefreshCw, RotateCcw, Search, Settings2, ShieldCheck, Trash2 } from 'lucide-react'
+import { Activity, ArrowRightLeft, CalendarClock, Check, ChevronLeft, ChevronRight, Ellipsis, Gauge, KeyRound, Link2, Plus, Power, QrCode, RefreshCw, RotateCcw, Search, Settings2, ShieldCheck, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
@@ -9,6 +9,7 @@ import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { handleTabListKeyDown } from '../components/ui/tabs'
 import { CHANNEL_PROVIDER, CHANNEL_WEBHOOK_EVENT, CHANNEL_WEBHOOK_EVENT_RETRY_ERROR, EVOLUTION_WEBHOOK_CONFIGURATION_STATUS } from '../lib/channelConstants'
 import { ApiError, api, CHANNEL_CONNECTION_STATUS, CHANNEL_WEBHOOK_EVENT_FAMILIES, CHANNEL_WEBHOOK_EVENT_STATUS, type ChannelDto, type ChannelHealthCheckDto, type ChannelMonitoringCheckDto, type ChannelWebhookEventFamily, type ChannelWebhookEventStatus, type ChannelWebhookEventsPageDto, type CreateChannelInput, type EvolutionInstanceListDto } from '../lib/api'
 import './ChannelsWorkspace.css'
@@ -547,24 +548,29 @@ export function ChannelsWorkspace() {
           {health && <small className="channel-health-result" role="status">{t(`channels.health.${health.status}`)} · {t('channels.healthCheckedAt', { date: checkedAt })}</small>}
           {healthCheckErrors[channel.id] && <small className="channel-health-result error" role="status">{t('channels.healthCheckFailed')}</small>}
         </div>
-        <div className="channel-quick-actions" aria-label={t('channels.quickActions')}>
-          <IconButton label={t('channels.viewEvents', { name: channel.displayName })} onClick={() => { setWebhookEvents(null); setMediaHealth(null); setMediaHealthError(false); setWebhookEventsOffset(0); setEventsChannel(channel) }}><Activity size={16} /></IconButton>
-          <IconButton label={checking ? t('channels.checkingConnection') : t('channels.checkProvider')} disabled={checking} onClick={() => void checkConnection(channel.id)}><RefreshCw size={16} /></IconButton>
-          <IconButton label={updatingId === channel.id ? t('common.saving') : channel.isActive ? t('channels.disable') : t('channels.enable')} disabled={updatingId === channel.id} onClick={() => void toggleChannel(channel)}><Power size={16} /></IconButton>
-        </div>
-        <details className="channel-settings-details">
-          <summary><Settings2 size={15} aria-hidden="true" />{t('channels.moreSettings')}</summary>
-          <div className="channel-settings-grid">
-            {renderAssistantProfileAssignments(channel)}
-            <IconButton label={t('channels.policyConfigure', { name: channel.displayName })} onClick={() => openPolicy(channel)}><Settings2 size={16} /></IconButton>
-            {channel.operationMode !== 'outbound' && <IconButton label={t('channels.scheduleExceptionsManage', { name: channel.displayName, count: channel.scheduleExceptions.length })} onClick={() => openScheduleExceptions(channel)}><CalendarClock size={16} /></IconButton>}
-            {channel.provider === 'evolution' && channel.isConfigured && <>
-              <IconButton label={t('channels.discoverInstances', { name: channel.displayName })} onClick={() => void discoverInstances(channel)}><Search size={16} /></IconButton>
-              <IconButton label={t('channels.configurePairing', { name: channel.displayName })} disabled={!channel.isActive} onClick={() => void requestEvolutionConnection(channel)}><QrCode size={16} /></IconButton>
-              <IconButton label={configuringWebhook ? t('channels.configuringWebhook') : t('channels.configureWebhook')} disabled={!channel.isActive || configuringWebhook} onClick={() => void configureEvolutionWebhook(channel.id)}><Link2 size={16} /></IconButton>
-            </>}
-            <IconButton label={t('channels.configureCredentials')} onClick={() => openCredentialForm(channel.id)}><Settings2 size={16} /></IconButton>
-            {channel.provider === 'evolution' && <IconButton label={deletingId === channel.id ? t('channels.deleting') : t('channels.delete')} disabled={deletingId === channel.id || updatingId === channel.id} onClick={() => setChannelToDelete(channel)}><Trash2 size={16} /></IconButton>}
+        <details className="channel-actions-menu">
+          <summary><Ellipsis size={16} aria-hidden="true" /><span>{t('channels.manageChannel')}</span></summary>
+          <div className="channel-actions-panel" aria-label={t('channels.quickActions')}>
+            <section className="channel-actions-group">
+              <h4>{t('channels.connectionActions')}</h4>
+              <button type="button" onClick={() => { setWebhookEvents(null); setMediaHealth(null); setMediaHealthError(false); setWebhookEventsOffset(0); setEventsChannel(channel) }}><Activity size={15} aria-hidden="true" />{t('channels.viewEvents', { name: channel.displayName })}</button>
+              <button type="button" disabled={checking} onClick={() => void checkConnection(channel.id)}><RefreshCw size={15} aria-hidden="true" />{checking ? t('channels.checkingConnection') : t('channels.checkProvider')}</button>
+              {channel.provider === 'evolution' && channel.isConfigured && <>
+                <button type="button" disabled={!channel.isActive} onClick={() => void requestEvolutionConnection(channel)}><QrCode size={15} aria-hidden="true" />{t('channels.configurePairing', { name: channel.displayName })}</button>
+                <button type="button" disabled={!channel.isActive || configuringWebhook} onClick={() => void configureEvolutionWebhook(channel.id)}><Link2 size={15} aria-hidden="true" />{configuringWebhook ? t('channels.configuringWebhook') : t('channels.configureWebhook')}</button>
+              </>}
+            </section>
+            <section className="channel-actions-group">
+              <h4>{t('channels.channelSettings')}</h4>
+              {renderAssistantProfileAssignments(channel)}
+              {channel.provider === 'evolution' && channel.isConfigured && <button type="button" onClick={() => void discoverInstances(channel)}><Search size={15} aria-hidden="true" />{t('channels.discoverInstances', { name: channel.displayName })}</button>}
+              <button type="button" onClick={() => openPolicy(channel)}><Settings2 size={15} aria-hidden="true" />{t('channels.policyConfigure', { name: channel.displayName })}</button>
+              {channel.operationMode !== 'outbound' && <button type="button" onClick={() => openScheduleExceptions(channel)}><CalendarClock size={15} aria-hidden="true" />{t('channels.scheduleExceptionsManage', { name: channel.displayName, count: channel.scheduleExceptions.length })}</button>}
+              <button type="button" onClick={() => { setQuotaChannel(channel); setQuotaLimit(channel.dailyMessageLimit) }}><Gauge size={15} aria-hidden="true" />{t('channels.editQuota', { name: channel.displayName })}</button>
+              <button type="button" onClick={() => openCredentialForm(channel.id)}><KeyRound size={15} aria-hidden="true" />{t('channels.configureCredentials')}</button>
+            </section>
+            <button className="channel-actions-toggle" type="button" disabled={updatingId === channel.id} onClick={() => void toggleChannel(channel)}><Power size={15} aria-hidden="true" />{updatingId === channel.id ? t('common.saving') : channel.isActive ? t('channels.disable') : t('channels.enable')}</button>
+            {channel.provider === 'evolution' && <button className="channel-actions-delete" type="button" disabled={deletingId === channel.id || updatingId === channel.id} onClick={() => setChannelToDelete(channel)}><Trash2 size={15} aria-hidden="true" />{deletingId === channel.id ? t('channels.deleting') : t('channels.delete')}</button>}
           </div>
         </details>
       </div>
@@ -572,9 +578,9 @@ export function ChannelsWorkspace() {
   ]
   return <section className="channels-page">
     <header className="channels-heading"><div><p className="eyebrow">{t('channels.eyebrow')}</p><h2>{t('channels.title')}</h2><p className="muted">{t('channels.description')}</p></div><div className="channel-header-actions">{viewMode === 'channels' && !credentialsChannelId && <Button className="primary" type="button" onClick={() => setChannelCreateOpen(true)}><Plus size={16} />{t('channels.add')}</Button>}<Button className="refresh" type="button" onClick={() => setRefresh((version) => version + 1)} aria-label={t('channels.refresh')}><RefreshCw size={16} /></Button></div></header>
-    <div className="channels-view-tabs" role="tablist" aria-label={t('channels.title')}>
-      <Button type="button" role="tab" aria-selected={viewMode === 'channels'} onClick={() => setViewMode('channels')}>{t('channels.channelsTab')}</Button>
-      <Button type="button" role="tab" aria-selected={viewMode === 'monitoring'} onClick={() => setViewMode('monitoring')}>{t('channels.monitoringTab')}</Button>
+    <div className="channels-view-tabs" role="tablist" aria-label={t('channels.title')} onKeyDown={handleTabListKeyDown}>
+      <Button type="button" role="tab" aria-selected={viewMode === 'channels'} tabIndex={viewMode === 'channels' ? 0 : -1} onClick={() => setViewMode('channels')}>{t('channels.channelsTab')}</Button>
+      <Button type="button" role="tab" aria-selected={viewMode === 'monitoring'} tabIndex={viewMode === 'monitoring' ? 0 : -1} onClick={() => setViewMode('monitoring')}>{t('channels.monitoringTab')}</Button>
     </div>
     {viewMode === 'channels' && <aside className="channel-ownership-note"><ShieldCheck size={19} aria-hidden="true" /><div><strong>{t('channels.responsibilityTitle')}</strong><p>{t('channels.responsibilityHint')}</p></div></aside>}
     {viewMode === 'monitoring' && <section className="channels-monitoring" aria-label={t('channels.monitoringTab')}>

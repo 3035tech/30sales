@@ -79,6 +79,12 @@
 - Alteração local em `InboxWorkspace.css`; validar visualmente em tela estreita e desktop.
 - Ajuste seguinte com base na captura: o seletor de reação fica limitado a 228px com grade compacta; o diálogo de informações da mensagem fica limitado a 460px de largura e 420px de altura.
 
+## Reanálise de convites e avatares — 30/11/2026
+
+- O fallback do avatar já é explícito: enquanto não há imagem, aparece o ícone; se a URL de objeto falhar ao renderizar, o `onError` retorna ao ícone. O backend guarda ausência confirmada por 24 horas e resposta válida por 30 dias. Erros transitórios 503 não são armazenados; um novo mount pode tentar novamente. A resposta visual e repetição após erro ainda precisam de validação no browser autenticado.
+- A tela de equipe já separa erro de convites dos membros e exibe botão para atualizar. `teamApi.listInvitations` usa o endpoint organizacional do Better Auth; sessão, membership, permissão ou falha HTTP/contrato podem rejeitar a chamada. O repositório local contém o usuário sintético como owner, mas as credenciais locais salvas não autenticaram nesta retomada; não foi possível capturar status/corpo da resposta nem validar retry.
+- Nenhuma causa raiz para a falha original foi confirmada; não alterei permissões, senha ou dados. D06/D07 permanecem abertos para validação runtime. O relatório `docs/auditoria_interface_runtime_2026-11-29.md` foi atualizado com a evidência estática e o próximo passo autenticado.
+
 ## Exclusão local de mensagem no Inbox — 29/11/2026
 
 - “Apagar para mim” continua sendo individual e não chama o provider. A mensagem agora permanece como tombstone “Mensagem apagada para você”, com conteúdo/anexos/metadados redigidos na resposta da API e evento de auditoria tenant-scoped. A exclusão enviada pelo provider já aparece como “Mensagem apagada”.

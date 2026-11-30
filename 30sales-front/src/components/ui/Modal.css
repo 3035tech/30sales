@@ -1,5 +1,9 @@
 .ui-modal-overlay { position: fixed; inset: 0; z-index: 1000; background: rgb(15 23 42 / 40%); backdrop-filter: blur(2px); }
+.ui-modal-overlay[data-state="open"] { animation: ui-modal-overlay-enter 150ms ease-out both; }
+.ui-modal-overlay[data-state="closed"] { animation: ui-modal-overlay-exit 120ms ease-in both; }
 .ui-modal { position: fixed; top: 50%; left: 50%; z-index: 1001; display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(920px, calc(100vw - 32px)); max-height: min(82vh, 760px); max-height: min(82dvh, 760px); overflow: visible; transform: translate(-50%, -50%); border: 1px solid #dbe3ed; border-radius: 14px; background: #fff; box-shadow: 0 24px 72px rgb(15 23 42 / 24%); }
+.ui-modal[data-state="open"] { animation: ui-modal-enter 170ms cubic-bezier(.2, .8, .2, 1) both; }
+.ui-modal[data-state="closed"] { animation: ui-modal-exit 120ms ease-in both; }
 .ui-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 20px 24px; border-bottom: 1px solid #e2e8f0; }
 .ui-modal-header>div { min-width: 0; }
 .ui-modal-header .ui-icon-button { flex: 0 0 auto; }
@@ -7,4 +11,9 @@
 .ui-modal-header p { margin: 6px 0 0; color: #64748b; font-size: var(--font-size-sm); }
 .ui-modal-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 20px 24px 24px; }
 .ui-confirm-dialog { width: min(480px, calc(100vw - 32px)); }
+@keyframes ui-modal-overlay-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ui-modal-overlay-exit { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ui-modal-enter { from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)) scale(.99); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes ui-modal-exit { from { opacity: 1; transform: translate(-50%, -50%) scale(1); } to { opacity: 0; transform: translate(-50%, calc(-50% + 4px)) scale(.99); } }
 @media(max-width:640px) { .ui-modal { max-height: calc(100svh - 32px); border-radius: 12px; }.ui-modal-header { gap: 12px; padding: 16px; }.ui-modal-body { padding: 16px; } }
+@media(prefers-reduced-motion:reduce) { .ui-modal,.ui-modal-overlay { animation:none !important; } }

@@ -9,13 +9,14 @@ import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { handleTabListKeyDown } from '../components/ui/tabs'
 import { ACCOUNT_SEGMENT_FILTER, api, ApiError, CONTACT_OUTREACH_BASIS, CONTACT_OUTREACH_BASIS_VALUES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISION_VALUES, LEAD_SOURCE_VALUES, SDR_PREVIEW_PAGE_SIZE, parseLeadStatus, type AccountSegmentDto, type BusinessLineDto, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type LeadAssigneeDto, type LeadContactDto, type LeadDto, type LeadDuplicateCandidateDto, type LeadSortBy, type LeadStatus, type QualificationFactDto, type QualificationFactPageDto, type QualificationSuggestionDto, type SdrPreviewChannelDto, type SdrPreviewDto, type SdrReadinessDto } from '../lib/api'
 import { ACCOUNT_MARKET_FILTER, ACCOUNT_MARKET_SEGMENTS } from '../lib/accountConstants'
 import { LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_KEYS, LEAD_QUALIFICATION_FACT_LIMITS, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE, LEAD_QUALIFICATION_FACT_STATES, LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE } from '../lib/leadQualificationConstants'
 import { CAMPAIGN_QUEUE_PAGE_SIZE, CAMPAIGN_WORKSPACE_TAB, CAMPAIGN_WORKSPACE_TABS } from '../lib/campaignConstants'
 import { PAGINATION_MINIMUM_PAGE_COUNT, PAGINATION_OFFSET_START } from '../lib/paginationConstants'
 import { CAMPAIGN_DELIVERY_REVIEW_ALREADY_SENT_STATES, CAMPAIGN_DELIVERY_REVIEW_PAGE_SIZE, EMPTY_IDENTIFIER } from '../lib/inboxConstants'
-import { ASYNC_RESULT_STATUS, LEAD_ACCOUNT_CONTACT_LIMITS, LEAD_CONTACT_ERROR_CODE, LEAD_CONTACT_PRIMARY_SORT_ORDER } from '../lib/leadContactConstants'
+import { ASYNC_RESULT_STATUS, LEAD_ACCOUNT_CONTACT_LIMITS, LEAD_CONTACT_ERROR_CODE, LEAD_CONTACT_MODAL_TAB, LEAD_CONTACT_MODAL_TAB_ID, LEAD_CONTACT_PRIMARY_SORT_ORDER } from '../lib/leadContactConstants'
 import { CAMPAIGN_AUDIENCE_MAX_LEADS, CAMPAIGN_AUDIENCE_PAGE_SIZE, CAMPAIGN_DRAFT_STATUS, CAMPAIGN_NO_SEND_DATE_MAX, CAMPAIGN_TIME_ZONE_DEFAULT, api as campaignsApi, type CampaignAudiencePreviewDto, type CampaignDraftDto, type CampaignDraftPageDto, type CampaignNoSendDateDto, type CampaignOperationalReadinessDto, type CreateCampaignDraftInput } from '../lib/api'
 import i18n from '../lib/i18n'
 import './LeadsWorkspace.css'
@@ -202,6 +203,7 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
   const [duplicateOverrideReason, setDuplicateOverrideReason] = useState('')
   const [checkingDuplicates, setCheckingDuplicates] = useState(false)
   const [contactsLead, setContactsLead] = useState<LeadDto | null>(null)
+  const [activeContactsTab, setActiveContactsTab] = useState<(typeof LEAD_CONTACT_MODAL_TAB)[keyof typeof LEAD_CONTACT_MODAL_TAB]>(LEAD_CONTACT_MODAL_TAB.contacts)
   const [leadContacts, setLeadContacts] = useState<LeadContactDto[]>([])
   const [qualificationFacts, setQualificationFacts] = useState<QualificationFactPageDto | null>(null)
   const [qualificationFactsLoading, setQualificationFactsLoading] = useState(false)
@@ -499,6 +501,7 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
   const openContacts = async (lead: LeadDto) => {
     const requestId = contactsRequestId.current + 1
     contactsRequestId.current = requestId
+    setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.contacts)
     setContactsLead(lead)
     setLeadContacts([])
     setContactsError('')
@@ -807,9 +810,14 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
       {!duplicateCandidates && <Button className="primary" disabled={saving || checkingDuplicates || businessLines.length === 0}>{checkingDuplicates ? t('leadDuplicateReview.checking') : saving ? t('common.saving') : t('leads.saveLead')}</Button>}
     </form>
     </Modal>
-    <Modal open={contactsLead !== null} onOpenChange={(open) => { if (!open) { contactsRequestId.current += 1; setContactsLead(null); setContactsError(''); setAccountContactsError(''); setAccountContacts(null); setQualificationFactsError(''); setQualificationFacts(null); setQualificationFactForm(defaultQualificationFactForm); setContactForm({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' }) } }} title={t('leadContacts.title', { company: contactsLead?.accountName ?? '' })} description={t('leadContacts.description')} closeLabel={t('common.close')} className="lead-contacts-modal">
+    <Modal open={contactsLead !== null} onOpenChange={(open) => { if (!open) { contactsRequestId.current += 1; setContactsLead(null); setContactsError(''); setAccountContactsError(''); setAccountContacts(null); setQualificationFactsError(''); setQualificationFacts(null); setQualificationFactForm(defaultQualificationFactForm); setContactForm({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' }); setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.contacts) } }} title={t('leadContacts.title', { company: contactsLead?.accountName ?? '' })} description={t('leadContacts.description')} closeLabel={t('common.close')} className="lead-contacts-modal">
       {contactsError && <WorkspaceState kind="error" compact message={contactsError} />}
       {contactsLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : <>
+        <div className="lead-contacts-tabs" role="tablist" aria-label={t('leadContacts.sections')} onKeyDown={handleTabListKeyDown}>
+          <Button id={LEAD_CONTACT_MODAL_TAB_ID.contacts} type="button" role="tab" aria-selected={activeContactsTab === LEAD_CONTACT_MODAL_TAB.contacts} aria-controls={LEAD_CONTACT_MODAL_TAB_ID.contactsPanel} tabIndex={activeContactsTab === LEAD_CONTACT_MODAL_TAB.contacts ? 0 : -1} className={activeContactsTab === LEAD_CONTACT_MODAL_TAB.contacts ? 'is-active' : ''} onClick={() => setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.contacts)}><Users size={16} aria-hidden="true" />{t('leadContacts.contactsTab')}</Button>
+          <Button id={LEAD_CONTACT_MODAL_TAB_ID.qualification} type="button" role="tab" aria-selected={activeContactsTab === LEAD_CONTACT_MODAL_TAB.qualification} aria-controls={LEAD_CONTACT_MODAL_TAB_ID.qualificationPanel} tabIndex={activeContactsTab === LEAD_CONTACT_MODAL_TAB.qualification ? 0 : -1} className={activeContactsTab === LEAD_CONTACT_MODAL_TAB.qualification ? 'is-active' : ''} onClick={() => setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.qualification)}><Sparkles size={16} aria-hidden="true" />{t('leadContacts.qualificationTab')}</Button>
+        </div>
+        <div hidden={activeContactsTab !== LEAD_CONTACT_MODAL_TAB.contacts} className="lead-contacts-tab-panel" role="tabpanel" id={LEAD_CONTACT_MODAL_TAB_ID.contactsPanel} aria-labelledby={LEAD_CONTACT_MODAL_TAB_ID.contacts} tabIndex={0}>
         <section className="lead-account-contacts" aria-labelledby="lead-account-contacts-title">
           <header><div><h3 id="lead-account-contacts-title">{t('leadContacts.accountContactsTitle')}</h3><p>{t('leadContacts.accountContactsDescription')}</p></div></header>
           {accountContactsError && <><WorkspaceState kind="error" compact message={accountContactsError} /><Button type="button" onClick={() => contactsLead && void loadAccountContacts(contactsLead.id, accountContactsOffset)}>{t('leadContacts.retryAccountContacts')}</Button></>}
@@ -843,6 +851,22 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
             })()}
           </article>)}
         </section>
+        <form className="lead-contact-form" onSubmit={saveContact}>
+          <h3>{t('leadContacts.add')}</h3>
+          <div className="lead-contact-fields">
+            <label>{t('leadContacts.name')}<TextField value={contactForm.name} onChange={(event) => setContactForm((current) => ({ ...current, name: event.target.value }))} minLength={2} maxLength={160} required /></label>
+            <label>{t('leadContacts.jobTitle')}<TextField value={contactForm.jobTitle ?? ''} onChange={(event) => setContactForm((current) => ({ ...current, jobTitle: event.target.value }))} maxLength={120} placeholder={t('leadContacts.jobTitleHint')} /></label>
+            <label>{t('common.email')}<TextField type="email" normalize="email" value={contactForm.email ?? ''} onChange={(event) => setContactForm((current) => ({ ...current, email: event.target.value }))} maxLength={254} /></label>
+            <label>{t('common.phone')}<PhoneField value={contactForm.phone ?? ''} onValueChange={(phone) => setContactForm((current) => ({ ...current, phone }))} /></label>
+            <label>{t('leadContacts.referral')}<TextField value={contactForm.referralNote ?? ''} onChange={(event) => setContactForm((current) => ({ ...current, referralNote: event.target.value }))} maxLength={500} placeholder={t('leadContacts.referralHint')} /></label>
+            <label>{t('leadContacts.notes')}<TextareaField value={contactForm.notes ?? ''} onChange={(event) => setContactForm((current) => ({ ...current, notes: event.target.value }))} maxLength={2000} /></label>
+          </div>
+          <p className="lead-contact-form-hint">{t('leadContacts.optionalChannelHint')}</p>
+          <label className="lead-contact-interest-field"><CheckboxField checked={contactForm.isInterested} onChange={(event) => setContactForm((current) => ({ ...current, isInterested: event.target.checked }))} />{t('leadContacts.markInterested')}</label>
+          <Button className="primary" disabled={contactsSaving}>{contactsSaving ? t('common.saving') : t('leadContacts.save')}</Button>
+        </form>
+        </div>
+        <div hidden={activeContactsTab !== LEAD_CONTACT_MODAL_TAB.qualification} className="lead-contacts-tab-panel" role="tabpanel" id={LEAD_CONTACT_MODAL_TAB_ID.qualificationPanel} aria-labelledby={LEAD_CONTACT_MODAL_TAB_ID.qualification} tabIndex={0}>
         <section className="lead-qualification-facts" aria-labelledby="lead-qualification-title">
           <header><div><h3 id="lead-qualification-title">{t('leadQualification.title')}</h3><p>{t('leadQualification.description')}</p></div><div className="lead-qualification-heading-actions">{qualificationFacts && <span>{t('leadQualification.factCount', { count: qualificationFacts.pagination.total })}</span>}<Button type="button" disabled={qualificationSuggestionsLoading} onClick={() => void generateQualificationSuggestions()}><Sparkles size={16} />{qualificationSuggestionsLoading ? t('leadQualification.suggesting') : t('leadQualification.suggest')}</Button></div></header>
           <p className="lead-qualification-suggestion-hint">{t('leadQualification.suggestionReviewHint')}</p>
@@ -877,20 +901,7 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
             <Button className="primary" disabled={qualificationFactsSaving}>{qualificationFactsSaving ? t('common.saving') : t('leadQualification.save')}</Button>
           </form>
         </section>
-        <form className="lead-contact-form" onSubmit={saveContact}>
-          <h3>{t('leadContacts.add')}</h3>
-          <div className="lead-contact-fields">
-            <label>{t('leadContacts.name')}<TextField value={contactForm.name} onChange={(event) => setContactForm((current) => ({ ...current, name: event.target.value }))} minLength={2} maxLength={160} required /></label>
-            <label>{t('leadContacts.jobTitle')}<TextField value={contactForm.jobTitle ?? ''} onChange={(event) => setContactForm((current) => ({ ...current, jobTitle: event.target.value }))} maxLength={120} placeholder={t('leadContacts.jobTitleHint')} /></label>
-            <label>{t('common.email')}<TextField type="email" normalize="email" value={contactForm.email ?? ''} onChange={(event) => setContactForm((current) => ({ ...current, email: event.target.value }))} maxLength={254} /></label>
-            <label>{t('common.phone')}<PhoneField value={contactForm.phone ?? ''} onValueChange={(phone) => setContactForm((current) => ({ ...current, phone }))} /></label>
-            <label>{t('leadContacts.referral')}<TextField value={contactForm.referralNote ?? ''} onChange={(event) => setContactForm((current) => ({ ...current, referralNote: event.target.value }))} maxLength={500} placeholder={t('leadContacts.referralHint')} /></label>
-            <label>{t('leadContacts.notes')}<TextareaField value={contactForm.notes ?? ''} onChange={(event) => setContactForm((current) => ({ ...current, notes: event.target.value }))} maxLength={2000} /></label>
-          </div>
-          <p className="lead-contact-form-hint">{t('leadContacts.optionalChannelHint')}</p>
-          <label className="lead-contact-interest-field"><CheckboxField checked={contactForm.isInterested} onChange={(event) => setContactForm((current) => ({ ...current, isInterested: event.target.checked }))} />{t('leadContacts.markInterested')}</label>
-          <Button className="primary" disabled={contactsSaving}>{contactsSaving ? t('common.saving') : t('leadContacts.save')}</Button>
-        </form>
+        </div>
       </>}
     </Modal>
     <Modal open={readinessLead !== null} onOpenChange={(open) => { if (!open) { setReadinessLead(null); setReadiness(null); setReadinessError(false) } }} title={t('sdrReadiness.title', { company: readinessLead?.accountName ?? '' })} description={t('sdrReadiness.description')} closeLabel={t('common.close')}>

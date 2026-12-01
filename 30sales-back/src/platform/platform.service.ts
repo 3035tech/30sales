@@ -112,6 +112,7 @@ export class PlatformService {
     const result = await this.repository.createOrganizationInvitation(organizationId, input, actor.userId, request.correlationId);
     if (result === 'not_found') throw new NotFoundException({ code: PLATFORM_ERROR_CODE.organizationNotFound });
     if (result === 'already_invited') throw new ConflictException({ code: PLATFORM_ERROR_CODE.invitationAlreadyPending });
+    if (result === 'invalid_business_line') throw new ConflictException({ code: 'PLATFORM_INVITATION_BUSINESS_LINE_UNAVAILABLE', message: 'The selected business line is not active in this organization.' });
     let emailSent = false;
     try {
       await sendInvitationEmail({ id: result.invitationId, email: result.email, inviter: { user: { name: actor.name, email: actor.email } }, organization: { id: result.organizationId, name: result.organizationName } });

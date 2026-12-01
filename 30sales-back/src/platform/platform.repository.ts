@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, gt, gte, inArray, ilike, lt, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { assistantRuns, auditEvents, platformAuditEvents, platformEvolutionConfiguration } from '../db/schema';
+import { assistantRuns, auditEvents, businessLines, platformAuditEvents, platformEvolutionConfiguration, platformInvitationBusinessLineAssignments } from '../db/schema';
 import { invitation, member, organization, user } from '../db/auth-schema';
 import { AUDIT_ACTOR_TYPE, AUTH_INVITATION_STATUS, ORGANIZATION_INVITATION_VALIDITY_DAYS, ORGANIZATION_ROLE, PLATFORM_AUDIT_ACTION, PLATFORM_AUDIT_ENTITY_TYPE, PLATFORM_ORGANIZATION_SLUG_UNIQUE_VIOLATION, PLATFORM_ROLE } from '../auth/authorization.constants';
 import { PLATFORM_AI_USAGE_AUDIT_ACTIONS, PLATFORM_AI_USAGE_AUDIT_OPERATIONS, PLATFORM_AI_USAGE } from './platform.constants';
@@ -18,8 +18,10 @@ export class PlatformRepository {
     const rows = await database.select({ id: member.id, role: member.role, userId: user.id, name: user.name, email: user.email })
       .from(member).innerJoin(user, eq(user.id, member.userId))
       .where(eq(member.organizationId, organizationId)).orderBy(asc(user.name), asc(user.id));
-    const invitations = await database.select({ id: invitation.id, email: invitation.email, role: invitation.role, status: invitation.status, createdAt: invitation.createdAt, expiresAt: invitation.expiresAt })
-      .from(invitation).where(eq(invitation.organizationId, organizationId)).orderBy(desc(invitation.createdAt), desc(invitation.id)).limit(100);
+    const invitations = await database.select({ id: invitation.id, email: invitation.email, role: invitation.role, status: invitation.status, createdAt: invitation.createdAt, expiresAt: invitation.expiresAt, businessLineName: businessLines.name })
+      .from(invitation).leftJoin(platformInvitationBusinessLineAssignments, and(eq(platformInvitationBusinessLineAssignments.invitationId, invitation.id), eq(platformInvitationBusinessLineAssignments.organizationId, organizationId)))
+      .leftJoin(businessLines, and(eq(businessLines.id, platformInvitationBusinessLineAssignments.businessLineId), eq(businessLines.organizationId, organizationId)))
+      .where(eq(invitation.organizationId, organizationId)).orderBy(desc(invitation.createdAt), desc(invitation.id)).limit(100);
     return new PlatformOrganizationMembersDto(rows.map((row) => ({ id: row.id, role: row.role, user: { id: row.userId, name: row.name, email: row.email } })), invitations.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString() })));
   }
 
@@ -63,7 +65,7 @@ export class PlatformRepository {
     });
   }
 
-  async createOrganizationInvitation(organizationId: string, input: CreatePlatformOrganizationInvitationDto, actorUserId: string, correlationId: string | null): Promise<{ invitationId: string; email: string; organizationId: string; organizationName: string } | 'not_found' | 'already_invited'> {
+  async createOrganizationInvitation(organizationId: string, input: CreatePlatformOrganizationInvitationDto, actorUserId: string, correlationId: string | null): Promise<{ invitationId: string; email: string; organizationId: string; organizationName: string } | 'not_found' | 'already_invited' | 'invalid_business_line'> {
     const now = new Date();
     const email = input.email.toLowerCase();
     const result = await database.transaction(async (transaction) => {
@@ -72,12 +74,18 @@ export class PlatformRepository {
       const [existingInvitation] = await transaction.select({ id: invitation.id }).from(invitation)
         .where(and(eq(invitation.organizationId, organizationId), eq(invitation.email, email), eq(invitation.status, AUTH_INVITATION_STATUS.pending), gt(invitation.expiresAt, now))).limit(1);
       if (existingInvitation) return 'already_invited' as const;
+      if (input.businessLineId) {
+        const [selectedLine] = await transaction.select({ id: businessLines.id }).from(businessLines)
+          .where(and(eq(businessLines.id, input.businessLineId), eq(businessLines.organizationId, organizationId), eq(businessLines.status, 'active'))).for('share').limit(1);
+        if (!selectedLine) return 'invalid_business_line' as const;
+      }
       const expiresAt = new Date(now.getTime() + ORGANIZATION_INVITATION_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
       const [createdInvitation] = await transaction.insert(invitation).values({ organizationId, email, role: input.role, status: AUTH_INVITATION_STATUS.pending, expiresAt, inviterId: actorUserId }).returning({ id: invitation.id });
-      await transaction.insert(auditEvents).values({ organizationId, actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: PLATFORM_AUDIT_ACTION.invitationCreated, entityType: PLATFORM_AUDIT_ENTITY_TYPE.invitation, entityId: createdInvitation.id, correlationId, afterState: { role: input.role, status: AUTH_INVITATION_STATUS.pending, expiresAt: expiresAt.toISOString(), createdByPlatformAdmin: true } });
+      if (input.businessLineId) await transaction.insert(platformInvitationBusinessLineAssignments).values({ organizationId, invitationId: createdInvitation.id, businessLineId: input.businessLineId, createdByUserId: actorUserId });
+      await transaction.insert(auditEvents).values({ organizationId, actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: PLATFORM_AUDIT_ACTION.invitationCreated, entityType: PLATFORM_AUDIT_ENTITY_TYPE.invitation, entityId: createdInvitation.id, correlationId, afterState: { role: input.role, status: AUTH_INVITATION_STATUS.pending, expiresAt: expiresAt.toISOString(), createdByPlatformAdmin: true, businessLineId: input.businessLineId ?? null } });
       return { invitationId: createdInvitation.id, organizationId, organizationName: selectedOrganization.name };
     });
-    if (result === 'not_found' || result === 'already_invited') return result;
+    if (result === 'not_found' || result === 'already_invited' || result === 'invalid_business_line') return result;
     return { ...result, email };
   }
 

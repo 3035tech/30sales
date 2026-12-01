@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { INBOX_MESSAGE_SEARCH_CONFIGURATION } from '../inbox/inbox.constants';
 import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
-import { member as authMember, organization as authOrganization, user as authUser } from './auth-schema';
+import { invitation as authInvitation, member as authMember, organization as authOrganization, user as authUser } from './auth-schema';
 import { ACCOUNT_INDUSTRIES, ACCOUNT_MARKET_SEGMENTS } from '../accounts/accounts.constants';
 import { ASSISTANT_DELIVERY_OUTCOME_VALUES, ASSISTANT_INTENT_VALUES, ASSISTANT_PRICING_VERSION, ASSISTANT_RUN_OPERATION_VALUES, ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUN_PROVIDER_VALUES, ASSISTANT_RUN_STATUS_VALUES, ASSISTANT_RUNTIME_PROVIDER, ASSISTANT_STOP_REASON_VALUES } from '../agents/assistant-runtime.constants';
 import { CONTACT_OUTREACH_BASES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISIONS, LEAD_QUALIFICATION_FACT_CONFIDENCE_MAX, LEAD_QUALIFICATION_FACT_CONFIDENCE_MIN, LEAD_QUALIFICATION_FACT_MAX_KEY_LENGTH, LEAD_QUALIFICATION_FACT_MAX_VALUE_LENGTH, LEAD_QUALIFICATION_FACT_MIN_KEY_LENGTH, LEAD_QUALIFICATION_FACT_MIN_VALUE_LENGTH, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_SOURCES, LEAD_QUALIFICATION_FACT_STATE, LEAD_QUALIFICATION_FACT_STATES } from '../leads/constants';
@@ -100,6 +100,18 @@ export const businessLineMembers = pgTable('business_line_members', {
   foreignKey({ name: 'business_line_members_line_tenant_fk', columns: [table.organizationId, table.businessLineId], foreignColumns: [businessLines.organizationId, businessLines.id] }).onDelete('cascade'),
   foreignKey({ name: 'business_line_members_member_tenant_fk', columns: [table.organizationId, table.memberId], foreignColumns: [authMember.organizationId, authMember.id] }).onDelete('cascade'),
   index('business_line_members_org_member_idx').on(table.organizationId, table.memberId),
+]);
+
+export const platformInvitationBusinessLineAssignments = pgTable('platform_invitation_business_line_assignments', {
+  organizationId: uuid('organization_id').notNull(),
+  invitationId: uuid('invitation_id').notNull().references(() => authInvitation.id, { onDelete: 'cascade' }),
+  businessLineId: uuid('business_line_id').notNull(),
+  createdByUserId: uuid('created_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ name: 'platform_invitation_business_line_assignments_pk', columns: [table.invitationId] }),
+  foreignKey({ name: 'platform_invitation_business_line_assignments_line_tenant_fk', columns: [table.organizationId, table.businessLineId], foreignColumns: [businessLines.organizationId, businessLines.id] }).onDelete('cascade'),
+  index('platform_invitation_business_line_assignments_org_line_idx').on(table.organizationId, table.businessLineId),
 ]);
 
 export const accounts = pgTable('accounts', {

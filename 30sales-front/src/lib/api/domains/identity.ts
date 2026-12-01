@@ -44,16 +44,16 @@ export const teamApi = {
       const parsed = z.array(teamInvitationSchema).safeParse(result.data);
       return parsed.success ? { data: parsed.data, error: null } : { data: null, error: { message: 'The invitation response is invalid.' } };
     },
-    async invite(input: { organizationId: string; email: string; role: OrganizationRole }): Promise<{ error: { message: string } | null; emailSent: boolean }> {
+    async invite(input: { organizationId: string; email: string; role: OrganizationRole; businessLineId?: string }): Promise<{ error: { message: string } | null; emailSent: boolean }> {
       if (sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {
         try {
-          const result = await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/invitations`, platformOrganizationInvitationResultSchema, { method: 'POST', body: JSON.stringify({ email: input.email, role: input.role }) });
+          const result = await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/invitations`, platformOrganizationInvitationResultSchema, { method: 'POST', body: JSON.stringify({ email: input.email, role: input.role, businessLineId: input.businessLineId }) });
           return { error: null, emailSent: result.emailSent };
         } catch (error) {
           return { error: { message: error instanceof Error ? error.message : 'The invitation could not be sent.' }, emailSent: false };
         }
       }
-      const result = await authClient.organization.inviteMember({ ...input, resend: true });
+      const result = await authClient.organization.inviteMember({ organizationId: input.organizationId, email: input.email, role: input.role, resend: true });
       return { error: authError(result), emailSent: !result.error };
     },
     async resendInvitation(input: { organizationId: string; id: string; email: string; role: OrganizationRole }) {

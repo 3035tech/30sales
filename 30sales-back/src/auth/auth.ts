@@ -6,6 +6,7 @@ import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { organization } from 'better-auth/plugins';
 import * as authTables from '../db/auth-schema';
 import { database } from '../db';
+import { auditEvents, businessLineMembers, businessLines, platformInvitationBusinessLineAssignments } from '../db/schema';
 import { access, roles } from './permissions';
 import { sendInvitationEmail, sendPasswordResetEmail, sendVerificationEmail } from '../email/templates';
 import { AuditRepository } from '../audit/audit.repository';
@@ -15,6 +16,18 @@ import { authSecondaryStorage } from './auth-redis.service';
 import { env } from '../config/env';
 const auditRepository = new AuditRepository();
 const authLogger = new Logger('Auth');
+async function applyInvitationBusinessLineAssignment(invitationId: string, organizationId: string, memberId: string): Promise<void> {
+ await database.transaction(async (transaction) => {
+  const [assignment] = await transaction.select({ businessLineId: platformInvitationBusinessLineAssignments.businessLineId, createdByUserId: platformInvitationBusinessLineAssignments.createdByUserId })
+   .from(platformInvitationBusinessLineAssignments)
+   .innerJoin(authTables.invitation, and(eq(authTables.invitation.id, platformInvitationBusinessLineAssignments.invitationId), eq(authTables.invitation.organizationId, platformInvitationBusinessLineAssignments.organizationId)))
+   .innerJoin(businessLines, and(eq(businessLines.id, platformInvitationBusinessLineAssignments.businessLineId), eq(businessLines.organizationId, platformInvitationBusinessLineAssignments.organizationId), eq(businessLines.status, 'active')))
+   .where(and(eq(platformInvitationBusinessLineAssignments.invitationId, invitationId), eq(platformInvitationBusinessLineAssignments.organizationId, organizationId))).limit(1);
+  if (!assignment) return;
+  const [membership] = await transaction.insert(businessLineMembers).values({ organizationId, businessLineId: assignment.businessLineId, memberId, createdByUserId: assignment.createdByUserId }).onConflictDoNothing().returning({ memberId: businessLineMembers.memberId });
+  if (membership) await transaction.insert(auditEvents).values({ organizationId, actorUserId: assignment.createdByUserId, actorType: 'user', action: 'business_line.member_assigned_from_invitation', entityType: 'invitation', entityId: invitationId, correlationId: requestContext.getStore()?.correlationId ?? null, afterState: { memberId, businessLineId: assignment.businessLineId } });
+ });
+}
 export const auth = betterAuth({
  database: drizzleAdapter(database, { provider: 'pg', schema: { user: authTables.user, session: authTables.session, account: authTables.account, verification: authTables.verification, organization: authTables.organization, member: authTables.member, invitation: authTables.invitation }, schemaName: 'auth' }),
  ...(authSecondaryStorage ? { secondaryStorage: authSecondaryStorage, session: { storeSessionInDatabase: true } } : {}),
@@ -25,7 +38,10 @@ export const auth = betterAuth({
  emailVerification: { sendVerificationEmail: async ({ user, url }) => sendVerificationEmail({ user, url }), sendOnSignUp: true, autoSignInAfterVerification: true },
  plugins: [organization({ allowUserToCreateOrganization: false, ac: access, roles, requireEmailVerificationOnInvitation: true, async sendInvitationEmail(data) { await sendInvitationEmail(data); }, organizationHooks: {
   afterCreateInvitation: async ({ invitation, inviter, organization }) => auditRepository.record({ organizationId: organization.id, actorUserId: inviter.id, action: 'invitation.created', entityType: 'invitation', entityId: invitation.id, correlationId: requestContext.getStore()?.correlationId ?? null, afterState: { role: invitation.role, status: invitation.status } }),
-  afterAcceptInvitation: async ({ invitation, user, member, organization }) => auditRepository.record({ organizationId: organization.id, actorUserId: user.id, action: 'invitation.accepted', entityType: 'invitation', entityId: invitation.id, correlationId: requestContext.getStore()?.correlationId ?? null, beforeState: { status: 'pending' }, afterState: { status: invitation.status, memberId: member.id, role: member.role } }),
+  afterAcceptInvitation: async ({ invitation, user, member, organization }) => {
+   await applyInvitationBusinessLineAssignment(invitation.id, organization.id, member.id);
+   await auditRepository.record({ organizationId: organization.id, actorUserId: user.id, action: 'invitation.accepted', entityType: 'invitation', entityId: invitation.id, correlationId: requestContext.getStore()?.correlationId ?? null, beforeState: { status: 'pending' }, afterState: { status: invitation.status, memberId: member.id, role: member.role } });
+  },
   afterCancelInvitation: async ({ invitation, cancelledBy, organization }) => auditRepository.record({ organizationId: organization.id, actorUserId: cancelledBy.id, action: 'invitation.cancelled', entityType: 'invitation', entityId: invitation.id, correlationId: requestContext.getStore()?.correlationId ?? null, beforeState: { status: 'pending' }, afterState: { status: invitation.status } }),
  } })],
  databaseHooks: { user: { create: { before: async (user) => {

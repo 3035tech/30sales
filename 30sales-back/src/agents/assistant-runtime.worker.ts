@@ -204,6 +204,8 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         }));
         return;
       }
+      const failedEventId = queueEvent.id;
+      const failedOrganizationId = queueEvent.organizationId;
       const code = error instanceof AssistantRuntimeModelError ? error.code : 'ASSISTANT_RUNTIME_PROCESSING_FAILED';
       const retryable = error instanceof AssistantRuntimeModelError ? error.retryable : true;
       try {
@@ -235,7 +237,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           const parsedEvent = assistantInboundEventSchema.safeParse(queueEvent.payload);
           if (parsedEvent.success && parsedEvent.data.organizationId === queueEvent.organizationId) {
             await this.notifications.notifyAssistantProviderQuotaExhausted({ organizationId: queueEvent.organizationId, conversationId: parsedEvent.data.conversationId, provider: modelDiagnostics.provider }).catch(() => {
-              this.logger.warn(JSON.stringify({ event: 'assistant_provider_quota_notification_failed', eventId: queueEvent.id, organizationId: queueEvent.organizationId, provider: modelDiagnostics.provider }));
+              this.logger.warn(JSON.stringify({ event: 'assistant_provider_quota_notification_failed', eventId: failedEventId, organizationId: failedOrganizationId, provider: modelDiagnostics.provider }));
             });
           }
         }

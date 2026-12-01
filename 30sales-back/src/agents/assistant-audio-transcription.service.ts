@@ -89,7 +89,10 @@ export class AssistantAudioTranscriptionService {
     if (!totalBytes) throw new AssistantRuntimeModelError('ASSISTANT_AUDIO_EMPTY', false);
 
     const mimeType = input.mimeType?.split(';', 1)[0]?.trim() || 'application/octet-stream';
-    const extension = input.fileName?.split('.').at(-1)?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+    const inputExtension = input.fileName?.split('.').at(-1)?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+    // O WhatsApp/Evolution commonly names Ogg voice notes with `.oga`; OpenAI
+    // documents the same container under `.ogg` for transcription uploads.
+    const extension = inputExtension === 'oga' ? 'ogg' : inputExtension;
     const safeFileName = `audio.${extension || 'ogg'}`;
     const form = new FormData();
     form.append('file', new Blob([Uint8Array.from(Buffer.concat(chunks))], { type: mimeType }), safeFileName);

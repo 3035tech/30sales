@@ -36,6 +36,7 @@ jobs:
           context: ./30sales-back
           platforms: linux/amd64
           push: false
+          cache-from: type=gha,scope=30sales-back
 
   publish:
     if: github.event_name == 'push'
@@ -49,9 +50,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7.0.1
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4.4.0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
@@ -79,7 +77,9 @@ jobs:
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./30sales-back
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: true
+          cache-from: type=gha,scope=30sales-back
+          cache-to: type=gha,scope=30sales-back,mode=max
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}

@@ -1,3 +1,9 @@
+# Otimização dos builds de imagem — 01/12/2026
+
+- O usuário consultou o cluster Dublin: há um único nó `dublin`, arquitetura `amd64`. O GitOps local tem uma aplicação front e uma back, sem seletor de arquitetura.
+- Workflows locais ajustados para publicar somente `linux/amd64`, remover setup QEMU e usar cache BuildKit GitHub Actions com escopo independente por imagem; PRs importam cache sem exportá-lo. Documentação de imagens atualizada.
+- `git diff --check` passou. `actionlint` não está instalado; nenhuma execução GitHub posterior validou o cache ou mediu o ganho. Sem commit, push ou mudança no repositório GitOps. Próximo: enviar quando autorizado e comparar duração do primeiro build (cache frio) e o seguinte (cache aquecido).
+
 ## Indicadores pessoais de contatos — 01/12/2026
 
 - A página Hoje mostra contatos distintos do dia e do mês com as metas diária/mensal do canal vinculado ao usuário. A consulta continua em escopo `mine`, limitada no backend ao responsável do número e às linhas de negócio acessíveis.

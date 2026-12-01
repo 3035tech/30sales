@@ -5,7 +5,7 @@ The backend and frontend are built and published as independent OCI images:
 - `ghcr.io/3035tech/30sales-back`
 - `ghcr.io/3035tech/30sales-front`
 
-Each project has its own Dockerfile and workflow. `.github/workflows/build-back.yml` builds and publishes only the backend image; `.github/workflows/build-front.yml` does the same for the frontend. Pull requests build the affected image without publishing. Pushes publish for `linux/amd64` and `linux/arm64`; tags include the branch or release tag and the full commit SHA (`sha-…`). Workflows only need `packages: write` to publish.
+Each project has its own Dockerfile and workflow. `.github/workflows/build-back.yml` builds and publishes only the backend image; `.github/workflows/build-front.yml` does the same for the frontend. Pull requests build the affected image without publishing. Pushes publish for `linux/amd64`, matching the single Dublin Kubernetes node; tags include the branch or release tag and the full commit SHA (`sha-…`). BuildKit layers are cached independently for each image in GitHub Actions, and pull requests reuse the cache without updating it. Workflows only need `packages: write` to publish.
 
 The frontend image is static NGINX running unprivileged on port `8080`. It uses a relative API URL, so frontend and backend share `https://30sales.3035service.com`: `/` routes to the frontend and `/api` (including `/api/auth`) routes to the backend. This keeps browser requests same-origin and requires no `VITE_API_URL` build argument.
 

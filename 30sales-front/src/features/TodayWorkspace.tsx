@@ -18,6 +18,18 @@ const startOfDay = (date: Date) => { const value = new Date(date); value.setHour
 const addDays = (date: Date, days: number) => { const value = new Date(date); value.setDate(value.getDate() + days); return value }
 const isOpen = (opportunity: OpportunityDto) => opportunity.stage !== 'won' && opportunity.stage !== 'lost'
 
+function TodayActivityMetric({ label, value, goal, tone = 'daily' }: { label: string; value: number; goal: number | null; tone?: 'daily' | 'monthly' }) {
+  const { t } = useTranslation()
+  const progress = goal === null ? null : Math.min(100, value / goal * 100)
+  return <div className={`today-activity-metric${tone === 'monthly' ? ' monthly' : ''}`}>
+    <div><span>{label}</span><strong>{value}{goal !== null ? ` / ${goal}` : ''}</strong></div>
+    {goal !== null ? <>
+      <div className="today-activity-track" role="progressbar" aria-label={label} aria-valuenow={Math.min(value, goal)} aria-valuemin={0} aria-valuemax={goal}><i style={{ width: `${progress}%` }} /></div>
+      <small>{t('dailyActivity.goalProgress', { percent: Math.round(progress ?? 0), remaining: Math.max(0, goal - value) })}</small>
+    </> : <small>{t('dailyActivity.goalMissing')}</small>}
+  </div>
+}
+
 export function TodayWorkspace({ navigate, userId }: { navigate: Navigate; userId: string }) {
   const { t, i18n } = useTranslation()
   const [searchParams] = useSearchParams()
@@ -82,8 +94,8 @@ export function TodayWorkspace({ navigate, userId }: { navigate: Navigate; userI
       <header><div><Target size={18} /><div><h3 id="today-activity-title">{t('dailyActivity.title')}</h3><p>{t('dailyActivity.subtitle')}</p></div></div></header>
       {activityLoading && !activity ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : activityFailed ? <WorkspaceState kind="error" compact message={t('dailyActivity.loadFailed')} /> : activity && activity.points.length ? <div className="today-activity-list">{activity.points.map((point) => <article key={point.channelId}>
         <div className="today-activity-channel"><strong>{point.channelName}</strong><span>{point.phoneNumber}</span></div>
-        <div className="today-activity-metric"><div><span>{t('dailyActivity.newContacts')}</span><strong>{point.newContacts}{point.dailyNewContactGoal !== null ? ` / ${point.dailyNewContactGoal}` : ''}</strong></div>{point.dailyNewContactGoal !== null ? <><div className="today-activity-track" role="progressbar" aria-label={t('dailyActivity.newContacts')} aria-valuenow={Math.min(point.newContacts, point.dailyNewContactGoal)} aria-valuemin={0} aria-valuemax={point.dailyNewContactGoal}><i style={{ width: `${Math.min(100, point.newContacts / point.dailyNewContactGoal * 100)}%` }} /></div><small>{t('dailyActivity.goalProgress', { percent: Math.min(100, Math.round(point.newContacts / point.dailyNewContactGoal * 100)), remaining: Math.max(0, point.dailyNewContactGoal - point.newContacts) })}</small></> : <small>{t('dailyActivity.goalMissing')}</small>}</div>
-        <div className="today-activity-metric continuation"><div><span>{t('dailyActivity.continuations')}</span><strong>{point.continuations}{point.dailyContinuationGoal !== null ? ` / ${point.dailyContinuationGoal}` : ''}</strong></div>{point.dailyContinuationGoal !== null ? <><div className="today-activity-track" role="progressbar" aria-label={t('dailyActivity.continuations')} aria-valuenow={Math.min(point.continuations, point.dailyContinuationGoal)} aria-valuemin={0} aria-valuemax={point.dailyContinuationGoal}><i style={{ width: `${Math.min(100, point.continuations / point.dailyContinuationGoal * 100)}%` }} /></div><small>{t('dailyActivity.goalProgress', { percent: Math.min(100, Math.round(point.continuations / point.dailyContinuationGoal * 100)), remaining: Math.max(0, point.dailyContinuationGoal - point.continuations) })}</small></> : <small>{t('dailyActivity.goalMissing')}</small>}</div>
+        <TodayActivityMetric label={t('dailyActivity.contactsToday')} value={point.contactsToday} goal={point.dailyContactGoal} />
+        <TodayActivityMetric label={t('dailyActivity.contactsThisMonth')} value={point.contactsThisMonth} goal={point.monthlyContactGoal} tone="monthly" />
       </article>)}</div> : <WorkspaceState kind="empty" compact message={t('dailyActivity.unassigned')} detail={t('dailyActivity.unassignedHint')} />}
     </section>
     <div className="today-metrics">

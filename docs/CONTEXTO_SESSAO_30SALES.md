@@ -1,3 +1,9 @@
+## Indicadores pessoais de contatos — 01/12/2026
+
+- A página Hoje mostra contatos distintos do dia e do mês com as metas diária/mensal do canal vinculado ao usuário. A consulta continua em escopo `mine`, limitada no backend ao responsável do número e às linhas de negócio acessíveis.
+- O perfil closer também pode abrir Hoje pelo menu; Central do closer continua sendo sua página inicial. A visão de equipe e configuração das metas continuam reservadas a owner/admin/manager; analyst consulta relatórios sem editar metas.
+- Build do frontend e `git diff --check` passaram. Alterações locais ainda sem commit, push ou deploy. SDR/closer só verão o próprio número quando ele estiver atribuído ao usuário; canal sem responsável continua visível na visão de equipe.
+
 ## Metas de contatos por canal — 30/11/2026
 
 - O relatório de Atividade diária agora pode incluir canais sem usuário responsável, permitindo acompanhar um SDR pelo número mesmo sem acesso ao 30Sales. A contagem diária é de conversas diretas distintas com mensagem humana de saída confirmada no dia; o acumulado mensal conta cada conversa uma vez no mês até a data selecionada. Ecos Evolution sincronizados do WhatsApp são elegíveis.

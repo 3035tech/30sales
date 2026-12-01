@@ -316,7 +316,7 @@ function InboxMediaAttachment({ attachment, label, sent, load, onOpen, onDownloa
   </div>
 }
 
-export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead }: { initialSearch?: string; initialConversationId?: string; onConversationRead?: () => void }) {
+export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, isPlatformOrganizationContext = false }: { initialSearch?: string; initialConversationId?: string; onConversationRead?: () => void; isPlatformOrganizationContext?: boolean }) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const globalBusinessLineId = searchParams.get('businessLineId') ?? ''
@@ -739,7 +739,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setOffset(0)
   }
   const clearConversationFilters = () => { setConversationIdFilter(''); setConversationSearch(''); setDebouncedSearch(''); setStatusFilter(''); setOwnerFilter(''); setUnreadOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); setOffset(0) }
-  const canSend = Boolean(selected && selected.ownerUserId === currentUserId && selected.automationMode === 'human' && selected.replyAvailable)
+  const canManageSelected = Boolean(selected && (isPlatformOrganizationContext || selected.ownerUserId === currentUserId))
+  const canSend = Boolean(selected && canManageSelected && selected.automationMode === 'human' && selected.replyAvailable)
   const queueTypingPresence = (conversationId: string, state: 'composing' | 'paused') => {
     typingPresenceQueueRef.current = typingPresenceQueueRef.current
       .catch(() => undefined)
@@ -768,8 +769,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     typingIdleTimerRef.current = window.setTimeout(() => stopTypingPresence(selectedId), 2500)
   }
   useEffect(() => () => stopTypingPresence(), [selectedId])
-  const canAddNote = Boolean(selected && selected.ownerUserId === currentUserId)
-  const canEditTags = Boolean(selected && selected.ownerUserId === currentUserId)
+  const canAddNote = canManageSelected
+  const canEditTags = canManageSelected
   useEffect(() => { if (selected) setAssigneeTarget(selected.ownerUserId ?? assignees[0]?.id ?? '') }, [selected?.id, selected?.ownerUserId, assignees])
   const controlConversation = async (action: 'claim' | 'release' | 'assistant' | 'pause' | 'assign' | 'resolve' | 'reopen') => {
     if (!selected) return
@@ -1246,8 +1247,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             <div><dt><Building2 size={14} />{t('inbox.company')}</dt><dd>{selected.accountName ?? '—'}</dd></div>
           </dl></section>
           {selected.conversationType !== 'group' && <Button type="button" onClick={openContactDetailsEdit}>{t('inbox.contactNameEdit.action')}</Button>}
-          {selected.ownerUserId === currentUserId && <Button type="button" onClick={openContactReconciliation}>{t('inbox.contactReconciliation.action')}</Button>}
-          {selected.ownerUserId === currentUserId && <Button type="button" onClick={openOpportunityCreation}><Sparkles size={15} aria-hidden="true" />{t('inbox.opportunityCreation.action')}</Button>}
+          {canManageSelected && <Button type="button" onClick={openContactReconciliation}>{t('inbox.contactReconciliation.action')}</Button>}
+          {canManageSelected && <Button type="button" onClick={openOpportunityCreation}><Sparkles size={15} aria-hidden="true" />{t('inbox.opportunityCreation.action')}</Button>}
           <section className="inbox-contact-section"><h4>{t('inbox.leadContext')}</h4><dl>
             <div><dt>{t('inbox.leadStatus')}</dt><dd>{selected.lead ? t(`leadStatuses.${selected.lead.status}`, { defaultValue: selected.lead.status }) : t('inbox.noLead')}</dd></div>
             <div><dt>{t('inbox.leadSource')}</dt><dd>{selected.lead ? t(`leads.sources.${selected.lead.source}`, { defaultValue: selected.lead.source }) : '—'}</dd></div>
@@ -1264,13 +1265,13 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         {!selected ? <WorkspaceState kind={loading ? 'loading' : 'empty'} message={loading ? t('common.loading') : t('inbox.selectConversation')} detail={t('inbox.readOnly')} /> : <>
           <header className="inbox-thread-heading"><div><Button type="button" className="inbox-mobile-queue-nav" onClick={() => conversationQueueRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })}><ArrowLeft size={15} />{t('inbox.conversationList')}</Button><strong>{selected.conversationType === 'group' ? groupConversationName : selected.personName ?? selected.accountName ?? t('inbox.unknownContact')}</strong><span>{selected.conversationType === 'group' ? t('inbox.groupConversation') : selected.personPhone ?? selected.channelName ?? selected.provider}</span><small>{t('inbox.owner')}: {selected.ownerName ?? t('inbox.unassigned')} · {t('inbox.automation')}: {t(`inbox.modes.${selected.automationMode}`)}</small>{presenceState && <small>{presenceState === "composing" ? t("inbox.presenceTyping") : t("inbox.presenceRecording")}</small>}</div><div className="inbox-control-actions">
             <Button type="button" className="inbox-context-toggle" aria-controls="inbox-contact-context" aria-expanded={contactContextOpen} onClick={() => setContactContextOpen((open) => !open)}><UserRound size={15} />{t('inbox.leadDetails')}</Button>
-            {(!selected.ownerUserId || selected.ownerUserId === currentUserId) && assignees.length > 0 && <><label className="inbox-assignee-select"><span>{t('inbox.assignTo')}</span><SelectField value={assigneeTarget} onChange={(event) => setAssigneeTarget(event.target.value)} disabled={controlling}><option value="" disabled>{t('inbox.selectAssignee')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label><Button type="button" disabled={controlling || !assigneeTarget} onClick={() => void controlConversation('assign')}>{t('inbox.assign')}</Button></>}
+            {(!selected.ownerUserId || selected.ownerUserId === currentUserId || isPlatformOrganizationContext) && assignees.length > 0 && <><label className="inbox-assignee-select"><span>{t('inbox.assignTo')}</span><SelectField value={assigneeTarget} onChange={(event) => setAssigneeTarget(event.target.value)} disabled={controlling}><option value="" disabled>{t('inbox.selectAssignee')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label><Button type="button" disabled={controlling || !assigneeTarget} onClick={() => void controlConversation('assign')}>{t('inbox.assign')}</Button></>}
             {!selected.ownerUserId && <Button type="button" disabled={controlling} onClick={() => void controlConversation('claim')}>{controlling ? t('inbox.claiming') : t('inbox.claim')}</Button>}
-            {selected.ownerUserId === currentUserId && selected.automationMode === 'human' && <Button type="button" disabled={controlling} onClick={() => void controlConversation('pause')}>{t('inbox.pauseAssistant')}</Button>}
-            {selected.automationMode === 'paused' && selected.assistantResumeAvailable && (!selected.ownerUserId || selected.ownerUserId === currentUserId) && <Button type="button" disabled={controlling} onClick={() => void controlConversation('assistant')}>{t('inbox.resumeAssistant')}</Button>}
-            {selected.ownerUserId === currentUserId && <Button type="button" disabled={controlling} onClick={() => void controlConversation('release')}>{t('inbox.release')}</Button>}
-            {selected.ownerUserId === currentUserId && selected.status !== 'resolved' && <Button type="button" disabled={controlling} onClick={() => void controlConversation('resolve')}>{t('inbox.resolve')}</Button>}
-            {selected.ownerUserId === currentUserId && selected.status === 'resolved' && <Button type="button" disabled={controlling} onClick={() => void controlConversation('reopen')}>{t('inbox.reopen')}</Button>}
+            {canManageSelected && selected.automationMode === 'human' && <Button type="button" disabled={controlling} onClick={() => void controlConversation('pause')}>{t('inbox.pauseAssistant')}</Button>}
+            {selected.automationMode === 'paused' && selected.assistantResumeAvailable && canManageSelected && <Button type="button" disabled={controlling} onClick={() => void controlConversation('assistant')}>{t('inbox.resumeAssistant')}</Button>}
+            {canManageSelected && <Button type="button" disabled={controlling} onClick={() => void controlConversation('release')}>{t('inbox.release')}</Button>}
+            {canManageSelected && selected.status !== 'resolved' && <Button type="button" disabled={controlling} onClick={() => void controlConversation('resolve')}>{t('inbox.resolve')}</Button>}
+            {canManageSelected && selected.status === 'resolved' && <Button type="button" disabled={controlling} onClick={() => void controlConversation('reopen')}>{t('inbox.reopen')}</Button>}
             <span className="tag">{t(`inbox.status.${selected.status}`)}</span></div></header>
           <form className="inbox-message-search" onSubmit={(event) => { event.preventDefault(); setMessageSearch(messageSearchDraft.trim()) }}><label htmlFor="inbox-message-search">{t('inboxSearch.label')}</label><span className="inbox-search-input-wrap"><TextField id="inbox-message-search" value={messageSearchDraft} onChange={(event) => setMessageSearchDraft(event.target.value)} maxLength={200} placeholder={t('inboxSearch.placeholder')} />{messageSearchDraft && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}><X size={15} aria-hidden="true" /></button>}</span><Button type="submit" disabled={messagesLoading}>{t('inboxSearch.search')}</Button>{messageSearch && <Button type="button" onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}>{t('inboxSearch.clear')}</Button>}</form>
           <div className="inbox-messages-container">{selectionMode && <div className="inbox-selection-toolbar" role="toolbar" aria-label={t('inbox.selectionMode')}><strong>{t('inbox.selectedCount', { count: selectedMessageIds.length })}</strong><Button type="button" disabled={!messages.some((message) => selectedMessageIds.includes(message.id) && Boolean(message.bodyText || message.transcriptText))} onClick={() => void copySelectedMessages()}><Copy size={14} />{t('inbox.copySelected')}</Button><Button type="button" disabled={!selectedMessageIds.length || bulkDeletingMessages} onClick={() => void hideSelectedMessages()}><X size={14} />{t('inbox.deleteSelected')}</Button><Button type="button" onClick={() => { setSelectionMode(false); setSelectedMessageIds([]) }}>{t('inbox.cancelSelection')}</Button></div>}<div ref={messagesContainerRef} className="inbox-messages" onScroll={handleMessagesScroll} role="log" aria-label={t('inbox.thread')} aria-relevant="additions text" aria-atomic="false">

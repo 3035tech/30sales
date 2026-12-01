@@ -152,7 +152,12 @@ export class InboxRepository {
       .orderBy(asc(conversationGroupParticipants.displayName), asc(conversationGroupParticipants.externalParticipantId));
   }
 
-  async canAccessConversationLine(organizationId: string, conversationId: string, userId: string): Promise<boolean> {
+  async canAccessConversationLine(organizationId: string, conversationId: string, userId: string, isPlatformOrganizationContext = false): Promise<boolean> {
+    if (isPlatformOrganizationContext) {
+      const [conversation] = await database.select({ id: conversations.id }).from(conversations)
+        .where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, organizationId))).limit(1);
+      return Boolean(conversation);
+    }
     const [membership] = await database.select({ role: authMember.role }).from(authMember)
       .where(and(eq(authMember.organizationId, organizationId), eq(authMember.userId, userId))).limit(1);
     if (!membership) return false;
@@ -240,7 +245,7 @@ export class InboxRepository {
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!conversation) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
       if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
-      if (conversation.ownerUserId !== input.actorUserId) return INBOX_CONTACT_RECONCILIATION_RESULT.notOwner;
+      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return INBOX_CONTACT_RECONCILIATION_RESULT.notOwner;
       const [actor] = await transaction.select({ id: authMember.id, role: authMember.role }).from(authMember)
         .where(and(eq(authMember.organizationId, input.organizationId), eq(authMember.userId, input.actorUserId))).limit(1);
       if (!actor || !conversation.businessLineId || conversation.lineStatus !== 'active') return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
@@ -332,7 +337,7 @@ export class InboxRepository {
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!conversation || !await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
-      if (conversation.ownerUserId !== input.actorUserId) return 'not_owner';
+      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return 'not_owner';
       if (!conversation.businessLineId || conversation.lineStatus !== 'active' || !conversation.personId) return 'not_found';
       const [previousRequest] = await transaction.select({ entityId: auditEvents.entityId, afterState: auditEvents.afterState }).from(auditEvents)
         .where(and(eq(auditEvents.organizationId, input.organizationId), eq(auditEvents.actorUserId, input.actorUserId), eq(auditEvents.action, 'task.created'), eq(auditEvents.entityType, 'task'), sql`${auditEvents.afterState}->>'requestKey' = ${input.input.requestKey}`, sql`${auditEvents.afterState}->>'conversationId' = ${conversation.id}`)).limit(1);
@@ -552,7 +557,7 @@ export class InboxRepository {
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!conversation) return 'not_found';
       if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
-      if (conversation.ownerUserId !== input.actorUserId) return 'not_owner';
+      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return 'not_owner';
       const name = input.name.trim().replace(/\s+/g, ' ');
       const normalizedName = name.toLocaleLowerCase('en-US');
       const [tag] = await transaction.insert(conversationTags).values({ organizationId: input.organizationId, name, normalizedName, color: input.color, createdByUserId: input.actorUserId })
@@ -571,7 +576,7 @@ export class InboxRepository {
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!conversation) return 'not_found';
       if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
-      if (conversation.ownerUserId !== input.actorUserId) return 'not_owner';
+      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return 'not_owner';
       const [removed] = await transaction.delete(conversationTagLinks).where(and(eq(conversationTagLinks.organizationId, input.organizationId), eq(conversationTagLinks.conversationId, input.conversationId), eq(conversationTagLinks.tagId, input.tagId))).returning({ tagId: conversationTagLinks.tagId });
       if (removed) await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'conversation.tag_removed', entityType: 'conversation', entityId: input.conversationId, correlationId: input.correlationId, afterState: { tagId: input.tagId } });
       return 'ok';
@@ -584,7 +589,7 @@ export class InboxRepository {
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!current) return 'not_found';
       if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
-      if (current.ownerUserId && current.ownerUserId !== input.actorUserId) return 'owned';
+      if (!input.isPlatformOrganizationContext && current.ownerUserId && current.ownerUserId !== input.actorUserId) return 'owned';
       if (current.ownerUserId === input.actorUserId && current.automationMode === 'human') return new ConversationControlResultDto(current.id, input.actorUserId, 'human');
       const [updated] = await transaction.update(conversations).set({ ownerUserId: input.actorUserId, automationMode: 'human', updatedAt: new Date() })
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).returning({ id: conversations.id, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode });
@@ -600,7 +605,7 @@ export class InboxRepository {
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!current) return 'not_found';
       if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
-      if (current.ownerUserId && current.ownerUserId !== input.actorUserId) return 'owned';
+      if (!input.isPlatformOrganizationContext && current.ownerUserId && current.ownerUserId !== input.actorUserId) return 'owned';
       if (!current.ownerUserId && current.automationMode === 'paused') return new ConversationControlResultDto(current.id, null, 'paused');
       const [updated] = await transaction.update(conversations).set({ ownerUserId: null, automationMode: 'paused', updatedAt: new Date() })
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).returning({ id: conversations.id, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode });
@@ -617,7 +622,7 @@ export class InboxRepository {
       if (!current) return 'not_found';
       if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
       if (!await this.canAssignToLineInTransaction(transaction, input.organizationId, input.conversationId, input.ownerUserId)) return 'invalid_assignee';
-      if (current.ownerUserId && current.ownerUserId !== input.actorUserId) return 'owned';
+      if (!input.isPlatformOrganizationContext && current.ownerUserId && current.ownerUserId !== input.actorUserId) return 'owned';
       const [membership] = await transaction.select({ id: authMember.id }).from(authMember)
         .where(and(eq(authMember.organizationId, input.organizationId), eq(authMember.userId, input.ownerUserId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') && ARRAY[${conversationAssigneeRoleValues}]::text[]`)).for('share').limit(1);
       if (!membership) return 'invalid_assignee';
@@ -637,7 +642,7 @@ export class InboxRepository {
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!current) return 'not_found';
       if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
-      if (current.ownerUserId && current.ownerUserId !== input.actorUserId) return 'owned';
+      if (!input.isPlatformOrganizationContext && current.ownerUserId && current.ownerUserId !== input.actorUserId) return 'owned';
       const ownerUserId = input.mode === 'assistant' ? null : input.mode === 'human' ? input.actorUserId : current.ownerUserId;
       if (current.ownerUserId === ownerUserId && current.automationMode === input.mode) return new ConversationControlResultDto(current.id, current.ownerUserId, input.mode);
       const [updated] = await transaction.update(conversations).set({ ownerUserId, automationMode: input.mode, updatedAt: new Date() })
@@ -654,7 +659,7 @@ export class InboxRepository {
         .from(conversations).where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!current) return 'not_found';
       if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
-      if (current.ownerUserId !== input.actorUserId) return 'not_owner';
+      if (!input.isPlatformOrganizationContext && current.ownerUserId !== input.actorUserId) return 'not_owner';
       if (current.status === input.status) return { id: current.id, status: input.status };
       const [updated] = await transaction.update(conversations).set({ status: input.status, updatedAt: new Date() })
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId)))
@@ -770,7 +775,7 @@ export class InboxRepository {
         .leftJoin(authUser, eq(authUser.id, messages.actorUserId))
         .where(and(eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId), eq(messages.idempotencyKey, input.idempotencyKey))).limit(1);
       if (duplicate) return new MessageRecordDto(duplicate.id, duplicate.direction, duplicate.actorType, duplicate.bodyText, duplicate.deliveryState, duplicate.occurredAt.toISOString(), duplicate.actorUserId, duplicate.actorName);
-      if (conversation.ownerUserId !== input.actorUserId) return 'not_owner';
+      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return 'not_owner';
       const [actor] = await transaction.select({ name: authUser.name }).from(authUser).where(eq(authUser.id, input.actorUserId)).limit(1);
       const occurredAt = new Date();
       const [message] = await transaction.insert(messages).values({ organizationId: input.organizationId, conversationId: input.conversationId, direction: 'internal', actorType: 'user', actorUserId: input.actorUserId, bodyText: input.bodyText, deliveryState: 'unknown', idempotencyKey: input.idempotencyKey, occurredAt }).returning({ id: messages.id, direction: messages.direction, actorType: messages.actorType, actorUserId: messages.actorUserId, bodyText: messages.bodyText, deliveryState: messages.deliveryState, occurredAt: messages.occurredAt });
@@ -810,7 +815,7 @@ export class InboxRepository {
         const attachments = attachment ? [new MessageAttachmentDto(attachment.id, attachment.mediaType, attachment.mimeType, attachment.fileName, attachment.sizeBytes, attachment.status)] : [];
         return { kind: 'duplicate', message: new MessageRecordDto(duplicate.id, duplicate.direction, duplicate.actorType, duplicate.bodyText, duplicate.deliveryState, duplicate.occurredAt.toISOString(), duplicate.actorUserId, duplicate.actorName, attachments, null, false, duplicate.providerMetadata, duplicate.externalMessageId) };
       }
-      if (conversation.ownerUserId !== input.actorUserId) return 'not_owner';
+      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return 'not_owner';
       if (conversation.automationMode !== 'human') return 'automation_not_human';
       if (!conversation.channelId || (conversation.conversationType === 'direct' && !conversation.personId)) return 'channel_unavailable';
       let targetMessage: PreparedMessageSend['targetMessage'] = null;

@@ -36,14 +36,15 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
   private readonly logger = new Logger(EvolutionInboundMediaAdapter.name);
   private readonly circuitBreakers = new Map<string, { transportErrors: number; openUntil: number | null }>();
 
-  private getCircuit(providerChannelId: string): { transportErrors: number; openUntil: number | null } {
-    let circuit = this.circuitBreakers.get(providerChannelId);
-    if (!circuit) { circuit = { transportErrors: 0, openUntil: null }; this.circuitBreakers.set(providerChannelId, circuit); }
+  private getCircuit(circuitKey: string): { transportErrors: number; openUntil: number | null } {
+    let circuit = this.circuitBreakers.get(circuitKey);
+    if (!circuit) { circuit = { transportErrors: 0, openUntil: null }; this.circuitBreakers.set(circuitKey, circuit); }
     return circuit;
   }
 
   async download(input: InboundMediaAdapterInput): Promise<MediaDownloadResult> {
-    const circuit = this.getCircuit(`${input.organizationId}:${input.channelId}`);
+    // A partial large-media response must not block unrelated media on the same channel.
+    const circuit = this.getCircuit(`${input.organizationId}:${input.channelId}:${input.mediaType}`);
     if (circuit.openUntil !== null) {
       if (Date.now() < circuit.openUntil) throw new Error('MEDIA_PROVIDER_CIRCUIT_OPEN');
       circuit.openUntil = null;
@@ -143,16 +144,20 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
         if (error instanceof Error && error.message === 'MEDIA_SIZE_LIMIT_EXCEEDED') throw error;
         transportFailed = true;
         const transportCode = safeTransportCode(error);
-        const failureReason = error instanceof Error && error.name === 'TimeoutError' || transportCode?.includes('TIMEOUT') || transportCode === 'ETIMEDOUT'
+        const failureReason = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') || transportCode?.includes('TIMEOUT') || transportCode === 'ETIMEDOUT'
           ? 'timeout' : receivedHeaders ? 'response_read_error' : 'network_error';
         this.logResponse(input, requestVariant, 'transport_error', requestStartedAt, {
           failureReason,
+          ...(receivedHeaders ? { responseErrorType: this.safeResponseErrorType(error, transportCode) } : {}),
           ...(responseStatusCode !== null ? { statusCode: responseStatusCode } : {}),
           ...(responseContentType ? { contentType: responseContentType } : {}),
           ...(responseContentLengthBytes !== null ? { contentLengthBytes: responseContentLengthBytes } : {}),
           ...(receivedHeaders ? { responseBytesRead } : {}),
           ...(transportCode ? { transportCode } : {}),
         });
+        // The provider accepted this request. Repeating the full download with an alternate payload
+        // after the response stream breaks only doubles the large transfer without changing its shape.
+        if (receivedHeaders && responseStatusCode !== null && responseStatusCode >= 200 && responseStatusCode < 300) break;
         continue;
       }
     }
@@ -162,7 +167,7 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
         circuit.transportErrors += 1;
         if (circuit.transportErrors >= CIRCUIT_OPEN_THRESHOLD) {
           circuit.openUntil = Date.now() + CIRCUIT_OPEN_DURATION_MS;
-          this.logger.warn(JSON.stringify({ event: 'evolution_media_circuit_open', providerChannelId: input.providerChannelId, transportErrors: circuit.transportErrors, correlationId: input.correlationId ?? null }));
+          this.logger.warn(JSON.stringify({ event: 'evolution_media_circuit_open', providerChannelId: input.providerChannelId, mediaType: input.mediaType, transportErrors: circuit.transportErrors, correlationId: input.correlationId ?? null }));
         }
       } else {
         circuit.transportErrors = 0;
@@ -193,6 +198,14 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
   private safeContentType(value: string | null): string | null {
     if (!value) return null;
     return /^[a-z0-9.+-]+\/[a-z0-9.+-]+(?:\s*;\s*charset=[a-z0-9-]+)?$/i.test(value) ? value.slice(0, 100) : 'other';
+  }
+
+  private safeResponseErrorType(error: unknown, transportCode: string | null): 'timeout' | 'stream_terminated' | 'socket_error' | 'other' {
+    if (!(error instanceof Error)) return 'other';
+    if (error.name === 'TimeoutError' || error.name === 'AbortError' || transportCode?.includes('TIMEOUT') || transportCode === 'ETIMEDOUT') return 'timeout';
+    if (error.message === 'terminated') return 'stream_terminated';
+    if (transportCode === 'UND_ERR_SOCKET' || transportCode === 'ECONNRESET') return 'socket_error';
+    return 'other';
   }
 
   private responseShape(value: unknown): { topLevelKeys: string[]; base64Type: string; base64Length?: number } {

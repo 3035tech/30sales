@@ -4,5 +4,5 @@ import { NotificationsRepository } from './notifications.repository';
 import { NotificationsService } from './notifications.service';
 import { TaskNotificationWorker } from './task-notification.worker';
 
-@Module({ controllers: [NotificationsController], providers: [NotificationsService, NotificationsRepository, TaskNotificationWorker] })
+@Module({ controllers: [NotificationsController], providers: [NotificationsService, NotificationsRepository, TaskNotificationWorker], exports: [NotificationsRepository] })
 export class NotificationsModule {}

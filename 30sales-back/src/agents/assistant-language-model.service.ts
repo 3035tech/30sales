@@ -57,9 +57,16 @@ export class AssistantRuntimeModelError extends Error {
 }
 
 export type AssistantModelErrorDiagnostics = {
+  readonly provider: 'openai' | 'anthropic';
   readonly providerRequestId: string | null;
   readonly providerErrorType: string | null;
   readonly providerErrorCategory: string;
+  readonly providerErrorCode?: string | null;
+  readonly providerErrorParam?: string | null;
+  readonly providerHttpStatus?: number;
+  readonly inputMimeType?: string | null;
+  readonly inputFileExtension?: string | null;
+  readonly inputSizeBytes?: number;
 };
 
 const MAX_ANTHROPIC_ERROR_BODY_BYTES = 4096;
@@ -99,7 +106,9 @@ async function anthropicErrorDiagnostics(response: Response): Promise<AssistantM
     : null;
   const errorType = typeof error?.type === 'string' ? error.type : typeof record?.type === 'string' ? record.type : null;
   const message = typeof error?.message === 'string' ? error.message.toLowerCase() : '';
-  const providerErrorCategory = /model/.test(message) ? 'model_configuration'
+  const errorCode = typeof error?.code === 'string' && /^[a-z0-9_.-]{1,80}$/i.test(error.code) ? error.code : null;
+  const providerErrorCategory = /quota|billing|credit|usage limit|account balance/.test(`${message} ${errorType ?? ''} ${errorCode ?? ''}`) || response.status === 402 ? 'quota'
+    : /model/.test(message) ? 'model_configuration'
     : /tool|schema|json/.test(message) ? 'tool_schema'
       : /token|context length/.test(message) ? 'token_limit'
         : /effort|output_config|thinking/.test(message) ? 'generation_configuration'
@@ -108,9 +117,13 @@ async function anthropicErrorDiagnostics(response: Response): Promise<AssistantM
               : response.status === 429 ? 'rate_limit'
                 : response.status >= 500 ? 'provider_failure' : 'invalid_request';
   return {
+    provider: 'anthropic',
     providerRequestId,
     providerErrorType: errorType && /^[a-z0-9_]{1,80}$/i.test(errorType) ? errorType : null,
     providerErrorCategory,
+    providerErrorCode: errorCode,
+    providerErrorParam: typeof error?.param === 'string' && /^[a-z0-9_.-]{1,80}$/i.test(error.param) ? error.param : null,
+    providerHttpStatus: response.status,
   };
 }
 
@@ -153,9 +166,13 @@ export class AssistantLanguageModelService {
     }
     if (!response.ok) {
       const diagnostics = await anthropicErrorDiagnostics(response).catch(() => ({
+        provider: 'anthropic' as const,
         providerRequestId: response.headers.get('request-id')?.slice(0, 120) ?? null,
         providerErrorType: null,
         providerErrorCategory: response.status === 429 ? 'rate_limit' : response.status >= 500 ? 'provider_failure' : 'invalid_request',
+        providerErrorCode: null,
+        providerErrorParam: null,
+        providerHttpStatus: response.status,
       }));
       throw new AssistantRuntimeModelError(`ASSISTANT_MODEL_HTTP_${response.status}`, response.status === 429 || response.status >= 500, diagnostics);
     }

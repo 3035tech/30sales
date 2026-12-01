@@ -10,6 +10,63 @@ const transcriptionResponseSchema = z.object({
   usage: z.object({ type: z.literal('duration'), seconds: z.number().finite().positive() }).optional(),
 });
 const maximumAudioBytes = 25_000_000;
+const maximumProviderErrorBodyBytes = 4096;
+
+function safeProviderIdentifier(value: unknown): string | null {
+  return typeof value === 'string' && /^[a-z0-9_.-]{1,80}$/i.test(value) ? value : null;
+}
+
+async function transcriptionErrorDiagnostics(response: Response, input: { mimeType: string; fileName: string; sizeBytes: number }) {
+  const providerRequestId = response.headers.get('x-request-id')?.slice(0, 120) ?? null;
+  let body: unknown = null;
+  if (response.body) {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let byteLength = 0;
+    while (byteLength < maximumProviderErrorBodyBytes) {
+      const result = await reader.read();
+      if (result.done) break;
+      const chunk = result.value.subarray(0, maximumProviderErrorBodyBytes - byteLength);
+      chunks.push(chunk);
+      byteLength += chunk.byteLength;
+      if (chunk.byteLength < result.value.byteLength || byteLength >= maximumProviderErrorBodyBytes) {
+        await reader.cancel();
+        break;
+      }
+    }
+    try {
+      body = JSON.parse(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString('utf8')) as unknown;
+    } catch {
+      body = null;
+    }
+  }
+  const record = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
+  const error = record?.error && typeof record.error === 'object' && !Array.isArray(record.error)
+    ? record.error as Record<string, unknown>
+    : null;
+  const message = typeof error?.message === 'string' ? error.message.toLowerCase() : '';
+  const errorCode = safeProviderIdentifier(error?.code);
+  const providerErrorCategory = /insufficient_quota|quota_exceeded|billing_hard_limit/.test(errorCode ?? '') || /quota|billing|credit/.test(message) || response.status === 402 ? 'quota'
+    : /format|file type|unsupported media/.test(message) ? 'audio_format'
+    : /model/.test(message) ? 'model_configuration'
+      : /size|too large|bytes/.test(message) ? 'audio_size'
+        : /api key|authentication|permission/.test(message) ? 'authentication'
+          : response.status === 429 ? 'rate_limit'
+            : response.status >= 500 ? 'provider_failure' : 'invalid_request';
+  const extension = input.fileName.split('.').at(-1)?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) ?? null;
+  return {
+    provider: 'openai' as const,
+    providerRequestId,
+    providerErrorType: safeProviderIdentifier(error?.type ?? record?.type),
+    providerErrorCategory,
+    providerErrorCode: errorCode,
+    providerErrorParam: safeProviderIdentifier(error?.param),
+    providerHttpStatus: response.status,
+    inputMimeType: /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(input.mimeType) ? input.mimeType : null,
+    inputFileExtension: extension,
+    inputSizeBytes: input.sizeBytes,
+  };
+}
 
 @Injectable()
 export class AssistantAudioTranscriptionService {
@@ -47,7 +104,21 @@ export class AssistantAudioTranscriptionService {
     } catch {
       throw new AssistantRuntimeModelError('ASSISTANT_TRANSCRIPTION_CONNECTION_FAILED', true);
     }
-    if (!response.ok) throw new AssistantRuntimeModelError(`ASSISTANT_TRANSCRIPTION_HTTP_${response.status}`, response.status === 429 || response.status >= 500);
+    if (!response.ok) {
+      const diagnostics = await transcriptionErrorDiagnostics(response, { mimeType, fileName: safeFileName, sizeBytes: totalBytes }).catch(() => ({
+        provider: 'openai' as const,
+        providerRequestId: response.headers.get('x-request-id')?.slice(0, 120) ?? null,
+        providerErrorType: null,
+        providerErrorCategory: response.status === 429 ? 'rate_limit' : response.status >= 500 ? 'provider_failure' : 'invalid_request',
+        providerErrorCode: null,
+        providerErrorParam: null,
+        providerHttpStatus: response.status,
+        inputMimeType: mimeType,
+        inputFileExtension: safeFileName.split('.').at(-1) ?? null,
+        inputSizeBytes: totalBytes,
+      }));
+      throw new AssistantRuntimeModelError(`ASSISTANT_TRANSCRIPTION_HTTP_${response.status}`, response.status === 429 || response.status >= 500, diagnostics);
+    }
     const parsed = transcriptionResponseSchema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new AssistantRuntimeModelError('ASSISTANT_TRANSCRIPTION_RESPONSE_INVALID', false);
     return { text: parsed.data.text, durationSeconds: parsed.data.usage?.seconds ?? null, audioSizeBytes: totalBytes, latencyMs: Math.max(0, Date.now() - startedAt) };

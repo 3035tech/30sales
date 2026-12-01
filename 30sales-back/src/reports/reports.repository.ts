@@ -23,6 +23,7 @@ async function runQueriesInBatches<const Queries extends readonly PromiseLike<un
 export class ReportsRepository {
   async dailyActivity(input: DailyActivityRepositoryQueryDto): Promise<DailyActivityReportDto> {
     const priorMessage = alias(messages, 'prior_activity_message');
+    const priorConversationMessage = alias(messages, 'prior_conversation_message');
     const eligibleActivity = (message: typeof messages | typeof priorMessage) => sql`(${message.deliveryState} in ('accepted', 'delivered', 'read') or ${message.providerMetadata}->'evolution'->>'source' = 'provider_echo')`;
     const activityDate = (message: typeof messages | typeof priorMessage) => input.date
       ? sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = ${input.date}::date`
@@ -32,6 +33,8 @@ export class ReportsRepository {
       : sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date >= date_trunc('month', now() at time zone ${messagingChannels.dailyLimitTimeZone})::date and (${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date <= (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date`;
     const priorActivity = exists(database.select({ id: priorMessage.id }).from(priorMessage)
       .where(and(eq(priorMessage.organizationId, input.organizationId), eq(priorMessage.conversationId, conversations.id), eq(priorMessage.direction, 'outbound'), eq(priorMessage.actorType, 'user'), eligibleActivity(priorMessage), sql`(${priorMessage.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date < (${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`)));
+    const priorConversationHistory = exists(database.select({ id: priorConversationMessage.id }).from(priorConversationMessage)
+      .where(and(eq(priorConversationMessage.organizationId, input.organizationId), eq(priorConversationMessage.conversationId, conversations.id), inArray(priorConversationMessage.direction, ['inbound', 'outbound']), lt(priorConversationMessage.occurredAt, messages.occurredAt))));
     const rows = await database.select({
       channelId: messagingChannels.id,
       channelName: messagingChannels.displayName,
@@ -42,6 +45,8 @@ export class ReportsRepository {
       continuations: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and ${priorActivity})::int`,
       contactsToday: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)})::int`,
       contactsThisMonth: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null)::int`,
+      newConversationsToday: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and not ${priorConversationHistory})::int`,
+      outboundMessagesToday: sql<number>`count(${messages.id}) filter (where ${messages.id} is not null and ${activityDate(messages)})::int`,
       dailyNewContactGoal: messagingChannels.dailyNewContactGoal,
       dailyContinuationGoal: messagingChannels.dailyContinuationGoal,
       dailyContactGoal: messagingChannels.dailyContactGoal,
@@ -56,7 +61,7 @@ export class ReportsRepository {
       .where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.userId ? eq(messagingChannels.activityOwnerUserId, input.userId) : undefined, input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds])))
       .groupBy(messagingChannels.id, authUser.name)
       .orderBy(authUser.name, messagingChannels.displayName);
-    return new DailyActivityReportDto(input.date ?? null, rows.map((row) => new DailyActivityPointDto(row.channelId, row.channelName, row.phoneNumber, row.ownerUserId, row.ownerName, Number(row.newContacts), Number(row.continuations), row.dailyNewContactGoal, row.dailyContinuationGoal, row.date, Number(row.contactsToday), Number(row.contactsThisMonth), row.dailyContactGoal, row.monthlyContactGoal)), new Date().toISOString());
+    return new DailyActivityReportDto(input.date ?? null, rows.map((row) => new DailyActivityPointDto(row.channelId, row.channelName, row.phoneNumber, row.ownerUserId, row.ownerName, Number(row.newContacts), Number(row.continuations), row.dailyNewContactGoal, row.dailyContinuationGoal, row.date, Number(row.contactsToday), Number(row.contactsThisMonth), row.dailyContactGoal, row.monthlyContactGoal, Number(row.newConversationsToday), Number(row.outboundMessagesToday))), new Date().toISOString());
   }
 
   async isActiveBusinessLine(organizationId: string, businessLineId: string): Promise<boolean> {

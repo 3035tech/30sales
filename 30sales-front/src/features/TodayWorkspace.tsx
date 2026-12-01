@@ -18,15 +18,15 @@ const startOfDay = (date: Date) => { const value = new Date(date); value.setHour
 const addDays = (date: Date, days: number) => { const value = new Date(date); value.setDate(value.getDate() + days); return value }
 const isOpen = (opportunity: OpportunityDto) => opportunity.stage !== 'won' && opportunity.stage !== 'lost'
 
-function TodayActivityMetric({ label, value, goal, tone = 'daily' }: { label: string; value: number; goal: number | null; tone?: 'daily' | 'monthly' }) {
+function TodayActivityMetric({ label, value, goal, tone = 'daily', showGoalHint = true, emphasis = false }: { label: string; value: number; goal: number | null; tone?: 'daily' | 'monthly'; showGoalHint?: boolean; emphasis?: boolean }) {
   const { t } = useTranslation()
   const progress = goal === null ? null : Math.min(100, value / goal * 100)
-  return <div className={`today-activity-metric${tone === 'monthly' ? ' monthly' : ''}`}>
+  return <div className={`today-activity-metric${tone === 'monthly' ? ' monthly' : ''}${emphasis ? ' emphasis' : ''}`}>
     <div><span>{label}</span><strong>{value}{goal !== null ? ` / ${goal}` : ''}</strong></div>
     {goal !== null ? <>
       <div className="today-activity-track" role="progressbar" aria-label={label} aria-valuenow={Math.min(value, goal)} aria-valuemin={0} aria-valuemax={goal}><i style={{ width: `${progress}%` }} /></div>
       <small>{t('dailyActivity.goalProgress', { percent: Math.round(progress ?? 0), remaining: Math.max(0, goal - value) })}</small>
-    </> : <small>{t('dailyActivity.goalMissing')}</small>}
+    </> : showGoalHint ? <small>{t('dailyActivity.goalMissing')}</small> : null}
   </div>
 }
 
@@ -94,9 +94,9 @@ export function TodayWorkspace({ navigate, userId }: { navigate: Navigate; userI
       <header><div><Target size={18} /><div><h3 id="today-activity-title">{t('dailyActivity.title')}</h3><p>{t('dailyActivity.subtitle')}</p></div></div></header>
       {activityLoading && !activity ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : activityFailed ? <WorkspaceState kind="error" compact message={t('dailyActivity.loadFailed')} /> : activity && activity.points.length ? <div className="today-activity-list">{activity.points.map((point) => <article key={point.channelId}>
         <div className="today-activity-channel"><strong>{point.channelName}</strong><span>{point.phoneNumber}</span></div>
-        <TodayActivityMetric label={t('dailyActivity.contactsToday')} value={point.contactsToday} goal={point.dailyContactGoal} />
-        <TodayActivityMetric label={t('dailyActivity.contactsThisMonth')} value={point.contactsThisMonth} goal={point.monthlyContactGoal} tone="monthly" />
+        <div className="today-activity-metrics"><TodayActivityMetric label={t('dailyActivity.newConversationsToday')} value={point.newConversationsToday} goal={null} showGoalHint={false} emphasis /><TodayActivityMetric label={t('dailyActivity.outboundMessagesToday')} value={point.outboundMessagesToday} goal={null} showGoalHint={false} /><TodayActivityMetric label={t('dailyActivity.contactsToday')} value={point.contactsToday} goal={point.dailyContactGoal} /><TodayActivityMetric label={t('dailyActivity.contactsThisMonth')} value={point.contactsThisMonth} goal={point.monthlyContactGoal} tone="monthly" /></div>
       </article>)}</div> : <WorkspaceState kind="empty" compact message={t('dailyActivity.unassigned')} detail={t('dailyActivity.unassignedHint')} />}
+      {activity?.points.length ? <p className="today-activity-definition">{t('dailyActivity.definition')}</p> : null}
     </section>
     <div className="today-metrics">
       <Button onClick={() => navigate('tasks')} className={`today-metric${availability.overdue && data.overdue.length > 0 ? ' overdue' : ''}`}><span>{t('today.overdue')}</span><strong>{showMetric(availability.overdue, data.overdue.length)}</strong><small>{metricDescription(availability.overdue, data.overdue.length)}</small></Button>

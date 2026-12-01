@@ -58,7 +58,13 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
       if (!queueEvent) return;
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.loadContext;
       const context = await this.repository.loadContext(queueEvent);
-      if (!context || !context.enabled || context.automationMode !== 'assistant' || context.ownerUserId || !context.systemPrompt.trim()) {
+      if (!context || !context.enabled || !context.systemPrompt.trim()) {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
+        await this.repository.completeEvent(queueEvent);
+        return;
+      }
+      if ((context.automationMode !== 'assistant' || context.ownerUserId)
+        && !await this.repository.assumeConversationForAssistant(context.event)) {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
         await this.repository.completeEvent(queueEvent);
         return;

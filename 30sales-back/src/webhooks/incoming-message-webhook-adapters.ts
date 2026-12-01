@@ -68,7 +68,14 @@ export class EvolutionIncomingMessageWebhookAdapter implements IncomingMessageWe
     if ((!isGroup && !isValidPhone(senderPhone)) || !externalMessageId || externalMessageId.length > 250) return null;
     const messageContent = this.unwrap(record(data.message));
     const rawMessageType = string(data.messageType) ?? this.inferType(messageContent);
-    const messageType = (['conversation', 'extendedtextmessage', 'textmessage'].includes(rawMessageType.toLowerCase()) ? 'text' : rawMessageType).slice(0, 80);
+    const directMediaType = asMediaType(rawMessageType);
+    let messageType = rawMessageType.slice(0, 80);
+    if (['conversation', 'extendedtextmessage', 'textmessage'].includes(rawMessageType.toLowerCase())) {
+      messageType = 'text';
+    } else if (directMediaType === 'audio') {
+      // Evolution uses audioMessage for both regular audio and push-to-talk; `ptt` only distinguishes voice-note playback.
+      messageType = 'audio';
+    }
     const reaction = this.extractReaction(messageContent);
     const encryptedReaction = this.extractEncryptedReaction(messageContent);
     const quotedMessage = this.extractQuotedMessage(messageContent);
@@ -78,7 +85,6 @@ export class EvolutionIncomingMessageWebhookAdapter implements IncomingMessageWe
     const evolutionMetadata: EvolutionMessageMetadata | null = reaction || encryptedReaction || quotedMessage || richContent || isGroup
       ? { reaction, encryptedReaction, quotedMessage, richContent, ...(isGroup ? { author: { name: authorName, phone: isValidPhone(senderPhone) ? senderPhone : null } } : {}) }
       : null;
-    const directMediaType = asMediaType(rawMessageType);
     const cardTemplate = this.templateContent(messageContent);
     const cardImage = record(cardTemplate.imageMessage);
     const mediaType = directMediaType ?? (Object.keys(cardImage).length ? 'image' : null);

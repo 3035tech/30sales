@@ -6,7 +6,7 @@ import { member as authMember } from '../db/auth-schema';
 import type { ProviderSendResult } from '../inbox/channel-messaging-adapter';
 import { assistantInboundEventSchema, type AssistantAgentResponseDto, type AssistantInboundEventDto, type AssistantQueueEventDto, type AssistantRuntimeContextDto } from './assistant-runtime.dto';
 import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
-import { ASSISTANT_DELIVERY_OUTCOMES, ASSISTANT_PRICING_VERSION, ASSISTANT_PROVIDER_DELIVERY_STATES, ASSISTANT_REPLY_IDEMPOTENCY_PREFIX, ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUN_STATUSES, ASSISTANT_RUNTIME_PROVIDER, ASSISTANT_TRANSCRIPTION_PROVIDER, ASSISTANT_UNKNOWN_DELIVERY_STATE, estimateAssistantTokenCostUsd, type AssistantProviderDeliveryState, type AssistantStopReason } from './assistant-runtime.constants';
+import { ASSISTANT_DELIVERY_OUTCOMES, ASSISTANT_PRICING_VERSION, ASSISTANT_PROVIDER_DELIVERY_STATES, ASSISTANT_REPLY_IDEMPOTENCY_PREFIX, ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUN_STATUSES, ASSISTANT_RUNTIME_PROCESSING_STAGES, ASSISTANT_RUNTIME_PROVIDER, ASSISTANT_TRANSCRIPTION_PROVIDER, ASSISTANT_UNKNOWN_DELIVERY_STATE, estimateAssistantTokenCostUsd, type AssistantProviderDeliveryState, type AssistantRuntimeProcessingStage, type AssistantStopReason } from './assistant-runtime.constants';
 import { CHANNEL_PROVIDER, CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../channels/channels.constants';
 import { isAssistantAllowedAt, isWithinBusinessHours, localDateAt, shiftLocalDate } from '../channels/channel-assistant-schedule';
 import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema } from '../channels/channels.dto';
@@ -146,7 +146,8 @@ export class AssistantRuntimeRepository {
       .where(and(eq(outboxEvents.id, queueEvent.id), eq(outboxEvents.organizationId, queueEvent.organizationId), eq(outboxEvents.status, 'pending')));
   }
 
-  async sendIfStillAutomated(input: { queueEventId: string; context: AssistantRuntimeContextDto; result: AssistantAgentResponseDto; send: (channel: AgentSendChannel) => Promise<ProviderSendResult> }): Promise<{ skipped: true } | { skipped: false; outboundMessageId: string; deliveryState: AssistantProviderDeliveryState }> {
+  async sendIfStillAutomated(input: { queueEventId: string; context: AssistantRuntimeContextDto; result: AssistantAgentResponseDto; setProcessingStage: (stage: AssistantRuntimeProcessingStage) => void; send: (channel: AgentSendChannel) => Promise<ProviderSendResult> }): Promise<{ skipped: true } | { skipped: false; outboundMessageId: string; deliveryState: AssistantProviderDeliveryState }> {
+    input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyConversationPreflight);
     return database.transaction(async (transaction) => {
       const [conversation] = await transaction.select({ id: conversations.id, organizationId: conversations.organizationId, channelId: conversations.channelId, accountId: conversations.accountId, personId: conversations.personId, opportunityId: conversations.opportunityId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId })
         .from(conversations).where(and(eq(conversations.id, input.context.event.conversationId), eq(conversations.organizationId, input.context.event.organizationId))).for('update').limit(1);
@@ -157,6 +158,7 @@ export class AssistantRuntimeRepository {
         .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
       if (latestInbound?.id !== input.context.event.messageId) return { skipped: true };
 
+      input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyChannelPreflight);
       const [channel] = await transaction.select({ id: messagingChannels.id, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status, operationMode: messagingChannels.operationMode, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, isActive: messagingChannels.isActive, assistantScheduleMode: messagingChannels.assistantScheduleMode, connectionStatus: messagingChannels.connectionStatus, dailyMessageLimit: messagingChannels.dailyMessageLimit, dailyLimitTimeZone: messagingChannels.dailyLimitTimeZone, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag })
         .from(messagingChannels).leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId))).where(and(eq(messagingChannels.id, conversation.channelId), eq(messagingChannels.organizationId, conversation.organizationId))).for('update').limit(1);
       if (!channel?.isActive || (channel.businessLineId && channel.lineStatus !== 'active') || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || channel.provider !== input.context.event.provider) return { skipped: true };
@@ -174,9 +176,11 @@ export class AssistantRuntimeRepository {
       const recipientPhone = (person?.phone ?? '').replace(/\D/g, '');
       if (recipientPhone.length < 8 || recipientPhone.length > 15 || recipientPhone[0] === '0') return { skipped: true };
       if (channel.provider === CHANNEL_PROVIDER.evolution && CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return { skipped: true };
+      input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyQuotaCheck);
       const [quota] = await transaction.select({ used: count() }).from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
         .where(and(eq(messages.organizationId, conversation.organizationId), eq(conversations.channelId, channel.id), eq(messages.direction, CHANNEL_QUOTA_COUNTED_DIRECTION), sql`${messages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE}`, sql`(${messages.occurredAt} at time zone ${channel.dailyLimitTimeZone})::date = (now() at time zone ${channel.dailyLimitTimeZone})::date`));
       if ((quota?.used ?? 0) >= channel.dailyMessageLimit) return { skipped: true };
+      input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyScheduleCheck);
       const businessHours = await transaction.select({ dayOfWeek: channelBusinessHours.dayOfWeek, startTime: channelBusinessHours.startTime, endTime: channelBusinessHours.endTime }).from(channelBusinessHours)
         .where(and(eq(channelBusinessHours.organizationId, conversation.organizationId), eq(channelBusinessHours.channelId, channel.id)));
       const sendAt = new Date();
@@ -186,6 +190,7 @@ export class AssistantRuntimeRepository {
       if (channel.operationMode === 'outbound' || !isAssistantAllowedAt({ mode: channelAssistantScheduleModeSchema.parse(channel.assistantScheduleMode), timeZone: channel.dailyLimitTimeZone, businessHours, scheduleExceptions, at: sendAt })) return { skipped: true };
 
       const delivery = await input.send({ channelId: channel.id, provider: channelProviderSchema.parse(channel.provider), providerChannelId: channel.providerChannelId, recipientPhone, credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag } });
+      input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyPersistOutbound);
       const occurredAt = new Date();
       const idempotencyKey = `${ASSISTANT_REPLY_IDEMPOTENCY_PREFIX}${input.context.event.messageId}`;
       const [message] = await transaction.insert(messages).values({ organizationId: conversation.organizationId, conversationId: conversation.id, direction: 'outbound', actorType: 'assistant', bodyText: input.result.replyText, deliveryState: delivery.deliveryState, externalMessageId: delivery.externalMessageId, idempotencyKey, occurredAt })
@@ -207,6 +212,7 @@ export class AssistantRuntimeRepository {
         await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action, entityType: 'conversation', entityId: conversation.id, afterState: { messageId: message.id, sourceMessageId: input.context.event.messageId, deliveryState: delivery.deliveryState } });
         await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: conversation.organizationId, conversationId: conversation.id, occurredAt: occurredAt.toISOString() })})`);
       }
+      input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyQualificationUpdate);
       await transaction.update(conversations).set({
         assistantQualificationIntent: input.result.intent,
         assistantQualificationSummary: input.result.summary,
@@ -217,6 +223,7 @@ export class AssistantRuntimeRepository {
       }).where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, conversation.organizationId)));
       await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.assistant_qualification_updated', entityType: 'conversation', entityId: conversation.id, afterState: { intent: input.result.intent, confirmedFactCount: input.result.confirmedFacts.length, unknownCount: input.result.unknowns.length } });
 
+      input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyHandoffProcessing);
       if (conversation.opportunityId) {
         const [linkedOpportunity] = await transaction.select({ id: opportunities.id }).from(opportunities)
           .where(and(eq(opportunities.id, conversation.opportunityId), eq(opportunities.organizationId, conversation.organizationId))).for('update').limit(1);
@@ -314,6 +321,7 @@ export class AssistantRuntimeRepository {
           .onConflictDoNothing({ target: [messages.organizationId, messages.conversationId, messages.idempotencyKey] }).returning({ id: messages.id });
         if (notice) await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: conversation.organizationId, conversationId: conversation.id, occurredAt: occurredAt.toISOString() })})`);
       }
+      input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyNotificationProcessing);
       const needsAfterHoursAttention = requestsHuman || requestsCloser;
       const wasOutsideServiceHours = input.context.operationMode !== 'outbound' && !isWithinBusinessHours({ timeZone: input.context.timeZone, businessHours: input.context.businessHours, at: new Date(input.context.event.occurredAt) });
       if (needsAfterHoursAttention && (input.context.operationMode === 'outbound' || wasOutsideServiceHours)) {
@@ -329,8 +337,10 @@ export class AssistantRuntimeRepository {
           .onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] });
         await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.after_hours_attention_requested', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: input.context.event.messageId, intent: input.result.intent, recipientCount: recipients.length } });
       }
+      input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyPublishEvent);
       await transaction.update(outboxEvents).set({ status: 'published', publishedAt: occurredAt, lastErrorCode: null }).where(and(eq(outboxEvents.id, input.queueEventId), eq(outboxEvents.organizationId, conversation.organizationId), eq(outboxEvents.status, 'pending')));
       const deliveryState = ASSISTANT_PROVIDER_DELIVERY_STATES.find((state) => state === outboundMessage.deliveryState) ?? ASSISTANT_UNKNOWN_DELIVERY_STATE;
+      input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyCommitTransaction);
       return { skipped: false, outboundMessageId: outboundMessage.id, deliveryState };
     });
   }

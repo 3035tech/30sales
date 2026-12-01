@@ -47,12 +47,23 @@ export const ASSISTANT_RUNTIME_PROCESSING_STAGES = {
   generateReply: 'generate_reply',
   completeAssistantRun: 'complete_assistant_run',
   sendReply: 'send_reply',
+  sendReplyConversationPreflight: 'send_reply_conversation_preflight',
+  sendReplyChannelPreflight: 'send_reply_channel_preflight',
+  sendReplyQuotaCheck: 'send_reply_quota_check',
+  sendReplyScheduleCheck: 'send_reply_schedule_check',
   resolveCredentials: 'resolve_credentials',
   sendMessage: 'send_message',
+  sendReplyPersistOutbound: 'send_reply_persist_outbound',
+  sendReplyQualificationUpdate: 'send_reply_qualification_update',
+  sendReplyHandoffProcessing: 'send_reply_handoff_processing',
+  sendReplyNotificationProcessing: 'send_reply_notification_processing',
+  sendReplyPublishEvent: 'send_reply_publish_event',
+  sendReplyCommitTransaction: 'send_reply_commit_transaction',
   completeAssistantRunDelivery: 'complete_assistant_run_delivery',
   completeQueueEvent: 'complete_queue_event',
   retryEvent: 'retry_event',
 } as const;
+export type AssistantRuntimeProcessingStage = (typeof ASSISTANT_RUNTIME_PROCESSING_STAGES)[keyof typeof ASSISTANT_RUNTIME_PROCESSING_STAGES];
 export const ASSISTANT_RUNTIME_LOG_EVENTS = { failure: 'assistant_runtime_failure' } as const;
 export const ASSISTANT_RUNTIME_FAILURE_OUTCOMES = { pollingFailed: 'polling_failed', reviewRequired: 'review_required', retryScheduled: 'retry_scheduled', rescheduleFailed: 'reschedule_failed' } as const;
 export const ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN = /^[A-Za-z_]+$/;

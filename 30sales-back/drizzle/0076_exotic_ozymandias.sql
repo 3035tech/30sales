@@ -1,1 +1,1 @@
-ALTER TABLE "messaging_channels" ADD COLUMN "paired_at" timestamp with time zone;
+ALTER TABLE "messaging_channels" ADD COLUMN IF NOT EXISTS "paired_at" timestamp with time zone;

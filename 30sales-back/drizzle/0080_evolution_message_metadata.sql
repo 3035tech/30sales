@@ -1,1 +1,1 @@
-ALTER TABLE "messages" ADD COLUMN "provider_metadata" jsonb;
+ALTER TABLE "messages" ADD COLUMN IF NOT EXISTS "provider_metadata" jsonb;

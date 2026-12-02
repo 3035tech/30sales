@@ -1,1 +1,1 @@
-ALTER TYPE "public"."outbox_state" ADD VALUE 'processing' BEFORE 'published';
+ALTER TYPE "public"."outbox_state" ADD VALUE IF NOT EXISTS 'processing' BEFORE 'published';

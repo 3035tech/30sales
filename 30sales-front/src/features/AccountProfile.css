@@ -16,7 +16,7 @@
 .account-size-filter .ui-numeric-field{min-height:34px;padding-inline:8px}
 .account-filter-error{align-self:center;color:#b42318}
 
-.account-row-icon-actions{display:flex;align-items:center;gap:6px}
+.account-row-icon-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px}.account-profile-cell>span{display:inline-flex;align-items:center;gap:8px}.account-profile-cell small{color:#64748b;font-size:var(--font-size-xs)}.account-actions-cell{text-align:right;white-space:nowrap}.account-actions-cell .account-row-icon-actions{gap:5px}
 .account-contacts-modal{width:min(680px,calc(100vw - 32px))}
 .account-contacts-intro{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #dbe4ee;border-radius:9px;background:#f8fafc;color:#315782}
 .account-contacts-intro p{margin:0;color:#475569;font-size:var(--font-size-sm);line-height:1.5}

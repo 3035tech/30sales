@@ -1,1 +1,1 @@
-ALTER TABLE "tasks" ADD COLUMN "conversation_summary" text;
+ALTER TABLE "tasks" ADD COLUMN IF NOT EXISTS "conversation_summary" text;

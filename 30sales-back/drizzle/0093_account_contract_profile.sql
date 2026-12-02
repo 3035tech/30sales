@@ -1,8 +1,8 @@
-ALTER TABLE "account_segments" ADD COLUMN "legal_name" text;--> statement-breakpoint
-ALTER TABLE "account_segments" ADD COLUMN "tax_id" text;--> statement-breakpoint
-ALTER TABLE "account_segments" ADD COLUMN "phone" text;--> statement-breakpoint
-ALTER TABLE "account_segments" ADD COLUMN "address" text;--> statement-breakpoint
-ALTER TABLE "accounts" ADD COLUMN "legal_name" text;--> statement-breakpoint
-ALTER TABLE "accounts" ADD COLUMN "tax_id" text;--> statement-breakpoint
-ALTER TABLE "accounts" ADD COLUMN "phone" text;--> statement-breakpoint
-ALTER TABLE "accounts" ADD COLUMN "address" text;
+ALTER TABLE "account_segments" ADD COLUMN IF NOT EXISTS "legal_name" text;--> statement-breakpoint
+ALTER TABLE "account_segments" ADD COLUMN IF NOT EXISTS "tax_id" text;--> statement-breakpoint
+ALTER TABLE "account_segments" ADD COLUMN IF NOT EXISTS "phone" text;--> statement-breakpoint
+ALTER TABLE "account_segments" ADD COLUMN IF NOT EXISTS "address" text;--> statement-breakpoint
+ALTER TABLE "accounts" ADD COLUMN IF NOT EXISTS "legal_name" text;--> statement-breakpoint
+ALTER TABLE "accounts" ADD COLUMN IF NOT EXISTS "tax_id" text;--> statement-breakpoint
+ALTER TABLE "accounts" ADD COLUMN IF NOT EXISTS "phone" text;--> statement-breakpoint
+ALTER TABLE "accounts" ADD COLUMN IF NOT EXISTS "address" text;

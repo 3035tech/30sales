@@ -1,1 +1,1 @@
-ALTER TYPE "public"."opportunity_stage" ADD VALUE 'custom';
+ALTER TYPE "public"."opportunity_stage" ADD VALUE IF NOT EXISTS 'custom';

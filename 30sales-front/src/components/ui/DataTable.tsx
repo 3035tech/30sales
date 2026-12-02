@@ -7,8 +7,11 @@ import './DataTable.css'
 
 export type DataTableColumn<T, SortKey extends string> = {
   id: SortKey
+  key?: string
   label: string
   render: (row: T) => ReactNode
+  sortable?: boolean
+  className?: string
 }
 
 export type DataTableProps<T, SortKey extends string> = {
@@ -46,10 +49,10 @@ export function DataTable<T, SortKey extends string>({ rows, columns, getRowId, 
         const active = sort.key === column.id
         const ariaSort = active ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none'
         const SortIcon = active ? sort.direction === 'asc' ? ArrowUp : ArrowDown : ArrowUpDown
-        return <th key={column.id} scope="col" aria-sort={ariaSort}><Button className="data-table-sort" type="button" disabled={loading} onClick={() => changeSort(column.id)} aria-label={t('table.sortBy', { column: column.label, direction: t(`table.${sort.direction}`) })}>{column.label}<SortIcon size={14} aria-hidden="true" /></Button></th>
+        return <th key={column.key ?? column.id} className={column.className} scope="col" aria-sort={column.sortable === false ? undefined : ariaSort}>{column.sortable === false ? column.label : <Button className="data-table-sort" type="button" disabled={loading} onClick={() => changeSort(column.id)} aria-label={t('table.sortBy', { column: column.label, direction: t(`table.${sort.direction}`) })}>{column.label}<SortIcon size={14} aria-hidden="true" /></Button>}</th>
       })}</tr></thead>
       <tbody>
-        {loading && rows.length === 0 ? <tr><td colSpan={columns.length} className="data-table-state"><WorkspaceState kind="loading" compact message={t('common.loading')} /></td></tr> : rows.length === 0 ? <tr><td colSpan={columns.length} className="data-table-state"><WorkspaceState kind={emptyStateKind} showIcon={false} compact>{emptyState}</WorkspaceState></td></tr> : rows.map((row) => <tr key={getRowId(row)}>{columns.map((column) => <td key={column.id}>{column.render(row)}</td>)}</tr>)}
+        {loading && rows.length === 0 ? <tr><td colSpan={columns.length} className="data-table-state"><WorkspaceState kind="loading" compact message={t('common.loading')} /></td></tr> : rows.length === 0 ? <tr><td colSpan={columns.length} className="data-table-state"><WorkspaceState kind={emptyStateKind} showIcon={false} compact>{emptyState}</WorkspaceState></td></tr> : rows.map((row) => <tr key={getRowId(row)}>{columns.map((column) => <td key={column.key ?? column.id} className={column.className}>{column.render(row)}</td>)}</tr>)}
       </tbody>
     </table></div>
     <footer className="data-table-footer">

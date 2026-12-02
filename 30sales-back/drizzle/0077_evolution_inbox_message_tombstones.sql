@@ -1,1 +1,1 @@
-ALTER TABLE "messages" ADD COLUMN "is_deleted" boolean DEFAULT false NOT NULL;
+ALTER TABLE "messages" ADD COLUMN IF NOT EXISTS "is_deleted" boolean DEFAULT false NOT NULL;

@@ -1,1 +1,1 @@
-ALTER TABLE "conversation_tags" ADD COLUMN "color" text DEFAULT '#dbeafe' NOT NULL;
+ALTER TABLE "conversation_tags" ADD COLUMN IF NOT EXISTS "color" text DEFAULT '#dbeafe' NOT NULL;

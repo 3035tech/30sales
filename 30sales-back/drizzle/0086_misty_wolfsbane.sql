@@ -1,1 +1,1 @@
-ALTER TABLE "message_attachments" ADD COLUMN "last_error_stage" text;
+ALTER TABLE "message_attachments" ADD COLUMN IF NOT EXISTS "last_error_stage" text;

@@ -2,7 +2,13 @@
 
 - O usuário consultou o cluster Dublin: há um único nó `dublin`, arquitetura `amd64`. O GitOps local tem uma aplicação front e uma back, sem seletor de arquitetura.
 - Workflows locais ajustados para publicar somente `linux/amd64`, remover setup QEMU e usar cache BuildKit GitHub Actions com escopo independente por imagem; PRs importam cache sem exportá-lo. Documentação de imagens atualizada.
-- `git diff --check` passou. `actionlint` não está instalado; nenhuma execução GitHub posterior validou o cache ou mediu o ganho. Sem commit, push ou mudança no repositório GitOps. Próximo: enviar quando autorizado e comparar duração do primeiro build (cache frio) e o seguinte (cache aquecido).
+- Commit `cf21391 ci(images): cache amd64 builds` foi enviado para `main`; `actionlint` não está instalado e não houve mudança no repositório GitOps. A medição do build frio/aquecido está registrada na seção abaixo.
+
+## Tipos de tarefa e medição do cache — 02/12/2026
+
+- Commit `9b8da83 feat(tasks): type follow-up activities` enviado para `main`. A enum `task_type` contém `general`, `follow_up`, `call`, `meeting`, `email`, `message` e `research`; tarefas antigas recebem `general`. Tarefas de retorno pelo Inbox/IA, handoff, oportunidade e retorno criado ao concluir outra tarefa são `follow_up`. A tela permite classificar e filtrar por tipo; índice tenant-first cobre tipo, status e prazo. Migration `0109_chilly_johnny_blaze.sql` ainda não aplicada.
+- Workflows de imagem após o push passaram: frontend e backend. Comparação de uma execução anterior ao cache (`46721312125` frontend, `46721312052` backend), primeiro build com cache (`46729395662` frontend, `46729395762` backend) e build aquecido (`46866899981` frontend, `46866899957` backend): etapa de imagem frontend 138s → 55s → 23s; backend 631s → 126s → 45s. Tempo total do job na amostra aquecida: frontend 42s e backend 66s. Amostra observacional, não garantia de tempo futuro.
+- A enum deixa disponível a seleção futura de `follow_up`; scheduler não foi implementado. Próximo passo do rollout desta mudança exige aplicar migrations `0105`–`0109` antes de iniciar uma versão que dependa delas. Não houve rollout GitOps nem teste automatizado neste slice.
 
 ## Indicadores pessoais de contatos — 01/12/2026
 

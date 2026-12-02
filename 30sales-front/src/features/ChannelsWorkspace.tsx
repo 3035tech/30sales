@@ -1,3 +1,4 @@
+import { Tabs } from '../components/ui/TabList'
 import { Button, CheckboxField, IconButton, NumericField, SelectField, TextField } from '../components/ui/FormControls'
 import { PhoneField } from '../components/ui/PhoneField'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -557,10 +558,10 @@ export function ChannelsWorkspace() {
   ]
   return <section className="channels-page">
     <header className="channels-heading"><div><p className="eyebrow">{t('channels.eyebrow')}</p><h2>{t('channels.title')}</h2><p className="muted">{t('channels.description')}</p></div><div className="channel-header-actions">{viewMode === 'channels' && !credentialsChannelId && <Button className="primary" type="button" onClick={() => setChannelCreateOpen(true)}><Plus size={16} />{t('channels.add')}</Button>}<Button className="refresh" type="button" onClick={() => setRefresh((version) => version + 1)} aria-label={t('channels.refresh')}><RefreshCw size={16} /></Button></div></header>
-    <div className="channels-view-tabs" role="tablist" aria-label={t('channels.title')} onKeyDown={handleTabListKeyDown}>
+    <Tabs className="channels-view-tabs" role="tablist" aria-label={t('channels.title')} onKeyDown={handleTabListKeyDown}>
       <Button type="button" role="tab" aria-selected={viewMode === 'channels'} tabIndex={viewMode === 'channels' ? 0 : -1} onClick={() => setViewMode('channels')}>{t('channels.channelsTab')}</Button>
       <Button type="button" role="tab" aria-selected={viewMode === 'monitoring'} tabIndex={viewMode === 'monitoring' ? 0 : -1} onClick={() => setViewMode('monitoring')}>{t('channels.monitoringTab')}</Button>
-    </div>
+    </Tabs>
     {viewMode === 'channels' && <aside className="channel-ownership-note"><ShieldCheck size={19} aria-hidden="true" /><div><strong>{t('channels.responsibilityTitle')}</strong><p>{t('channels.responsibilityHint')}</p></div></aside>}
     {viewMode === 'monitoring' && <section className="channels-monitoring" aria-label={t('channels.monitoringTab')}>
       <header><div><h3>{t('channels.monitoringTab')}</h3><p>{t('channels.monitoringDescription')}</p></div><Button type="button" disabled={loading || monitoringChecking || eligibleMonitoringChannels.length === 0} onClick={() => void refreshMonitoring()}><RefreshCw size={15} />{monitoringChecking ? t('channels.monitoringChecking') : t('channels.monitoringRefreshAll')}</Button></header>

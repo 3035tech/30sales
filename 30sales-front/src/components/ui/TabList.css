@@ -1,0 +1,57 @@
+div.ui-tabs[role="tablist"] {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--app-border, #dfe5ed);
+  border-radius: 0;
+  background: transparent;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+
+div.ui-tabs[role="tablist"] > button[role="tab"] {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #64748b;
+  font: 600 var(--font-size-sm, 13px) var(--brand-ui-font, inherit);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+div.ui-tabs[role="tablist"] > button[role="tab"]:hover {
+  background: transparent;
+  color: #334155;
+}
+
+div.ui-tabs[role="tablist"] > button[role="tab"][aria-selected="true"] {
+  border-bottom-color: #2563eb;
+  background: transparent;
+  box-shadow: none;
+  color: #2563eb;
+}
+
+div.ui-tabs[role="tablist"] > button[role="tab"]:focus-visible {
+  z-index: 1;
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
+@media (max-width: 620px) {
+  div.ui-tabs[role="tablist"] { gap: 8px; }
+  div.ui-tabs[role="tablist"] > button[role="tab"] { min-height: 40px; padding-inline: 10px; }
+}

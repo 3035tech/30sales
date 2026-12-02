@@ -1,3 +1,11 @@
+# Padrão visual de abas — 02/12/2026
+
+- Usar o componente compartilhado `Tabs` em todas as telas com abas. O padrão visual é navegação textual em linha, com divisor discreto e sublinhado azul na aba ativa; não usar estilo de botão. Preservar rótulos localizados, semântica tab/tablist/tabpanel, teclado, foco visível e rolagem horizontal em telas estreitas.
+
+# Preferência de notificações — 02/12/2026
+
+- O sino deve destacar ações importantes, como handoffs, SLA, falhas operacionais e atribuições. Mensagens comuns recebidas no Inbox, inclusive grupos, não devem gerar notificações individuais no sino; avisos legados desse tipo devem ser ocultados. Pedidos de handoff originados pela IA permanecem visíveis como notificação própria.
+
 # Otimização dos builds de imagem — 01/12/2026
 
 - O usuário consultou o cluster Dublin: há um único nó `dublin`, arquitetura `amd64`. O GitOps local tem uma aplicação front e uma back, sem seletor de arquitetura.

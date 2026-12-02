@@ -1,3 +1,4 @@
+import { Tabs } from '../components/ui/TabList'
 import { Button, CalendarField, IconButton, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, CalendarClock, Check, ChevronLeft, ChevronRight, CircleAlert, MessageSquareText, Plus, RefreshCw } from 'lucide-react'
@@ -113,9 +114,9 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     <header className="leads-heading"><div><p className="eyebrow">{t('tasks.eyebrow')}</p><h2>{t('tasks.title')}</h2><p className="muted">{t('tasks.description')}</p></div>
       <div className="task-header-actions"><Button className="primary" onClick={() => setCreateTaskOpen(true)}><Plus size={16} />{t('tasks.newTask')}</Button><Button className="refresh" onClick={() => void refresh()} aria-label={t('tasks.refresh')}><RefreshCw size={16} /></Button></div>
     </header>
-    <div className="task-views" role="tablist" aria-label={t('tasks.views')} onKeyDown={handleTabListKeyDown}>
+    <Tabs className="task-views" role="tablist" aria-label={t('tasks.views')} onKeyDown={handleTabListKeyDown}>
       {(['overdue', 'today', 'upcoming'] as const).map((item) => <Button key={item} role="tab" aria-selected={view === item} tabIndex={view === item ? 0 : -1} className={view === item ? 'selected' : ''} onClick={() => { setView(item); setOffset(0); if (taskId) { const next = new URLSearchParams(searchParams); next.delete('taskId'); setSearchParams(next, { replace: true }) } }}>{t(`tasks.${item}`)}</Button>)}
-    </div>
+    </Tabs>
     <Modal open={createTaskOpen} onOpenChange={setCreateTaskOpen} title={t('tasks.newTask')} description={t('tasks.newTaskHint')} closeLabel={t('common.close')} className="task-create-modal">
     <form className="task-form" onSubmit={createTask}>
       <div className="task-fields">

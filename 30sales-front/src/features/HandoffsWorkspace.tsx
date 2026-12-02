@@ -1,3 +1,4 @@
+import { Tabs } from '../components/ui/TabList'
 import { Button, CalendarField, IconButton, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowDownLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Plus } from 'lucide-react'
@@ -141,9 +142,9 @@ export function HandoffsWorkspace() {
     </form>
     </Modal>
     {error && handoffs.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
-    <div className="handoff-tabs" role="tablist" aria-label={t('handoffs.views')} onKeyDown={handleTabListKeyDown}>
+    <Tabs className="handoff-tabs" role="tablist" aria-label={t('handoffs.views')} onKeyDown={handleTabListKeyDown}>
       {statuses.map((item) => <Button key={item} role="tab" type="button" aria-selected={status === item} tabIndex={status === item ? 0 : -1} className={status === item ? 'selected' : ''} onClick={() => { setStatus(item); setOffset(0); if (handoffId) setSearchParams({}) }}>{t(`handoffs.status.${item}`)}</Button>)}
-    </div>
+    </Tabs>
     <div className="handoff-list-controls">
       <label>{t('handoffs.search')}<TextField type="search" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder={t('handoffs.searchHint')} /></label>
       <label>{t('handoffs.sortBy')}<SelectField value={sortBy} onChange={(event) => { setSortBy(event.target.value as typeof sortBy); setOffset(0) }}><option value="requestedAt">{t('handoffs.sort.requestedAt')}</option><option value="accountName">{t('handoffs.sort.accountName')}</option><option value="contactName">{t('handoffs.sort.contactName')}</option><option value="nextStepAt">{t('handoffs.sort.nextStepAt')}</option></SelectField></label>

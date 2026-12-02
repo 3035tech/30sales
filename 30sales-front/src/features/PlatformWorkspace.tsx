@@ -1,3 +1,4 @@
+import { Tabs } from '../components/ui/TabList'
 import { Button, SelectField, TextField } from '../components/ui/FormControls'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
@@ -173,11 +174,11 @@ export function PlatformWorkspace({ user, organizations, activeOrganizationId, a
     <header className="platform-topbar"><img src="/brand-kit/logos/logo-default.svg" alt="30Sales" /><div className="platform-user"><PlatformOrganizationPicker activeOrganizationId={activeOrganizationId} activeOrganizationName={activeOrganizationName} platformOrganizationContext={platformOrganizationContext} disabled={false} onSelectOrganization={onSelectOrganization} /><span className="avatar">{user.name.slice(0, 1)}</span><span><strong>{user.name}</strong><small>{user.email}</small></span><Button type="button" className="platform-signout" disabled={signingOut} onClick={() => void signOut()}><LogOut size={16} />{t('platform.signOut')}</Button></div></header>
     <div className="platform-content">
       <header className="platform-heading"><div><p className="eyebrow">{t('platform.eyebrow')}</p><h1>{t('platform.title')}</h1><p>{t('platform.description')}</p></div><Button className="refresh" type="button" aria-label={t('platform.refresh')} onClick={() => setRefreshVersion((current) => current + 1)}><RefreshCw size={16} /></Button></header>
-      <div className="platform-tabs" role="tablist" aria-label={t('platform.sections')}>
+      <Tabs className="platform-tabs" role="tablist" aria-label={t('platform.sections')}>
         <Button type="button" role="tab" id="platform-tab-companies" aria-controls="platform-panel-companies" aria-selected={activeTab === 'companies'} tabIndex={activeTab === 'companies' ? 0 : -1} className={activeTab === 'companies' ? 'selected' : ''} onKeyDown={handleTabKeyDown} onClick={() => setActiveTab('companies')}>{t('platform.companiesTab')}</Button>
         <Button type="button" role="tab" id="platform-tab-integrations" aria-controls="platform-panel-integrations" aria-selected={activeTab === 'integrations'} tabIndex={activeTab === 'integrations' ? 0 : -1} className={activeTab === 'integrations' ? 'selected' : ''} onKeyDown={handleTabKeyDown} onClick={() => setActiveTab('integrations')}>{t('platform.integrationsTab')}</Button>
         <Button type="button" role="tab" id="platform-tab-aiUsage" aria-controls="platform-panel-aiUsage" aria-selected={activeTab === 'aiUsage'} tabIndex={activeTab === 'aiUsage' ? 0 : -1} className={activeTab === 'aiUsage' ? 'selected' : ''} onKeyDown={handleTabKeyDown} onClick={() => setActiveTab('aiUsage')}><Activity size={15} aria-hidden="true" />{t('platformAiUsage.tab')}</Button>
-      </div>
+      </Tabs>
       {activeTab === 'companies' && <div className="platform-create-action"><Button type="button" className="primary" onClick={() => { setError(''); setCreatedMessage(''); setCreateOrganizationOpen(true) }}><Plus size={15} aria-hidden="true" />{t('platform.createTab')}</Button></div>}
       <div role="tabpanel" id="platform-panel-aiUsage" aria-labelledby="platform-tab-aiUsage" hidden={activeTab !== 'aiUsage'}>{activeTab === 'aiUsage' && <PlatformAiUsagePanel />}</div>
       <div role="tabpanel" id="platform-panel-integrations" aria-labelledby="platform-tab-integrations" hidden={activeTab !== 'integrations'}>

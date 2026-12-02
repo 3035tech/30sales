@@ -441,8 +441,8 @@ export class AssistantRuntimeRepository {
         const recipients = members.filter(({ role, businessLineId, status }) => hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES)
           || (Boolean(channel.businessLineId) && businessLineId === channel.businessLineId && status === 'active'
             && hasOrganizationRole(role, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES)));
-        const idempotencyKey = `inbox-new-message:${input.context.event.messageId}`;
-        if (recipients.length) await transaction.insert(userNotifications).values(recipients.map(({ userId }) => ({ organizationId: conversation.organizationId, recipientUserId: userId, conversationId: conversation.id, notificationType: 'inbox_new_message', idempotencyKey })))
+        const idempotencyKey = `handoff-requested:${input.context.event.messageId}`;
+        if (recipients.length) await transaction.insert(userNotifications).values(recipients.map(({ userId }) => ({ organizationId: conversation.organizationId, recipientUserId: userId, conversationId: conversation.id, notificationType: 'handoff_requested', idempotencyKey })))
           .onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] });
         await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.after_hours_attention_requested', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: input.context.event.messageId, intent: input.result.intent, recipientCount: recipients.length } });
       }

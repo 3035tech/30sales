@@ -6,7 +6,7 @@ import { accountPeople, accountSegments, accounts, agentSettings, assistantProfi
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { ACCOUNT_PERSON_STATUS } from '../accounts/accounts.constants';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from '../agents/assistant-runtime.constants';
-import { AccountContactCandidateDto, AccountContactPageDto, AccountContactRepositoryDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCandidateDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionContextDto, QualificationSuggestionRepositoryDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewLeadDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, TaskPageDto, TaskRecordDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, taskCompletionResultSchema } from './leads.dto';
+import { AccountContactCandidateDto, AccountContactPageDto, AccountContactRepositoryDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCandidateDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDeleteDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionContextDto, QualificationSuggestionRepositoryDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewLeadDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, TaskPageDto, TaskRecordDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, taskCompletionResultSchema } from './leads.dto';
 import { CONTACT_OUTREACH_AUDIT_ACTION, CONTACT_OUTREACH_DECISION, LEAD_ACCOUNT_CONTACT_AUDIT_ACTION, LEAD_ACCOUNT_CONTACT_MATCH_LIMIT, LEAD_ACCOUNT_CONTACT_RESULT, LEAD_CONTACT_CREATE_RESULT, LEAD_CONTACT_PHONE_MATCH_MIN_DIGITS, LEAD_CREATE_RESULT, LEAD_EMPTY_CONTACT_COUNT, LEAD_QUALIFICATION_FACT_AUDIT_ACTION, LEAD_QUALIFICATION_FACT_RESULT, LEAD_QUALIFICATION_SUGGESTION, LEAD_QUALIFICATION_SOURCE_DIRECTION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES, SDR_AGENT_KEY, SDR_READINESS_BLOCKER, SDR_READINESS_BLOCKERS, UNASSIGNED_SEGMENT_FILTER } from './constants';
 
 type DuplicateRow = { leadId: string; accountName: string; contactName: string | null; email: string | null; phone: string | null; status: LeadRecordDto['status']; source: string };
@@ -665,6 +665,27 @@ export class LeadsRepository {
         .leftJoin(authUser, eq(authUser.id, leads.assignedToUserId))
         .where(and(eq(leads.id, updated.id), eq(leads.organizationId, input.organizationId))).limit(1);
       return row ? mapLead(row) : null;
+    });
+  }
+  async delete(input: LeadRepositoryDeleteDto): Promise<boolean> {
+    return database.transaction(async (transaction) => {
+      const [lead] = await transaction.select({ accountName: accounts.name, status: leads.status, source: leads.source }).from(leads)
+        .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
+        .where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId))).for('update').limit(1);
+      if (!lead) return false;
+      const [deleted] = await transaction.delete(leads).where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId))).returning({ id: leads.id });
+      if (!deleted) return false;
+      await transaction.insert(auditEvents).values({
+        organizationId: input.organizationId,
+        actorUserId: input.actorUserId,
+        actorType: 'user',
+        action: 'lead.deleted',
+        entityType: 'lead',
+        entityId: deleted.id,
+        correlationId: input.correlationId,
+        beforeState: { accountName: lead.accountName, status: lead.status, source: lead.source },
+      });
+      return true;
     });
   }
 }

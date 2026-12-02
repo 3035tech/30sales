@@ -2,6 +2,7 @@ export const USER_NOTIFICATION_TYPE = {
   closerEventSlaOverdue: 'closer_event_sla_overdue',
   closerEventSlaEscalated: 'closer_event_sla_escalated',
   inboxNewMessage: 'inbox_new_message',
+  handoffRequested: 'handoff_requested',
   messageDeliveryFailed: 'message_delivery_failed',
   taskOverdue: 'task_overdue',
   handoffAccepted: 'handoff_accepted',

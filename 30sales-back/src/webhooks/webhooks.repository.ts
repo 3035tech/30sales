@@ -652,17 +652,6 @@ export class WebhooksRepository {
           lastMessageAt: sql`greatest(coalesce(${conversations.lastMessageAt}, ${input.occurredAt}), ${input.occurredAt})`, updatedAt: new Date() })
           .where(and(eq(conversations.id, groupConversation.id), eq(conversations.organizationId, input.organizationId)));
         await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: groupConversation.id, occurredAt: input.occurredAt.toISOString() })})`);
-        const memberships = await transaction.select({ userId: authMember.userId, role: authMember.role, businessLineId: businessLineMembers.businessLineId, lineStatus: businessLines.status }).from(authMember)
-          .leftJoin(businessLineMembers, and(eq(businessLineMembers.memberId, authMember.id), eq(businessLineMembers.organizationId, authMember.organizationId), channel.businessLineId ? eq(businessLineMembers.businessLineId, channel.businessLineId) : sql`false`))
-          .leftJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId), eq(businessLines.status, 'active')))
-          .where(eq(authMember.organizationId, input.organizationId));
-        const recipients = memberships.filter(({ role, businessLineId, lineStatus }) => hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES)
-          || (Boolean(channel.businessLineId) && businessLineId === channel.businessLineId && lineStatus === 'active'
-            && hasOrganizationRole(role, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES))).map(({ userId }) => userId);
-        if (recipients.length) await transaction.insert(userNotifications).values(recipients.map((recipientUserId) => ({
-          organizationId: input.organizationId, recipientUserId, conversationId: groupConversation.id,
-          notificationType: USER_NOTIFICATION_TYPE.inboxNewMessage, idempotencyKey: `inbox-new-message:${groupMessage.id}`,
-        }))).onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] });
         return 'created';
       }
 
@@ -702,7 +691,6 @@ export class WebhooksRepository {
       }
       let conversationId = conversation?.id;
       let opportunityId = conversation?.opportunityId ?? lead?.opportunityId ?? null;
-      let notificationRecipientUserId = conversation?.ownerUserId ?? lead?.assignedToUserId ?? null;
       if (!conversationId) {
         const outboundMode = channel.operationMode === 'outbound';
         const selectedProfileId = outboundMode ? channel.outboundAssistantProfileId : channel.inboundAssistantProfileId;
@@ -713,7 +701,6 @@ export class WebhooksRepository {
         const automated = selectedProfileId ? profile?.enabled === true : (lineAgent ?? globalAgent)?.enabled === true;
         const [createdConversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: input.provider, externalConversationId: input.externalConversationId, channelId: input.channelId, accountId: lead?.accountId ?? null, personId: person.id, opportunityId: lead?.opportunityId ?? null, status: 'open', ownerUserId: null, automationMode: automated ? 'assistant' : 'paused', lastMessageAt: input.occurredAt }).returning({ id: conversations.id, ownerUserId: conversations.ownerUserId });
         conversationId = createdConversation.id;
-        notificationRecipientUserId = createdConversation.ownerUserId ?? lead?.assignedToUserId ?? null;
         opportunityId = lead?.opportunityId ?? null;
       }
 
@@ -764,7 +751,6 @@ export class WebhooksRepository {
             .innerJoin(opportunities, and(eq(opportunities.id, handoffs.opportunityId), eq(opportunities.organizationId, handoffs.organizationId)))
             .where(and(eq(handoffs.organizationId, input.organizationId), eq(handoffs.opportunityId, opportunityId), eq(handoffs.status, 'accepted'))).limit(1);
           const activeOpportunity = Boolean(opportunity?.ownerUserId && !['won', 'lost'].includes(opportunity.stage));
-          if (!notificationRecipientUserId && activeOpportunity) notificationRecipientUserId = opportunity?.ownerUserId ?? null;
           let closerMembership = false;
           if (opportunity?.ownerUserId) {
             const [membership] = await transaction.select({ id: authMember.id }).from(authMember)
@@ -789,22 +775,6 @@ export class WebhooksRepository {
             if (closerEvent) await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorType: 'system', action: 'closer_event.created', entityType: 'closer_event', entityId: closerEvent.id, afterState: { eventType, priority, conversationId, opportunityId, sourceMessageId: message.id, assignedToUserId } });
           }
         }
-        const memberships = await transaction.select({ userId: authMember.userId, role: authMember.role, businessLineId: businessLineMembers.businessLineId, lineStatus: businessLines.status }).from(authMember)
-          .leftJoin(businessLineMembers, and(eq(businessLineMembers.memberId, authMember.id), eq(businessLineMembers.organizationId, authMember.organizationId), channel.businessLineId ? eq(businessLineMembers.businessLineId, channel.businessLineId) : sql`false`))
-          .leftJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId), eq(businessLines.status, 'active')))
-          .where(eq(authMember.organizationId, input.organizationId));
-        const eligibleRecipients = memberships.filter(({ role, businessLineId, lineStatus }) => hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES)
-          || (Boolean(channel.businessLineId) && businessLineId === channel.businessLineId && lineStatus === 'active'
-            && hasOrganizationRole(role, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES)));
-        const assignedRecipient = notificationRecipientUserId ? eligibleRecipients.find(({ userId }) => userId === notificationRecipientUserId) : undefined;
-        const notificationRecipients = assignedRecipient ? [assignedRecipient.userId] : eligibleRecipients.map(({ userId }) => userId);
-        if (notificationRecipients.length) await transaction.insert(userNotifications).values(notificationRecipients.map((recipientUserId) => ({
-            organizationId: input.organizationId,
-            recipientUserId,
-            conversationId,
-            notificationType: USER_NOTIFICATION_TYPE.inboxNewMessage,
-            idempotencyKey: `inbox-new-message:${message.id}`,
-          }))).onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] });
       }
       return message ? 'created' : 'duplicate';
     });

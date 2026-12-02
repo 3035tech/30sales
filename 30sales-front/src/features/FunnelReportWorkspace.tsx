@@ -1,3 +1,4 @@
+import { Tabs } from '../components/ui/TabList'
 import { Button, CalendarField } from '../components/ui/FormControls'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { AlertTriangle, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react'
@@ -173,9 +174,9 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity }: { o
     <header className="leads-heading"><div><p className="eyebrow">{t('funnelReport.eyebrow')}</p><h2>{t('funnelReport.title')}</h2><p className="muted">{t('funnelReport.description')}</p></div><Button className="refresh" onClick={() => void refresh()} aria-label={t('funnelReport.refresh')}><RefreshCw size={16} /></Button></header>
     <form className="funnel-report-filter" onSubmit={(event) => { event.preventDefault(); void refresh() }}><label>{t('funnelReport.from')}<CalendarField mode="date" value={from} max={to} onValueChange={(value) => setFrom(value)} required /></label><label>{t('funnelReport.to')}<CalendarField mode="date" value={to} min={from} max={today} onValueChange={(value) => setTo(value)} required /></label><Button className="primary">{t('funnelReport.apply')}</Button></form>
     <p className="funnel-report-scope" role="note">{t(businessLineId ? 'funnelReport.lineScope' : 'funnelReport.portfolioScope')}</p>
-    <div className="funnel-report-tabs" role="tablist" aria-label={t('funnelReport.sections')} aria-orientation="horizontal">
+    <Tabs className="funnel-report-tabs" role="tablist" aria-label={t('funnelReport.sections')} aria-orientation="horizontal">
       {reportTabs.map((tab) => <Button key={tab} id={`funnel-report-tab-${tab}`} type="button" role="tab" aria-controls={`funnel-report-panel-${tab}`} aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1} onKeyDown={(event) => handleReportTabKeyDown(event, tab)} onClick={() => selectReportTab(tab)}>{t(`funnelReport.tabs.${tab}`)}</Button>)}
-    </div>
+    </Tabs>
     {error && report && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
     {loading && report && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
     <div id={`funnel-report-panel-${REPORT_TAB.activity}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.activity}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.activity}>

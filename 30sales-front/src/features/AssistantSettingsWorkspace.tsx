@@ -1,3 +1,4 @@
+import { Tabs } from '../components/ui/TabList'
 import { Button, CheckboxField, IconButton, SelectField, TextareaField, TextField } from '../components/ui/FormControls'
 import { useEffect, useState } from 'react'
 import { Bot, Link2, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2 } from 'lucide-react'
@@ -224,10 +225,10 @@ export function AssistantSettingsWorkspace() {
   return <section className="assistant-settings-page">
     <header className="assistant-settings-heading"><div><p className="eyebrow">{t('assistantSettings.eyebrow')}</p><h2>{t('assistantSettings.title')}</h2><p className="muted">{t('assistantSettings.description')}</p></div></header>
     {!loading && settings && <label className="assistant-settings-scope"><span><strong>{t('assistantSettings.scope')}</strong><SelectField value={businessLineId ?? ''} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineId(nextLineId || null); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('assistantSettings.organizationDefault')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField><small>{settings.inherited ? t('assistantSettings.inherited') : t('assistantSettings.scopeHint')}</small></span></label>}
-    <div className="assistant-settings-tabs" role="tablist" aria-label={t('assistantSettings.tabsLabel')} onKeyDown={handleTabListKeyDown}>
+    <Tabs className="assistant-settings-tabs" role="tablist" aria-label={t('assistantSettings.tabsLabel')} onKeyDown={handleTabListKeyDown}>
       <Button type="button" role="tab" id="assistant-settings-tab-general" aria-selected={activeSettingsTab === 'general'} aria-controls="assistant-settings-panel-general" tabIndex={activeSettingsTab === 'general' ? 0 : -1} className={activeSettingsTab === 'general' ? 'is-active' : ''} onClick={() => setActiveSettingsTab('general')}>{t('assistantSettings.generalTab')}</Button>
       <Button type="button" role="tab" id="assistant-settings-tab-profiles" aria-selected={activeSettingsTab === 'profiles'} aria-controls="assistant-settings-panel-profiles" tabIndex={activeSettingsTab === 'profiles' ? 0 : -1} className={activeSettingsTab === 'profiles' ? 'is-active' : ''} onClick={() => setActiveSettingsTab('profiles')}>{t('assistantSettings.profilesTab')}</Button>
-    </div>
+    </Tabs>
     <section id="assistant-settings-panel-general" role="tabpanel" aria-labelledby="assistant-settings-tab-general" className="assistant-settings-tab-panel" hidden={activeSettingsTab !== 'general'}>
     {loading ? <WorkspaceState kind="loading" message={t('common.loading')} /> : !settings ? <WorkspaceState kind="error" message={error || t('assistantSettings.loadFailed')} /> : <form className="assistant-settings-panel" onSubmit={save}>
       <label className="assistant-settings-model"><Bot size={20} /><span><strong>{t('assistantSettings.model')}</strong><SelectField value={model} onChange={(event) => setModel(event.target.value)}>{settings.availableModels.map((option) => <option key={option.id} value={option.id}>{option.name} · {option.provider}</option>)}</SelectField><small>{t('assistantSettings.modelHint')}</small></span></label>

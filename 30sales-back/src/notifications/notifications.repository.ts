@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
 import { accounts, businessLineMembers, businessLines, closerEvents, conversations, handoffs, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
@@ -25,7 +25,7 @@ export class NotificationsRepository {
       .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
       .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, messagingChannels.businessLineId), eq(authMember.userId, input.userId), eq(businessLines.status, 'active'))));
     const assistantQuotaTypes = [USER_NOTIFICATION_TYPE.assistantOpenAiQuotaExhausted, USER_NOTIFICATION_TYPE.assistantAnthropicQuotaExhausted];
-    const conversationTypes = [USER_NOTIFICATION_TYPE.inboxNewMessage, USER_NOTIFICATION_TYPE.messageDeliveryFailed, USER_NOTIFICATION_TYPE.mediaDownloadFailed, USER_NOTIFICATION_TYPE.conversationAssigned, ...assistantQuotaTypes];
+    const conversationTypes = [USER_NOTIFICATION_TYPE.handoffRequested, USER_NOTIFICATION_TYPE.messageDeliveryFailed, USER_NOTIFICATION_TYPE.mediaDownloadFailed, USER_NOTIFICATION_TYPE.conversationAssigned, ...assistantQuotaTypes];
     const opportunityTypes = [USER_NOTIFICATION_TYPE.handoffAccepted, USER_NOTIFICATION_TYPE.handoffReturned, USER_NOTIFICATION_TYPE.opportunityAssigned];
     const closerEventTypes = [USER_NOTIFICATION_TYPE.closerEventSlaOverdue, USER_NOTIFICATION_TYPE.closerEventSlaEscalated];
     const closerEventAccess = and(
@@ -42,7 +42,7 @@ export class NotificationsRepository {
       and(inArray(userNotifications.notificationType, opportunityTypes), opportunityLineAccess),
       closerEventAccess,
     );
-    const visibility = and(eq(userNotifications.organizationId, input.organizationId), eq(userNotifications.recipientUserId, input.userId), isNull(userNotifications.readAt), lineAccess);
+    const visibility = and(eq(userNotifications.organizationId, input.organizationId), eq(userNotifications.recipientUserId, input.userId), isNull(userNotifications.readAt), ne(userNotifications.notificationType, USER_NOTIFICATION_TYPE.inboxNewMessage), lineAccess);
     const rows = await database.select({
       id: userNotifications.id,
       notificationType: userNotifications.notificationType,
@@ -53,7 +53,7 @@ export class NotificationsRepository {
       channelId: userNotifications.channelId,
       taskTitle: tasks.title,
       eventType: closerEvents.eventType,
-      summary: sql<string>`case when ${userNotifications.notificationType} = 'task_overdue' then coalesce(${tasks.title}, '') when ${userNotifications.notificationType} in ('inbox_new_message', 'message_delivery_failed', 'media_download_failed', 'conversation_assigned', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted') then coalesce(${people.name}, ${accounts.name}, '') when ${userNotifications.notificationType} in ('handoff_accepted', 'opportunity_assigned') then coalesce(${opportunities.name}, '') when ${userNotifications.notificationType} = 'handoff_returned' then coalesce(${handoffs.returnReason}, '') when ${userNotifications.notificationType} = 'channel_disconnected' then coalesce(${messagingChannels.displayName}, '') else ${closerEvents.summary} end`,
+      summary: sql<string>`case when ${userNotifications.notificationType} = 'task_overdue' then coalesce(${tasks.title}, '') when ${userNotifications.notificationType} in ('inbox_new_message', 'handoff_requested', 'message_delivery_failed', 'media_download_failed', 'conversation_assigned', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted') then coalesce(${people.name}, ${accounts.name}, '') when ${userNotifications.notificationType} in ('handoff_accepted', 'opportunity_assigned') then coalesce(${opportunities.name}, '') when ${userNotifications.notificationType} = 'handoff_returned' then coalesce(${handoffs.returnReason}, '') when ${userNotifications.notificationType} = 'channel_disconnected' then coalesce(${messagingChannels.displayName}, '') else ${closerEvents.summary} end`,
       accountName: accounts.name,
       contactName: people.name,
       contactPhone: people.phone,

@@ -92,6 +92,9 @@ export class LeadPageDto { constructor(readonly data: LeadRecordDto[], readonly 
 export class LeadRepositoryFindDto {
   constructor(readonly organizationId: string, readonly leadId: string, readonly access: LeadRepositoryAccessDto) {}
 }
+export class LeadRepositoryDeleteDto {
+  constructor(readonly organizationId: string, readonly leadId: string, readonly actorUserId: string, readonly correlationId: string | null) {}
+}
 export class LeadRepositoryDuplicateCheckDto { constructor(readonly organizationId: string, readonly input: LeadDuplicateCheckDto, readonly access: LeadRepositoryAccessDto) {} }
 export class LeadRepositoryStatusChangeDto {
   constructor(readonly organizationId: string, readonly leadId: string, readonly status: UpdateLeadStatusDto['status'], readonly expectedStatus: (typeof LEAD_STATUSES)[number], readonly reason: string, readonly changedByUserId: string, readonly access: LeadRepositoryAccessDto, readonly correlationId: string | null = null) {}

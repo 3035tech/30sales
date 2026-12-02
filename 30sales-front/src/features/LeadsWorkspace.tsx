@@ -1,3 +1,4 @@
+import { Tabs } from '../components/ui/TabList'
 import { Button, CalendarField, CheckboxField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { PhoneField } from '../components/ui/PhoneField'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
@@ -165,7 +166,7 @@ function CampaignHolidayCalendar() {
   </section>
 }
 
-export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSearch?: string; onOpenInbox: (conversationId: string) => void }) {
+export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmin = false }: { initialSearch?: string; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean }) {
   const { t } = useTranslation()
   const contactsRequestId = useRef(0)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -194,6 +195,7 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
   const [pageSize, setPageSize] = useState(25)
   const [offset, setOffset] = useState(0)
   const [refreshVersion, setRefreshVersion] = useState(0)
+  const [leadToDelete, setLeadToDelete] = useState<LeadDto | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [form, setForm] = useState<CreateLeadInput>({ businessLineId: '', accountName: '', contactName: '', email: '', phone: '', source: 'manual' })
   const [duplicateCandidates, setDuplicateCandidates] = useState<LeadDuplicateCandidateDto[] | null>(null)
@@ -653,7 +655,7 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
     { id: 'assignedTo', label: t('leadAssignment.assignee'), render: (lead) => <span className="lead-assignee-value">{lead.assignedToName ?? t('leadAssignment.unassigned')}</span> },
     { id: 'nextActionAt', label: t('leads.nextAction'), render: (lead) => lead.nextActionAt ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(lead.nextActionAt)) : t('leads.noNextAction') },
     { id: 'createdAt', label: t('leads.created'), render: (lead) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(lead.createdAt)) },
-    { id: 'createdAt', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'lead-actions-column', render: (lead) => <div className="lead-row-actions"><IconButton label={t('leadContacts.manage')} onClick={() => void openContacts(lead)}><Users size={15} /></IconButton><IconButton label={t('sdrReadiness.reviewFor', { company: lead.accountName })} onClick={() => void reviewSdrReadiness(lead)}><Bot size={15} /></IconButton></div> },
+    { id: 'createdAt', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'lead-actions-column', render: (lead) => <div className="lead-row-actions"><IconButton label={t('leadContacts.manage')} onClick={() => void openContacts(lead)}><Users size={15} /></IconButton><IconButton label={t('sdrReadiness.reviewFor', { company: lead.accountName })} onClick={() => void reviewSdrReadiness(lead)}><Bot size={15} /></IconButton>{isPlatformAdmin && <IconButton label={t('leads.deleteAction', { company: lead.accountName })} onClick={() => setLeadToDelete(lead)}><Trash2 size={15} /></IconButton>}</div> },
   ]
 
   const filters = <>
@@ -678,12 +680,12 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
     <Modal open={campaignDraftsOpen} onOpenChange={(open) => { setCampaignDraftsOpen(open); if (!open) { setCampaignDraftError(''); setCampaignDrafts(null); setCampaignChannels([]) } }} title={t('campaignDrafts.title')} description={t('campaignDrafts.description')} closeLabel={t('common.close')} className="campaign-drafts-modal">
       {campaignDraftError && <WorkspaceState kind="error" compact message={campaignDraftError}><Button type="button" onClick={() => void loadCampaignDrafts(campaignDrafts?.pagination.offset ?? 0)}>{t('sdrPreview.retry')}</Button></WorkspaceState>}
       {campaignDraftsLoading && !campaignDrafts ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : <>
-      <div className="campaign-workspace-tabs" role="tablist" aria-label={t('campaignDrafts.sections')}>
+      <Tabs className="campaign-workspace-tabs" role="tablist" aria-label={t('campaignDrafts.sections')}>
         <Button type="button" role="tab" id={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.campaigns}`} aria-controls={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.campaigns}`} aria-selected={campaignTab === CAMPAIGN_WORKSPACE_TAB.campaigns} tabIndex={campaignTab === CAMPAIGN_WORKSPACE_TAB.campaigns ? 0 : -1} className={campaignTab === CAMPAIGN_WORKSPACE_TAB.campaigns ? 'selected' : ''} onKeyDown={handleCampaignTabKeyDown} onClick={() => selectCampaignTab(CAMPAIGN_WORKSPACE_TAB.campaigns)}>{t('campaignDrafts.campaignsTab')}</Button>
         <Button type="button" role="tab" id={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.calendar}`} aria-controls={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.calendar}`} aria-selected={campaignTab === CAMPAIGN_WORKSPACE_TAB.calendar} tabIndex={campaignTab === CAMPAIGN_WORKSPACE_TAB.calendar ? 0 : -1} className={campaignTab === CAMPAIGN_WORKSPACE_TAB.calendar ? 'selected' : ''} onKeyDown={handleCampaignTabKeyDown} onClick={() => selectCampaignTab(CAMPAIGN_WORKSPACE_TAB.calendar)}>{t('campaignDrafts.calendarTab')}</Button>
         <Button type="button" role="tab" id={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.deliveryReview}`} aria-controls={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.deliveryReview}`} aria-selected={campaignTab === CAMPAIGN_WORKSPACE_TAB.deliveryReview} tabIndex={campaignTab === CAMPAIGN_WORKSPACE_TAB.deliveryReview ? 0 : -1} className={campaignTab === CAMPAIGN_WORKSPACE_TAB.deliveryReview ? 'selected' : ''} onKeyDown={handleCampaignTabKeyDown} onClick={() => selectCampaignTab(CAMPAIGN_WORKSPACE_TAB.deliveryReview)}>{t('campaignDrafts.deliveryReview')}</Button>
         <Button type="button" role="tab" id={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.pendingReplies}`} aria-controls={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.pendingReplies}`} aria-selected={campaignTab === CAMPAIGN_WORKSPACE_TAB.pendingReplies} tabIndex={campaignTab === CAMPAIGN_WORKSPACE_TAB.pendingReplies ? 0 : -1} className={campaignTab === CAMPAIGN_WORKSPACE_TAB.pendingReplies ? 'selected' : ''} onKeyDown={handleCampaignTabKeyDown} onClick={() => selectCampaignTab(CAMPAIGN_WORKSPACE_TAB.pendingReplies)}>{t('campaignPendingReplies.title')}</Button>
-      </div>
+      </Tabs>
       <div role="tabpanel" id={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.campaigns}`} aria-labelledby={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.campaigns}`} hidden={campaignTab !== CAMPAIGN_WORKSPACE_TAB.campaigns}>
         <form className="campaign-draft-form" onSubmit={(event) => void createCampaignDraft(event)}>
           <div className="campaign-draft-form-heading"><strong>{t('campaignDrafts.newDraft')}</strong><p>{t('campaignDrafts.formHint')}</p></div>
@@ -796,10 +798,10 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
     <Modal open={contactsLead !== null} onOpenChange={(open) => { if (!open) { contactsRequestId.current += 1; setContactsLead(null); setContactsError(''); setAccountContactsError(''); setAccountContacts(null); setQualificationFactsError(''); setQualificationFacts(null); setQualificationFactForm(defaultQualificationFactForm); setContactForm({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' }); setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.contacts) } }} title={t('leadContacts.title', { company: contactsLead?.accountName ?? '' })} description={t('leadContacts.description')} closeLabel={t('common.close')} className="lead-contacts-modal">
       {contactsError && <WorkspaceState kind="error" compact message={contactsError} />}
       {contactsLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : <>
-        <div className="lead-contacts-tabs" role="tablist" aria-label={t('leadContacts.sections')} onKeyDown={handleTabListKeyDown}>
+        <Tabs className="lead-contacts-tabs" role="tablist" aria-label={t('leadContacts.sections')} onKeyDown={handleTabListKeyDown}>
           <Button id={LEAD_CONTACT_MODAL_TAB_ID.contacts} type="button" role="tab" aria-selected={activeContactsTab === LEAD_CONTACT_MODAL_TAB.contacts} aria-controls={LEAD_CONTACT_MODAL_TAB_ID.contactsPanel} tabIndex={activeContactsTab === LEAD_CONTACT_MODAL_TAB.contacts ? 0 : -1} className={activeContactsTab === LEAD_CONTACT_MODAL_TAB.contacts ? 'is-active' : ''} onClick={() => setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.contacts)}><Users size={16} aria-hidden="true" />{t('leadContacts.contactsTab')}</Button>
           <Button id={LEAD_CONTACT_MODAL_TAB_ID.qualification} type="button" role="tab" aria-selected={activeContactsTab === LEAD_CONTACT_MODAL_TAB.qualification} aria-controls={LEAD_CONTACT_MODAL_TAB_ID.qualificationPanel} tabIndex={activeContactsTab === LEAD_CONTACT_MODAL_TAB.qualification ? 0 : -1} className={activeContactsTab === LEAD_CONTACT_MODAL_TAB.qualification ? 'is-active' : ''} onClick={() => setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.qualification)}><Sparkles size={16} aria-hidden="true" />{t('leadContacts.qualificationTab')}</Button>
-        </div>
+        </Tabs>
         <div hidden={activeContactsTab !== LEAD_CONTACT_MODAL_TAB.contacts} className="lead-contacts-tab-panel" role="tabpanel" id={LEAD_CONTACT_MODAL_TAB_ID.contactsPanel} aria-labelledby={LEAD_CONTACT_MODAL_TAB_ID.contacts} tabIndex={0}>
         <section className="lead-account-contacts" aria-labelledby="lead-account-contacts-title">
           <header><div><h3 id="lead-account-contacts-title">{t('leadContacts.accountContactsTitle')}</h3><p>{t('leadContacts.accountContactsDescription')}</p></div></header>
@@ -896,5 +898,18 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
       <DataTable rows={leads} columns={columns} getRowId={(lead) => lead.id} sort={{ key: sortBy, direction: sortDirection }} onSortChange={(key, direction) => { setSortBy(key); setSortDirection(direction); setOffset(0) }} pagination={{ limit: pageSize, offset, total, hasNextPage }} onPageChange={setOffset} onPageSizeChange={(value) => { setPageSize(value); setOffset(0) }} filters={filters} loading={loading} emptyState={emptyState} emptyStateKind={error ? 'error' : 'empty'} />
     </div>
     <ConfirmDialog open={campaignDeliveryToRetry !== ''} onOpenChange={(open) => { if (!open) setCampaignDeliveryToRetry('') }} title={t('common.confirmAction')} description={t('campaignDrafts.retryNotSentConfirm')} confirmLabel={t('campaignDrafts.confirmNotSent')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={retryCampaignDelivery} />
+    <ConfirmDialog open={leadToDelete !== null} onOpenChange={(open) => { if (!open) setLeadToDelete(null) }} title={t('leads.deleteTitle')} description={t('leads.deleteConfirm', { company: leadToDelete?.accountName ?? '' })} confirmLabel={t('leads.deleteConfirmAction')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={async () => {
+      if (!leadToDelete || !isPlatformAdmin) return false
+      setError('')
+      try {
+        await api.leads.delete(leadToDelete.id)
+        setLeadToDelete(null)
+        setRefreshVersion((version) => version + 1)
+        return true
+      } catch {
+        setError(t('leads.deleteFailed'))
+        return false
+      }
+    }} />
   </section>
 }

@@ -1,3 +1,4 @@
+import { Tabs } from '../components/ui/TabList'
 import { Button, SelectField, TextField } from '../components/ui/FormControls'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, Archive, Save, Star } from 'lucide-react'
@@ -105,10 +106,10 @@ export function PipelineStagesWorkspace({ onBack }: { onBack: () => void }) {
     <header className="pipeline-settings-heading"><Button type="button" onClick={onBack} aria-label={t('pipelineStageSettings.back')}><ArrowLeft size={16} /></Button><div><p className="eyebrow">{t('pipelineStageSettings.eyebrow')}</p><h2>{t('pipelineStageSettings.title')}</h2><p>{t('pipelineStageSettings.description')}</p></div></header>
     {error && <WorkspaceState kind="error" compact message={error} />}
     {!pipelines && !error ? <WorkspaceState kind="loading" message={t('common.loading')} /> : !pipelines ? null : !pipelines.canManage ? <WorkspaceState kind="empty" message={t('pipelineStageSettings.managerOnly')} /> : <>
-      <div className="pipeline-settings-tabs" role="tablist" aria-label={t('pipelineStageSettings.tabs')}>
+      <Tabs className="pipeline-settings-tabs" role="tablist" aria-label={t('pipelineStageSettings.tabs')}>
         <Button type="button" role="tab" id="pipeline-settings-tab-pipelines" tabIndex={settingsTab === 'pipelines' ? 0 : -1} aria-controls="pipeline-settings-panel-pipelines" aria-selected={settingsTab === 'pipelines'} className={settingsTab === 'pipelines' ? 'selected' : ''} onKeyDown={handleTabKeyDown} onClick={() => setSettingsTab('pipelines')}>{t('pipelineStageSettings.pipelinesTab')}</Button>
         <Button type="button" role="tab" id="pipeline-settings-tab-stages" tabIndex={settingsTab === 'stages' ? 0 : -1} aria-controls="pipeline-settings-panel-stages" aria-selected={settingsTab === 'stages'} className={settingsTab === 'stages' ? 'selected' : ''} onKeyDown={handleTabKeyDown} onClick={() => setSettingsTab('stages')}>{t('pipelineStageSettings.stagesTab')}</Button>
-      </div>
+      </Tabs>
       <section className="pipeline-settings-selection">
         <label>{t('pipelineStageSettings.choosePipeline')}<SelectField value={pipelineId} onChange={(event) => { setPipelineId(event.target.value); void refresh(event.target.value) }}>{pipelines.pipelines.map((item) => <option key={item.id} value={item.id}>{item.name}{item.businessLineName ? ` · ${item.businessLineName}` : ''}{item.isDefault ? ` · ${t('pipelineStageSettings.default')}` : ''}</option>)}</SelectField></label>
       </section>

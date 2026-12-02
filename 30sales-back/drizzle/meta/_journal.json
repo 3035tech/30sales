@@ -778,6 +778,13 @@
       "when": 1796233636556,
       "tag": "0110_mute_mongoose",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796244000000,
+      "tag": "0111_quiet_inbox_notifications",
+      "breakpoints": true
     }
   ]
 }

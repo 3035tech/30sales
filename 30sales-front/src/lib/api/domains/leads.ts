@@ -25,6 +25,7 @@ function listLeadPage(params: { businessLineId?: string; status?: LeadStatus; so
 
 export const leadsApi = {
     listPage: listLeadPage,
+    delete: (id: string) => request(`/api/v1/leads/${encodeURIComponent(id)}`, z.object({ deleted: z.literal(true) }), { method: 'DELETE' }),
     sdrReadiness: (id: string) => request(`/api/v1/leads/${encodeURIComponent(id)}/sdr-readiness`, sdrReadinessSchema),
     sdrPreviewChannels: () => request('/api/v1/leads/sdr-preview/channels', z.array(sdrPreviewChannelSchema)),
     sdrPreview: (params: { channelId?: string; businessLineId?: string; limit?: number; offset?: number } = {}) => { const query = new URLSearchParams(); if (params.channelId) query.set('channelId', params.channelId); if (params.businessLineId) query.set('businessLineId', params.businessLineId); if (params.limit !== undefined) query.set('limit', String(params.limit)); if (params.offset !== undefined) query.set('offset', String(params.offset)); return request(`/api/v1/leads/sdr-preview?${query.toString()}`, sdrPreviewSchema) },

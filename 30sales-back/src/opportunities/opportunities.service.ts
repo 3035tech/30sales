@@ -5,7 +5,7 @@ import { TenantAccessService } from '../leads/tenant-access.service';
 import { OPPORTUNITY_TRANSITIONS } from './opportunities.constants';
 import { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, OpportunityAssigneeDto, OpportunityConversationContextsQueryDto, type OpportunityConversationContextDto, OpportunityHistoryRecordDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, PipelineRepositoryArchiveDto, PipelineRepositoryCreateDto, PipelineRepositoryUpdateDto, PipelineStageRepositoryArchiveDto, PipelineStageRepositoryCreateDto, PipelineStageRepositoryReorderDto, PipelineStageRepositoryUpdateDto, PipelineStagesDto, PipelinesDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdatePipelineDto, UpdatePipelineStageDto } from './opportunities.dto';
 import { OpportunitiesRepository } from './opportunities.repository';
-import { ActivityRecordDto, ActivityRepositoryCreateDto, ActivityRepositoryListDto, CreateActivityDto } from './activities.dto';
+import { ActivityRecordDto, ActivityRepositoryCreateDto, ActivityRepositoryDeleteDto, ActivityRepositoryListDto, CreateActivityDto } from './activities.dto';
 import { OpportunityActivitiesRepository } from './activities.repository';
 import { PipelineStagesRepository } from './pipeline-stages.repository';
 import { PipelinesRepository } from './pipelines.repository';
@@ -245,5 +245,15 @@ export class OpportunitiesService {
     const activity = await this.activitiesRepository.create(new ActivityRepositoryCreateDto(context.organizationId, opportunityId, context.userId, canManageAll, dto, request.correlationId));
     if (!activity) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found or is not assigned to you in the active organization.' });
     return activity;
+  }
+  async deleteActivity(request: ApiRequestDto, opportunityId: string, activityId: string): Promise<{ deleted: true }> {
+    const context = await this.tenantAccess.require(request, 'update', 'activities');
+    this.requireOpportunityRecordAccess(context.role);
+    const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    if (!canManageAll && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'CLOSER_ROLE_REQUIRED', message: 'Only the opportunity owner and sales managers can delete opportunity activities.' });
+    await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
+    const deleted = await this.activitiesRepository.delete(new ActivityRepositoryDeleteDto(context.organizationId, opportunityId, activityId, context.userId, canManageAll, request.correlationId));
+    if (!deleted) throw new NotFoundException({ code: 'ACTIVITY_NOT_FOUND', message: 'Activity was not found in the active organization or is not assigned to you.' });
+    return { deleted: true };
   }
 }

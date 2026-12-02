@@ -82,6 +82,10 @@ export class OpportunitiesController {
   createActivity(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Body(new ZodValidationPipe(createActivitySchema)) dto: CreateActivityDto) {
     return this.opportunitiesService.createActivity(request, opportunityId, dto);
   }
+  @Delete(':id/activities/:activityId')
+  deleteActivity(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Param('activityId', new ZodValidationPipe(opportunityIdSchema)) activityId: string) {
+    return this.opportunitiesService.deleteActivity(request, opportunityId, activityId);
+  }
   @Patch(':id/stage')
   transition(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Body(new ZodValidationPipe(transitionOpportunitySchema)) dto: TransitionOpportunityDto) {
     return this.opportunitiesService.transition(request, opportunityId, dto);

@@ -3,7 +3,7 @@ import { and, desc, eq, exists } from 'drizzle-orm';
 import { database } from '../db';
 import { activities, auditEvents, businessLineMembers, businessLines, opportunities, pipelines } from '../db/schema';
 import { member, user } from '../db/auth-schema';
-import { ActivityRecordDto, ActivityRepositoryCreateDto, ActivityRepositoryListDto } from './activities.dto';
+import { ActivityRecordDto, ActivityRepositoryCreateDto, ActivityRepositoryDeleteDto, ActivityRepositoryListDto } from './activities.dto';
 
 function opportunityLineMembership(organizationId: string, userId: string) {
   return exists(database.select({ businessLineId: businessLineMembers.businessLineId }).from(businessLineMembers)
@@ -52,6 +52,31 @@ export class OpportunityActivitiesRepository {
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'activity.created', entityType: 'activity', entityId: activity.id, correlationId: input.correlationId, afterState: { type: activity.type } });
       const [row] = await transaction.select({ actorName: user.name }).from(user).where(eq(user.id, input.actorUserId)).limit(1);
       return new ActivityRecordDto(activity.id, activity.type, activity.subject, activity.details, activity.result, activity.occurredAt.toISOString(), row.actorName, activity.createdAt.toISOString());
+    });
+  }
+
+  async delete(input: ActivityRepositoryDeleteDto): Promise<boolean> {
+    return database.transaction(async (transaction) => {
+      const [row] = await transaction.select({ id: activities.id, type: activities.type, subject: activities.subject, details: activities.details, result: activities.result, occurredAt: activities.occurredAt, createdByUserId: activities.createdByUserId, ownerUserId: opportunities.ownerUserId, businessLineId: pipelines.businessLineId })
+        .from(activities)
+        .innerJoin(opportunities, and(eq(opportunities.id, activities.opportunityId), eq(opportunities.organizationId, activities.organizationId)))
+        .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+        .where(and(eq(activities.id, input.activityId), eq(activities.organizationId, input.organizationId), eq(activities.opportunityId, input.opportunityId)))
+        .for('update', { of: [activities, opportunities] }).limit(1);
+      if (!row || (!input.canManageAll && (row.ownerUserId !== input.actorUserId || !row.businessLineId))) return false;
+      if (!input.canManageAll) {
+        const businessLineId = row.businessLineId;
+        if (!businessLineId) return false;
+        const [membership] = await transaction.select({ businessLineId: businessLineMembers.businessLineId }).from(businessLineMembers)
+          .innerJoin(member, and(eq(member.id, businessLineMembers.memberId), eq(member.organizationId, businessLineMembers.organizationId)))
+          .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
+          .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, businessLineId), eq(member.userId, input.actorUserId), eq(businessLines.status, 'active')))
+          .for('share', { of: [businessLineMembers, businessLines] }).limit(1);
+        if (!membership) return false;
+      }
+      await transaction.delete(activities).where(and(eq(activities.id, row.id), eq(activities.organizationId, input.organizationId), eq(activities.opportunityId, input.opportunityId)));
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'activity.deleted', entityType: 'activity', entityId: row.id, correlationId: input.correlationId, beforeState: { type: row.type, subject: row.subject, details: row.details, result: row.result, occurredAt: row.occurredAt.toISOString(), createdByUserId: row.createdByUserId } });
+      return true;
     });
   }
 }

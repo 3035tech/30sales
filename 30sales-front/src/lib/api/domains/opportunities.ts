@@ -69,6 +69,7 @@ export const opportunitiesApi = {
     activities: {
       list: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/activities`, z.array(activitySchema)),
       create: (id: string, input: { type: ActivityType; subject: string; details?: string; result?: string; occurredAt: string }) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/activities`, activitySchema, { method: 'POST', body: JSON.stringify(input) }),
+      delete: (id: string, activityId: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/activities/${encodeURIComponent(activityId)}`, z.object({ deleted: z.literal(true) }), { method: 'DELETE' }),
     },
     proposals: {
       list: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/proposals`, z.array(opportunityProposalSchema)),

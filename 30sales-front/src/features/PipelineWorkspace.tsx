@@ -1,10 +1,11 @@
 import { Button, CalendarField, CurrencyField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Clock3, FileText, History, LayoutGrid, List, Mail, MessageSquarePlus, Phone, RefreshCw, Save, TrendingUp } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, Clock3, FileText, History, Layers3, LayoutGrid, List, Mail, MessageSquarePlus, Phone, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityPipelineSummaryDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto } from '../lib/api'
 import './Pipeline.css'
@@ -31,6 +32,10 @@ const UNASSIGNED_OWNER_VALUE = '__unassigned__'
 function isPipelineSortBy(value: string): value is PipelineSortBy { return pipelineSortOptions.some((option) => option === value) }
 function isDeadlineFilter(value: string): value is DeadlineFilter { return deadlineFilters.some((option) => option === value) }
 function isActivityType(value: string): value is ActivityType { return activityTypes.some((option) => option === value) }
+function displayValue(value: string | null | undefined): string | null {
+  const normalized = value?.trim()
+  return normalized && !['null', 'undefined'].includes(normalized.toLowerCase()) ? normalized : null
+}
 function localDateTime(value?: string) {
   const date = value ? new Date(value) : new Date()
   const offset = date.getTimezoneOffset() * 60000
@@ -38,7 +43,7 @@ function localDateTime(value?: string) {
 }
 
 export function PipelineWorkspace() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const opportunityId = searchParams.get('opportunityId') ?? undefined
@@ -51,7 +56,7 @@ export function PipelineWorkspace() {
   const [selectedPipelineId, setSelectedPipelineId] = useState('')
   const selectedBusinessLineId = searchParams.get('businessLineId') ?? 'all'
   const [total, setTotal] = useState(0)
-  const [pageSize, setPageSize] = useState(25)
+  const [pageSize, setPageSize] = useState(50)
   const [pageOffset, setPageOffset] = useState(0)
   const [pageInput, setPageInput] = useState<number | null>(1)
   const [search, setSearch] = useState('')
@@ -121,16 +126,13 @@ export function PipelineWorkspace() {
     catch { if (revision === requestRevision.current) setError(t('errors.loadPipeline')) }
     finally { if (revision === requestRevision.current) setLoadingMore(false) }
   }
-  const exposedValue = summary?.openValueByCurrency.map(({ currency, amount }) => new Intl.NumberFormat(i18n.language, { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(amount))).join(' · ') || '—'
   const visiblePipelines = (pipelines?.pipelines ?? []).filter((pipeline) => selectedBusinessLineId === 'all' || pipeline.businessLineId === selectedBusinessLineId)
   const stageCounts = useMemo(() => Object.fromEntries(stageSettings.stages.map((stage) => [stage.key, summary?.stageCounts.filter((item) => stage.isSystem ? item.stage === stage.stage : item.pipelineStageKey === stage.key).reduce((totalCount, item) => totalCount + item.count, 0) ?? 0])), [stageSettings.stages, summary])
   const clearFilters = () => { setSearch(''); setStageFilter(''); setOwnerFilter(''); setDeadlineFilter('any'); if (opportunityId) clearOpportunitySeed() }
 
   return <section className="leads-page pipeline-page">
-    <header className="leads-heading"><div><p className="eyebrow">{t('pipeline.eyebrow')}</p><h2>{t('pipeline.title')}</h2><p className="muted">{t('pipeline.description')}</p></div><div className="pipeline-header-actions">{pipelines && <label className="pipeline-select-label">{t('pipeline.selectPipeline')}<SelectField value={selectedPipelineId} onChange={(event) => { const nextPipeline = visiblePipelines.find((item) => item.id === event.target.value); if (!nextPipeline) return; setSelectedPipelineId(nextPipeline.id); updateBusinessLineFilter(nextPipeline.businessLineId ?? 'all'); setStageFilter(''); setPageOffset(0) }}>{visiblePipelines.map((item) => <option key={item.id} value={item.id}>{item.name}{item.isDefault ? ` · ${t('pipeline.defaultPipeline')}` : ''}</option>)}</SelectField></label>}{stageSettings.canManage && <Button type="button" onClick={() => navigate('/settings/pipeline')}>{t('pipelineStageSettings.openSettings')}</Button>}<Button className="refresh" onClick={() => void refresh()} aria-label={t('pipeline.refresh')}><RefreshCw size={16} /></Button></div></header>
-    <div className="pipeline-metrics"><article><span><TrendingUp size={16} />{t('pipeline.openDeals')}</span><strong>{summary ? summary.openCount : '—'}</strong></article><article><span><CalendarClock size={16} />{t('pipeline.openValue')}</span><strong>{summary ? exposedValue : '—'}</strong></article><article className={summary?.atRiskCount ? 'risk' : ''}><span><AlertTriangle size={16} />{t('pipeline.atRisk')}</span><strong>{summary ? summary.atRiskCount : '—'}</strong></article></div>
+    <header className="leads-heading"><div><h2>{t('pipeline.title')}</h2></div><div className="pipeline-header-actions"><div className="pipeline-mode-toggle" role="group" aria-label={t('pipelineWorklist.mode')}><Button type="button" className={mode === 'board' ? 'selected' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')}><LayoutGrid size={15} />{t('pipelineWorklist.boardMode')}</Button><Button type="button" className={mode === 'list' ? 'selected' : ''} aria-pressed={mode === 'list'} onClick={() => setMode('list')}><List size={15} />{t('pipelineWorklist.listMode')}</Button></div>{pipelines && <label className="pipeline-select-label">{t('pipeline.selectPipeline')}<SelectField value={selectedPipelineId} onChange={(event) => { const nextPipeline = visiblePipelines.find((item) => item.id === event.target.value); if (!nextPipeline) return; setSelectedPipelineId(nextPipeline.id); updateBusinessLineFilter(nextPipeline.businessLineId ?? 'all'); setStageFilter(''); setPageOffset(0) }}>{visiblePipelines.map((item) => <option key={item.id} value={item.id}>{item.name}{item.isDefault ? ` · ${t('pipeline.defaultPipeline')}` : ''}</option>)}</SelectField></label>}{stageSettings.canManage && <Button type="button" onClick={() => navigate('/settings/pipeline')}>{t('pipelineStageSettings.openSettings')}</Button>}<Button className="refresh" onClick={() => void refresh()} aria-label={t('pipeline.refresh')}><RefreshCw size={16} /></Button></div></header>
     {summaryFailed && <WorkspaceState kind="error" compact message={t('errors.loadPipeline')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState>}
-    <div className="pipeline-mode-toggle" role="group" aria-label={t('pipelineWorklist.mode')}><Button type="button" className={mode === 'board' ? 'selected' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')}><LayoutGrid size={15} />{t('pipelineWorklist.boardMode')}</Button><Button type="button" className={mode === 'list' ? 'selected' : ''} aria-pressed={mode === 'list'} onClick={() => setMode('list')}><List size={15} />{t('pipelineWorklist.listMode')}</Button></div>
     <div className="pipeline-views" role="tablist" aria-label={t('pipeline.views')} onKeyDown={handleTabListKeyDown}>
       {(['mine', 'all', 'unassigned', 'no_next_action', 'overdue', 'stale'] as const).map((item) => <Button key={item} role="tab" aria-selected={view === item} tabIndex={view === item ? 0 : -1} className={view === item ? 'selected' : ''} onClick={() => { setView(item); setPageOffset(0); if (opportunityId) clearOpportunitySeed() }}>{t(`pipeline.viewsList.${item}`)}</Button>)}
     </div>
@@ -154,7 +156,7 @@ export function PipelineWorkspace() {
 function CompactOpportunityTable({ opportunities, stages, pipelines, canManagePipeline, assignableClosers, onUpdated, sortBy, sortDirection, onSort }: { opportunities: OpportunityDto[]; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; sortBy: PipelineSortBy; sortDirection: 'asc' | 'desc'; onSort: (key: PipelineSortBy) => void }) {
   const { t, i18n } = useTranslation()
   const stageLabel = (opportunity: OpportunityDto) => {
-    if (opportunity.stage === 'custom') return stages.find((stage) => stage.key === opportunity.pipelineStageKey)?.name ?? t('pipelineStageSettings.custom')
+    if (opportunity.stage === 'custom') return displayValue(stages.find((stage) => stage.key === opportunity.pipelineStageKey)?.name) ?? t('pipelineStageSettings.custom')
     return t(`opportunityStages.${opportunity.stage}`)
   }
   const dateLabel = (value: string | null) => value ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(value)) : t('pipeline.actionMissing')
@@ -172,23 +174,30 @@ function CompactOpportunityTable({ opportunities, stages, pipelines, canManagePi
 function CompactOpportunityRow({ opportunity, columns, stageLabel, assignableClosers, stages, pipelines, canManagePipeline, onUpdated, dateLabel }: { opportunity: OpportunityDto; columns: Array<{ key: PipelineSortBy; title: string }>; stageLabel: string; assignableClosers: OpportunityAssigneeDto[] | null; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; onUpdated: () => void; dateLabel: (value: string | null) => string }) {
   const { t, i18n } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const amountLabel = opportunity.amount && opportunity.currency ? new Intl.NumberFormat(i18n.language, { style: 'currency', currency: opportunity.currency, maximumFractionDigits: 0 }).format(Number(opportunity.amount)) : null
+  const safeAmount = displayValue(opportunity.amount)
+  const numericAmount = safeAmount && Number.isFinite(Number(safeAmount)) ? Number(safeAmount) : null
+  const currency = displayValue(opportunity.currency)?.toUpperCase()
+  const amountLabel = numericAmount !== null ? new Intl.NumberFormat(i18n.language, { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'BRL', maximumFractionDigits: 0 }).format(numericAmount) : null
+  const activitySubject = displayValue(opportunity.lastActivity?.subject)
+  const activityResult = displayValue(opportunity.lastActivity?.result)
   return <tr>
-    <td data-label={columns[0].title}><details className="pipeline-compact-details" onToggle={(event) => setExpanded(event.currentTarget.open)}><summary><span>{opportunity.name}</span>{amountLabel && <small className="pipeline-compact-value">{amountLabel}</small>}</summary>{expanded && <div className="pipeline-compact-expanded"><OpportunityCard opportunity={opportunity} stages={stages} pipelines={pipelines} canManagePipeline={canManagePipeline} assignableClosers={assignableClosers} onUpdated={onUpdated} /></div>}</details></td>
-    <td data-label={columns[1].title}>{opportunity.accountName}</td>
-    <td data-label={columns[2].title}><span className="pipeline-compact-contact">{opportunity.contactName ?? t('pipelineWorklist.unknownContact')}</span><OpportunityContactLinks email={opportunity.contactEmail} phone={opportunity.contactPhone} emailLabel={t('pipeline.contactEmailLink', { email: opportunity.contactEmail })} phoneLabel={t('pipeline.contactPhoneLink', { phone: opportunity.contactPhone })} /></td>
+    <td data-label={columns[0].title}><details className="pipeline-compact-details" onToggle={(event) => setExpanded(event.currentTarget.open)}><summary><span>{displayValue(opportunity.name) ?? t('pipeline.unknownOpportunity')}</span>{amountLabel && <small className="pipeline-compact-value">{amountLabel}</small>}</summary>{expanded && <div className="pipeline-compact-expanded"><OpportunityCard opportunity={opportunity} stages={stages} pipelines={pipelines} canManagePipeline={canManagePipeline} assignableClosers={assignableClosers} onUpdated={onUpdated} /></div>}</details></td>
+    <td data-label={columns[1].title}>{displayValue(opportunity.accountName) ?? '—'}</td>
+    <td data-label={columns[2].title}><span className="pipeline-compact-contact">{displayValue(opportunity.contactName) ?? t('pipelineWorklist.unknownContact')}</span><OpportunityContactLinks email={opportunity.contactEmail} phone={opportunity.contactPhone} emailLabel={t('pipeline.contactEmailLink', { email: displayValue(opportunity.contactEmail) ?? '' })} phoneLabel={t('pipeline.contactPhoneLink', { phone: displayValue(opportunity.contactPhone) ?? '' })} /></td>
     <td data-label={columns[3].title}><span className={opportunity.stage === 'won' ? 'pipeline-stage-pill won' : opportunity.stage === 'lost' ? 'pipeline-stage-pill lost' : 'pipeline-stage-pill'}>{stageLabel}</span></td>
-    <td data-label={columns[4].title}>{opportunity.ownerName ?? t('pipeline.unassignedOwner')}</td>
-    <td data-label={columns[5].title}><span className={opportunity.nextActionAt && new Date(opportunity.nextActionAt).getTime() < Date.now() ? 'pipeline-overdue-text' : ''}>{opportunity.nextAction ?? t('pipeline.actionMissing')}</span><small className="pipeline-compact-secondary">{dateLabel(opportunity.nextActionAt)}</small><small className="pipeline-compact-secondary">{opportunity.lastActivity ? `${t(`activityTypes.${opportunity.lastActivity.type}`)} · ${opportunity.lastActivity.subject} · ${new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(opportunity.lastActivity.occurredAt))}` : t('pipeline.noInteractions')}</small>{opportunity.lastActivity?.result && <small className="pipeline-compact-secondary">{t('pipeline.activityResult')}: {opportunity.lastActivity.result}</small>}</td>
+    <td data-label={columns[4].title}>{displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner')}</td>
+    <td data-label={columns[5].title}><span className={opportunity.nextActionAt && new Date(opportunity.nextActionAt).getTime() < Date.now() ? 'pipeline-overdue-text' : ''}>{displayValue(opportunity.nextAction) ?? t('pipeline.actionMissing')}</span><small className="pipeline-compact-secondary">{dateLabel(opportunity.nextActionAt)}</small><small className="pipeline-compact-secondary">{opportunity.lastActivity ? `${t(`activityTypes.${opportunity.lastActivity.type}`)}${activitySubject ? ` · ${activitySubject}` : ''} · ${new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(opportunity.lastActivity.occurredAt))}` : t('pipeline.noInteractions')}</small>{activityResult && <small className="pipeline-compact-secondary">{t('pipeline.activityResult')}: {activityResult}</small>}</td>
   </tr>
 }
 
 function OpportunityContactLinks({ email, phone, emailLabel, phoneLabel }: { email: string | null; phone: string | null; emailLabel: string; phoneLabel: string }) {
-  if (!email && !phone) return null
-  const telephone = phone?.replace(/[^\d+]/g, '')
+  const safeEmail = displayValue(email)
+  const safePhone = displayValue(phone)
+  if (!safeEmail && !safePhone) return null
+  const telephone = safePhone?.replace(/[^\d+]/g, '')
   return <span className="pipeline-contact-links">
-    {email && <a href={`mailto:${email}`} aria-label={emailLabel}><Mail size={13} aria-hidden="true" /><span>{email}</span></a>}
-    {telephone && phone && <a href={`tel:${telephone}`} aria-label={phoneLabel}><Phone size={13} aria-hidden="true" /><span>{phone}</span></a>}
+    {safeEmail && <a href={`mailto:${safeEmail}`} aria-label={emailLabel}><Mail size={13} aria-hidden="true" /><span>{safeEmail}</span></a>}
+    {telephone && safePhone && <a href={`tel:${telephone}`} aria-label={phoneLabel}><Phone size={13} aria-hidden="true" /><span>{safePhone}</span></a>}
   </span>
 }
 
@@ -271,6 +280,8 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const [pendingDropKey, setPendingDropKey] = useState<string | null>(null)
   const [history, setHistory] = useState<OpportunityHistoryDto[] | null>(null)
   const [activities, setActivities] = useState<ActivityDto[] | null>(null)
+  const [activityToDelete, setActivityToDelete] = useState<ActivityDto | null>(null)
+  const [activityDeleting, setActivityDeleting] = useState(false)
   const [timelineLoading, setTimelineLoading] = useState(false)
   const [timelineError, setTimelineError] = useState(false)
   const [timelineRail, setTimelineRail] = useState<{ top: number; height: number } | null>(null)
@@ -355,6 +366,20 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     } catch { setError(t('errors.createActivity')) }
     finally { setActivitySaving(false) }
   }
+  const cancelActivityForm = () => {
+    setActivitySubject(''); setActivityDetails(''); setActivityResult(''); setActivityOccurredAt(localDateTime()); setActivityFormOpen(false)
+  }
+  const deleteActivity = async () => {
+    if (!activityToDelete) return
+    setActivityDeleting(true); setError('')
+    try {
+      await api.opportunities.activities.delete(opportunity.id, activityToDelete.id)
+      setActivities((current) => current?.filter((item) => item.id !== activityToDelete.id) ?? null)
+      setActivityToDelete(null)
+      onUpdated()
+    } catch { setError(t('pipeline.activityDeleteFailed')) }
+    finally { setActivityDeleting(false) }
+  }
   const assignOwner = async (ownerUserId: string) => {
     setOwnerSaving(true); setError('')
     try { await api.opportunities.assignOwner(opportunity.id, ownerUserId || null); onUpdated() }
@@ -391,7 +416,17 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     onUpdated()
     if (activities !== null) void api.opportunities.activities.list(opportunity.id).then(setActivities).catch(() => setError(t('errors.loadOpportunityHistory')))
   }
-  const stageLabel = opportunity.stage === 'custom' ? availableStages.find((item) => item.key === opportunity.pipelineStageKey)?.name ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${opportunity.stage}`)
+  const opportunityName = displayValue(opportunity.name) ?? t('pipeline.unknownOpportunity')
+  const accountName = displayValue(opportunity.accountName)
+  const contactName = displayValue(opportunity.contactName)
+  const stageLabel = opportunity.stage === 'custom' ? displayValue(availableStages.find((item) => item.key === opportunity.pipelineStageKey)?.name) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${opportunity.stage}`)
+  const safeAmount = displayValue(opportunity.amount)
+  const numericAmount = safeAmount && Number.isFinite(Number(safeAmount)) ? Number(safeAmount) : null
+  const displayCurrency = displayValue(opportunity.currency)?.toUpperCase()
+  const safeNextAction = displayValue(opportunity.nextAction)
+  const latestActivitySubject = displayValue(opportunity.lastActivity?.subject)
+  const latestActivityResult = displayValue(opportunity.lastActivity?.result)
+  const modalDescription = [accountName, contactName].filter((value): value is string => Boolean(value)).join(' · ')
 
   useEffect(() => {
     if (!drop || drop.opportunityId !== opportunity.id) return
@@ -403,24 +438,24 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   }, [availableStages, currentKey, drop, onDropHandled, opportunity.canUpdate, opportunity.id, opportunity.stage])
 
   const details = <article className={`opportunity-card opportunity-card-detail${overdue ? ' at-risk' : ''}`}>
-    <div className="opportunity-card-top"><strong>{opportunity.name}</strong>{stale && <span className="stale-flag">{t('pipeline.stale')}</span>}</div>
     <div className="opportunity-summary-highlights">
-      <span className="pipeline-stage-pill opportunity-detail-stage">{stageLabel}</span>
-      {opportunity.amount !== null && <strong className="opportunity-summary-value">{new Intl.NumberFormat(i18n.language, { style: 'currency', currency: opportunity.currency ?? 'BRL' }).format(Number(opportunity.amount))}</strong>}
+      <span className="pipeline-stage-pill opportunity-detail-stage"><Layers3 size={14} aria-hidden="true" />{stageLabel}</span>
+      {numericAmount !== null && <strong className="opportunity-summary-value"><CircleDollarSign size={17} aria-hidden="true" />{new Intl.NumberFormat(i18n.language, { style: 'currency', currency: displayCurrency && /^[A-Z]{3}$/.test(displayCurrency) ? displayCurrency : 'BRL' }).format(numericAmount)}</strong>}
+      {stale && <span className="stale-flag">{t('pipeline.stale')}</span>}
     </div>
     {(opportunity.planInterest || opportunity.sourceOrigin) && <div className="opportunity-summary-highlights">
       {opportunity.planInterest && <span className="pipeline-stage-pill">{t(`opportunityPlanInterests.${opportunity.planInterest}`)}</span>}
       {opportunity.sourceOrigin && <span className="pipeline-stage-pill">{t(`opportunitySourceOrigins.${opportunity.sourceOrigin}`)}</span>}
     </div>}
     <div className={`opportunity-next${overdue || !opportunity.nextActionAt ? ' overdue' : ''}`}>
-      {opportunity.nextActionAt ? <><CalendarClock size={17} /><span><small className="opportunity-next-label">{t('pipeline.nextAction')}{overdue ? ` · ${t('pipeline.viewsList.overdue')}` : ''}</small><strong>{opportunity.nextAction ?? t('pipeline.actionMissing')}</strong><small>{t('pipeline.nextActionAt')}: {formatDate(opportunity.nextActionAt)}</small></span></> : <><AlertTriangle size={17} /><span><small className="opportunity-next-label">{t('pipeline.nextAction')}</small><strong>{t('pipeline.actionMissing')}</strong><small>{t('pipeline.addNextAction')}</small></span></>}
+      {opportunity.nextActionAt && safeNextAction ? <><CalendarClock size={17} /><span><small className="opportunity-next-label">{t('pipeline.nextAction')}{overdue ? ` · ${t('pipeline.viewsList.overdue')}` : ''}</small><strong>{safeNextAction}</strong><small>{t('pipeline.nextActionAt')}: {formatDate(opportunity.nextActionAt)}</small></span></> : <><AlertTriangle size={17} /><span><small className="opportunity-next-label">{t('pipeline.nextAction')}</small><strong>{t('pipeline.actionMissing')}</strong><small>{t('pipeline.addNextAction')}</small></span></>}
     </div>
     <div className="opportunity-summary-meta">
-      <div className="opportunity-summary-contact"><strong>{opportunity.contactName ?? t('pipelineWorklist.unknownContact')}</strong><OpportunityContactLinks email={opportunity.contactEmail} phone={opportunity.contactPhone} emailLabel={t('pipeline.contactEmailLink', { email: opportunity.contactEmail })} phoneLabel={t('pipeline.contactPhoneLink', { phone: opportunity.contactPhone })} /></div>
-      {!terminal(opportunity.stage) && assignableClosers ? <label className="opportunity-owner-picker">{t('opportunityAssignment.assignCloser')}<SelectField aria-label={t('opportunityAssignment.assignCloserFor', { opportunity: opportunity.name })} value={opportunity.ownerUserId ?? UNASSIGNED_OWNER_VALUE} disabled={ownerSaving} onChange={(event) => void assignOwner(event.target.value === UNASSIGNED_OWNER_VALUE ? '' : event.target.value)}>{opportunity.ownerUserId && !currentOwnerIsEligible && <option value={opportunity.ownerUserId} disabled>{t('opportunityAssignment.currentOutsideLine', { name: opportunity.ownerName ?? t('pipeline.unassignedOwner') })}</option>}<option value={UNASSIGNED_OWNER_VALUE}>{t('pipeline.unassignedOwner')}</option>{opportunityClosers.map((closer) => <option key={closer.id} value={closer.id}>{closer.name}</option>)}</SelectField></label> : <div className="opportunity-owner-fallback"><small>{t('opportunityAssignment.assignCloser')}</small><strong>{opportunity.ownerName ?? t('pipeline.unassignedOwner')}</strong></div>}
-      <p className="opportunity-person opportunity-created-by">{opportunity.createdByType === 'human' ? t('pipeline.createdBy', { name: opportunity.createdByName ?? t('pipeline.unknownCreator') }) : t(`pipeline.creationModes.${opportunity.createdByType}`)}</p>
+      <div className="opportunity-summary-contact"><strong><UserRound size={14} aria-hidden="true" />{contactName ?? t('pipelineWorklist.unknownContact')}</strong><OpportunityContactLinks email={opportunity.contactEmail} phone={opportunity.contactPhone} emailLabel={t('pipeline.contactEmailLink', { email: displayValue(opportunity.contactEmail) ?? '' })} phoneLabel={t('pipeline.contactPhoneLink', { phone: displayValue(opportunity.contactPhone) ?? '' })} /></div>
+      {!terminal(opportunity.stage) && assignableClosers ? <label className="opportunity-owner-picker">{t('opportunityAssignment.assignCloser')}<SelectField aria-label={t('opportunityAssignment.assignCloserFor', { opportunity: opportunityName })} value={opportunity.ownerUserId ?? UNASSIGNED_OWNER_VALUE} disabled={ownerSaving} onChange={(event) => void assignOwner(event.target.value === UNASSIGNED_OWNER_VALUE ? '' : event.target.value)}>{opportunity.ownerUserId && !currentOwnerIsEligible && <option value={opportunity.ownerUserId} disabled>{t('opportunityAssignment.currentOutsideLine', { name: displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner') })}</option>}<option value={UNASSIGNED_OWNER_VALUE}>{t('pipeline.unassignedOwner')}</option>{opportunityClosers.map((closer) => <option key={closer.id} value={closer.id}>{closer.name}</option>)}</SelectField></label> : <div className="opportunity-owner-fallback"><small>{t('opportunityAssignment.assignCloser')}</small><strong>{displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner')}</strong></div>}
+      <p className="opportunity-person opportunity-created-by">{opportunity.createdByType === 'human' ? t('pipeline.createdBy', { name: displayValue(opportunity.createdByName) ?? t('pipeline.unknownCreator') }) : t(`pipeline.creationModes.${opportunity.createdByType}`)}</p>
     </div>
-    <div className="opportunity-last-activity"><History size={14} aria-hidden="true" /><span><strong>{t('pipeline.latestInteraction')}</strong>{opportunity.lastActivity ? <><small>{t(`activityTypes.${opportunity.lastActivity.type}`)} · {opportunity.lastActivity.subject}</small>{opportunity.lastActivity.result && <small>{t('pipeline.activityResult')}: {opportunity.lastActivity.result}</small>}<small>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(opportunity.lastActivity.occurredAt))}</small></> : <small>{t('pipeline.noInteractions')}</small>}</span></div>
+    <div className="opportunity-last-activity"><History size={14} aria-hidden="true" /><span><strong>{t('pipeline.latestInteraction')}</strong>{opportunity.lastActivity ? <><small>{t(`activityTypes.${opportunity.lastActivity.type}`)}{latestActivitySubject ? ` · ${latestActivitySubject}` : ''}</small>{latestActivityResult && <small>{t('pipeline.activityResult')}: {latestActivityResult}</small>}<small>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(opportunity.lastActivity.occurredAt))}</small></> : <small>{t('pipeline.noInteractions')}</small>}</span></div>
     <section className="opportunity-context-section">
       <button type="button" className="opportunity-context-toggle" aria-expanded={conversationContextExpanded} aria-controls={`opportunity-${opportunity.id}-context`} onClick={() => setConversationContextExpanded((expanded) => !expanded)}><span>{t('pipeline.conversationContext')}</span><ChevronDown size={15} aria-hidden="true" /></button>
       {conversationContextExpanded && <div id={`opportunity-${opportunity.id}-context`} className="opportunity-context-content">
@@ -452,7 +487,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
         {activityFormOpen && <form ref={activityFormRef} className="activity-form" onSubmit={submitActivity}>
         <strong>{t('pipeline.logActivity')}</strong>
       <div className="activity-form-fields"><label>{t('pipeline.activityType')}<SelectField value={activityType} onChange={(event) => { if (isActivityType(event.target.value)) setActivityType(event.target.value) }}>{activityTypes.map((type) => <option key={type} value={type}>{t(`activityTypes.${type}`)}</option>)}</SelectField></label><label>{t('pipeline.activitySubject')}<TextField value={activitySubject} onChange={(event) => setActivitySubject(event.target.value)} minLength={2} maxLength={240} required /></label><label>{t('pipeline.occurredAt')}<CalendarField mode="datetime-local" value={activityOccurredAt} onValueChange={(value) => setActivityOccurredAt(value)} required /></label><label>{t('pipeline.activityResult')}<TextField value={activityResult} onChange={(event) => setActivityResult(event.target.value)} maxLength={1000} /></label><label className="activity-details-field">{t('pipeline.activityDetails')}<TextareaField value={activityDetails} onChange={(event) => setActivityDetails(event.target.value)} maxLength={5000} /></label></div>
-        {error && <p className="error">{error}</p>}<Button className="primary" disabled={activitySaving}>{activitySaving ? t('common.saving') : t('pipeline.saveActivity')}</Button>
+        {error && <p className="error">{error}</p>}<div className="activity-form-actions"><Button type="button" disabled={activitySaving} onClick={cancelActivityForm}>{t('common.cancel')}</Button><Button className="primary" disabled={activitySaving}>{activitySaving ? t('common.saving') : t('pipeline.saveActivity')}</Button></div>
       </form>}
       </>}
       {timeline.length === 0 ? <p className="activity-empty">{t('pipeline.noTimeline')}</p> : <div className="opportunity-history-visual">
@@ -462,9 +497,11 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
         const itemDay = `${itemDate.getFullYear()}-${itemDate.getMonth()}-${itemDate.getDate()}`
         const previousDate = index > 0 ? new Date(timeline[index - 1].timestamp) : null
         const previousDay = previousDate ? `${previousDate.getFullYear()}-${previousDate.getMonth()}-${previousDate.getDate()}` : null
-        const title = item.kind === 'stage' ? item.fromStage ? `${item.fromStage === 'custom' ? item.fromPipelineStageName ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.fromStage}`)} → ${item.toStage === 'custom' ? item.toPipelineStageName ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.toStage}`)}` : t('pipeline.opportunityCreated') : `${t(`activityTypes.${item.type}`)} · ${item.subject}`
-        const details = item.kind === 'stage' ? item.reason : item.details
-        return <Fragment key={`${item.kind}-${item.id}`}>{itemDay !== previousDay && <li className="opportunity-history-date" role="presentation"><span>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'full' }).format(itemDate)}</span></li>}<li className={`timeline-event timeline-event-${item.kind}`}><span className="timeline-marker" aria-hidden="true"/><span>{title}</span><small>{item.actorName} · {formatDate(item.timestamp)}</small>{details && <p>{details}</p>}{item.kind === 'activity' && item.result && <p><strong>{t('pipeline.activityResult')}:</strong> {item.result}</p>}</li></Fragment>
+        const title = item.kind === 'stage' ? item.fromStage ? `${item.fromStage === 'custom' ? displayValue(item.fromPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.fromStage}`)} → ${item.toStage === 'custom' ? displayValue(item.toPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.toStage}`)}` : t('pipeline.opportunityCreated') : `${t(`activityTypes.${item.type}`)}${displayValue(item.subject) ? ` · ${displayValue(item.subject)}` : ''}`
+        const details = displayValue(item.kind === 'stage' ? item.reason : item.details)
+        const actorName = displayValue(item.actorName) ?? t('pipeline.unknownCreator')
+        const result = item.kind === 'activity' ? displayValue(item.result) : null
+        return <Fragment key={`${item.kind}-${item.id}`}>{itemDay !== previousDay && <li className="opportunity-history-date" role="presentation"><span>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'full' }).format(itemDate)}</span></li>}<li className={`timeline-event timeline-event-${item.kind}`}><span className="timeline-marker" aria-hidden="true"/><span>{title}</span>{item.kind === 'activity' && opportunity.canUpdate && <IconButton className="pipeline-activity-delete" label={t('pipeline.deleteActivity')} disabled={activityDeleting} onClick={() => setActivityToDelete(item)}><Trash2 size={14} aria-hidden="true" /></IconButton>}<small>{actorName} · {formatDate(item.timestamp)}</small>{details && <p>{details}</p>}{result && <p><strong>{t('pipeline.activityResult')}:</strong> {result}</p>}</li></Fragment>
       })}</ol>
       </div>}
     </div>
@@ -489,27 +526,28 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     activateModalTab(nextTab)
     window.requestAnimationFrame(() => document.getElementById(`opportunity-${opportunity.id}-tab-${nextTab}`)?.focus())
   }
-  const amountLabel = opportunity.amount && opportunity.currency ? new Intl.NumberFormat(i18n.language, { style: 'currency', currency: opportunity.currency, maximumFractionDigits: 0 }).format(Number(opportunity.amount)) : null
+  const amountLabel = numericAmount !== null ? new Intl.NumberFormat(i18n.language, { style: 'currency', currency: displayCurrency && /^[A-Z]{3}$/.test(displayCurrency) ? displayCurrency : 'BRL', maximumFractionDigits: 0 }).format(numericAmount) : null
   return <>
     <article className={`opportunity-card opportunity-card-compact${overdue ? ' at-risk' : ''}`} draggable={opportunity.canUpdate && !terminal(opportunity.stage)} onDragStart={(event) => { event.dataTransfer.setData('text/opportunity-id', opportunity.id); event.dataTransfer.effectAllowed = 'move' }}>
-      <Button type="button" className="opportunity-card-open" onClick={() => setOpen(true)} aria-label={t('pipeline.openOpportunity', { name: opportunity.name })}>
-        <span className="opportunity-card-top"><strong>{opportunity.name}</strong>{stale && <span className="stale-flag">{t('pipeline.stale')}</span>}</span>
-        <span className="opportunity-card-compact-meta">{opportunity.accountName} · {opportunity.contactName ?? t('pipelineWorklist.unknownContact')}</span>
+      <Button type="button" className="opportunity-card-open" onClick={() => setOpen(true)} aria-label={t('pipeline.openOpportunity', { name: opportunityName })}>
+        <span className="opportunity-card-top"><strong>{opportunityName}</strong>{stale && <span className="stale-flag">{t('pipeline.stale')}</span>}</span>
+        <span className="opportunity-card-compact-meta">{[accountName, contactName ?? t('pipelineWorklist.unknownContact')].filter(Boolean).join(' · ')}</span>
         <span className="opportunity-card-compact-footer"><span className="pipeline-stage-pill">{stageLabel}</span>{amountLabel && <strong className="opportunity-value">{amountLabel}</strong>}</span>
         <span className={`opportunity-card-compact-action${overdue || !opportunity.nextActionAt ? ' overdue' : ''}`}>{opportunity.nextActionAt ? `${opportunity.nextAction ?? t('pipeline.actionMissing')} · ${formatDate(opportunity.nextActionAt)}` : t('pipeline.actionMissing')}</span>
       </Button>
     </article>
-    <Modal open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); if (!nextOpen) { setPendingDropKey(null); setEditing(false); setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setActiveTab(OPPORTUNITY_MODAL_TAB.overview) } }} title={opportunity.name} description={`${opportunity.accountName} · ${opportunity.contactName}`} closeLabel={t('common.close')} className="pipeline-opportunity-modal">
+    <Modal open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); if (!nextOpen) { setPendingDropKey(null); setEditing(false); setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setActiveTab(OPPORTUNITY_MODAL_TAB.overview) } }} title={opportunityName} description={modalDescription || undefined} closeLabel={t('common.close')} className="pipeline-opportunity-modal">
       {pendingDropKey && <p className="pipeline-drop-confirmation">{t('pipeline.dropConfirmation', { stage: availableStages.find((item) => item.key === pendingDropKey)?.name ?? t(`opportunityStages.${targetStage}`) })}</p>}
       <div className="opportunity-modal-tabs" role="tablist" aria-label={t('pipeline.tabsLabel')} onKeyDown={handleTabKeyDown}>
         {availableModalTabs.map((tab) => <button key={tab} type="button" id={`opportunity-${opportunity.id}-tab-${tab}`} role="tab" aria-selected={activeTab === tab} aria-controls={`opportunity-${opportunity.id}-panel`} tabIndex={activeTab === tab ? 0 : -1} className={activeTab === tab ? 'is-active' : ''} onClick={() => activateModalTab(tab)}>{tab === OPPORTUNITY_MODAL_TAB.overview ? <LayoutGrid size={15} aria-hidden="true" /> : tab === OPPORTUNITY_MODAL_TAB.history ? <History size={15} aria-hidden="true" /> : tab === OPPORTUNITY_MODAL_TAB.proposals ? <FileText size={15} aria-hidden="true" /> : <TrendingUp size={15} aria-hidden="true" />}{tabTitle(tab)}</button>)}
       </div>
-      <section key={activeTab} className="opportunity-modal-panel" id={`opportunity-${opportunity.id}-panel`} role="tabpanel" aria-labelledby={`opportunity-${opportunity.id}-tab-${activeTab}`}>
+      <section key={activeTab} className="opportunity-modal-panel" id={`opportunity-${opportunity.id}-panel`} role="tabpanel" aria-labelledby={`opportunity-${opportunity.id}-tab-${activeTab}`} tabIndex={0}>
         {activeTab === OPPORTUNITY_MODAL_TAB.overview && details}
         {activeTab === OPPORTUNITY_MODAL_TAB.history && (timelineLoading ? <WorkspaceState kind="loading" compact message={t('pipeline.timelineLoading')} /> : timelineError ? <WorkspaceState kind="error" compact message={t('errors.loadOpportunityHistory')}><Button onClick={() => void loadTimeline()}>{t('platform.retry')}</Button></WorkspaceState> : timelineContent)}
         {activeTab === OPPORTUNITY_MODAL_TAB.proposals && <OpportunityProposals opportunity={opportunity} onUpdated={onProposalRecorded} />}
         {activeTab === OPPORTUNITY_MODAL_TAB.move && <div className="opportunity-move-panel">{moveForm}</div>}
       </section>
     </Modal>
+    <ConfirmDialog open={activityToDelete !== null} onOpenChange={(open) => { if (!open && !activityDeleting) setActivityToDelete(null) }} title={t('pipeline.deleteActivity')} description={t('pipeline.deleteActivityConfirm', { subject: activityToDelete?.subject ?? '' })} confirmLabel={activityDeleting ? t('pipeline.deletingActivity') : t('pipeline.deleteActivity')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteActivity} />
   </>
 }

@@ -94,11 +94,6 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
       setSegmentError(caught instanceof ApiError && caught.code === ACCOUNT_SEGMENT_ERROR_CODE.alreadyExists ? t('accounts.segmentExists') : t('accounts.segmentSaveFailed'))
     } finally { setSavingSegment(false) }
   }
-  const assignSegment = async (accountId: string, segmentId: string) => {
-    setSegmentError('')
-    try { await api.accounts.assignSegment(accountId, segmentId || null); setRefresh((value) => value + 1) }
-    catch { setSegmentError(t('accounts.segmentAssignFailed')) }
-  }
   const openProfile = (row: AccountRow) => { setProfileError(''); setProfileAccount(row); setProfileMarketSegment(row.marketSegment ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileStudentCount(row.studentCount); setProfileEmployeeCount(row.employeeCount); setProfileIndustry(row.industry ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileLegalName(row.legalName ?? ''); setProfileTaxId(row.taxId ?? ''); setProfilePhone(row.phone ?? ''); setProfileAddress(row.address ?? ''); setProfileAddressLine1(row.addressLine1 ?? ''); setProfileAddressLine2(row.addressLine2 ?? ''); setProfileAddressPostalCode(row.addressPostalCode ?? ''); setProfileAddressCity(row.addressCity ?? ''); setProfileAddressState(row.addressState ?? ''); setProfileAddressCountry(row.addressCountry ?? '') }
   const loadAccountContacts = async (accountId: string, offset: number) => {
     setAccountContactsLoading(true)
@@ -154,7 +149,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
 
   const columns: DataTableColumn<AccountRow, AccountSortBy>[] = [
     { id: 'accountName', label: t('accounts.columns.account'), render: (row) => <div className="account-row-actions"><div className="account-name-primary"><Button className="account-name-cell account-name-link" type="button" onClick={() => onOpenLeads(row.name)}><Building2 size={16} /><strong>{row.name}</strong><ArrowRight size={14} /></Button><small>{row.marketSegment ? t(`accountProfileFields.marketSegments.${row.marketSegment}`) : t('accountProfileFields.unclassifiedMarketSegment')}{row.studentCount !== null && <span>{t('accountProfileFields.studentsShort', { count: new Intl.NumberFormat(i18n.language).format(row.studentCount) })}</span>}</small></div><div className="account-row-icon-actions"><IconButton label={t('accountContacts.manageFor', { account: row.name })} onClick={() => openAccountContacts(row)}><Users size={15} /></IconButton>{canUpdateProfile && <IconButton label={t('accountProfileFields.editProfileFor', { account: row.name })} onClick={() => openProfile(row)}><SlidersHorizontal size={15} /></IconButton>}</div></div> },
-    { id: 'segment', label: t('accounts.columns.segment'), render: (row) => canManageSegments ? <SelectField className="account-segment-select" aria-label={t('accounts.segmentFor', { account: row.name })} value={row.segmentId ?? ''} onChange={(event) => void assignSegment(row.id, event.target.value)}><option value="">{t('accounts.unsegmented')}</option>{segments.map((segment) => <option key={segment.id} value={segment.id}>{segment.name}</option>)}</SelectField> : row.segmentName ?? '—' },
+    { id: 'segment', label: t('accounts.columns.segment'), render: (row) => row.segmentName ?? '—' },
     { id: 'contactCount', label: t('accounts.columns.contacts'), render: (row) => row.contactCount },
     { id: 'leadCount', label: t('accounts.columns.leads'), render: (row) => row.leadCount },
     { id: 'respondedCount', label: t('accounts.columns.responded'), render: (row) => row.respondedCount },

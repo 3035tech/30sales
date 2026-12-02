@@ -195,9 +195,6 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
   const [offset, setOffset] = useState(0)
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [showForm, setShowForm] = useState(false)
-  const [statusUpdate, setStatusUpdate] = useState<{ lead: LeadDto; status: LeadStatus } | null>(null)
-  const [statusReason, setStatusReason] = useState('')
-  const [statusSaving, setStatusSaving] = useState(false)
   const [form, setForm] = useState<CreateLeadInput>({ businessLineId: '', accountName: '', contactName: '', email: '', phone: '', source: 'manual' })
   const [duplicateCandidates, setDuplicateCandidates] = useState<LeadDuplicateCandidateDto[] | null>(null)
   const [duplicateOverrideReason, setDuplicateOverrideReason] = useState('')
@@ -482,22 +479,6 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
     finally { setCheckingDuplicates(false) }
   }
 
-  const updateStatus = async (leadId: string, status: LeadStatus, reason: string) => {
-    setError('')
-    setStatusSaving(true)
-    try {
-      await api.leads.updateStatus(leadId, status, reason)
-      setStatusUpdate(null)
-      setStatusReason('')
-      setRefreshVersion((version) => version + 1)
-    } catch { setError(t('errors.updateLead')) }
-    finally { setStatusSaving(false) }
-  }
-  const assignLead = async (lead: LeadDto, userId: string) => {
-    setError('')
-    try { await api.leads.assign(lead.id, userId || null); setRefreshVersion((version) => version + 1) }
-    catch { setError(t('leadAssignment.saveFailed')) }
-  }
   const openContacts = async (lead: LeadDto) => {
     const requestId = contactsRequestId.current + 1
     contactsRequestId.current = requestId
@@ -667,8 +648,8 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
     { id: 'channel', label: t('leads.channel'), render: (lead) => lead.email ?? lead.phone ?? '—' },
     { id: 'source', label: t('leads.source'), render: (lead) => t(`leads.sources.${lead.source}`) },
     { id: 'segment', label: t('accounts.columns.segment'), render: (lead) => lead.accountSegmentName ?? t('accounts.unsegmented') },
-    { id: 'status', label: t('common.status'), render: (lead) => <SelectField aria-label={t('leads.statusFor', { company: lead.accountName })} className={`status-select status-${lead.status}`} value={lead.status} onChange={(event) => { const status = parseLeadStatus(event.target.value); if (status && status !== lead.status) { setStatusUpdate({ lead, status }); setStatusReason('') } }}>{statusOrder.map((status) => <option key={status} value={status}>{t(`leadStatuses.${status}`)}</option>)}</SelectField> },
-    { id: 'assignedTo', label: t('leadAssignment.assignee'), render: (lead) => assignees ? <SelectField aria-label={t('leadAssignment.assigneeFor', { company: lead.accountName })} className="lead-assignee-select" value={lead.assignedToUserId ?? ''} onChange={(event) => void assignLead(lead, event.target.value)}><option value="">{t('leadAssignment.unassigned')}</option>{lead.assignedToUserId && !assignees.some((member) => member.id === lead.assignedToUserId) && <option value={lead.assignedToUserId}>{lead.assignedToName ?? t('leadAssignment.unknownAssignee')}</option>}{assignees.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</SelectField> : lead.assignedToName ?? t('leadAssignment.unassigned') },
+    { id: 'status', label: t('common.status'), render: (lead) => <span className={`lead-status-value status-${lead.status}`}>{t(`leadStatuses.${lead.status}`)}</span> },
+    { id: 'assignedTo', label: t('leadAssignment.assignee'), render: (lead) => <span className="lead-assignee-value">{lead.assignedToName ?? t('leadAssignment.unassigned')}</span> },
     { id: 'nextActionAt', label: t('leads.nextAction'), render: (lead) => lead.nextActionAt ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(lead.nextActionAt)) : t('leads.noNextAction') },
     { id: 'createdAt', label: t('leads.created'), render: (lead) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(lead.createdAt)) },
   ]
@@ -908,11 +889,6 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox }: { initialSea
       {readinessLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : readinessError ? <WorkspaceState kind="error" compact message={t('sdrReadiness.loadFailed')} /> : readiness && <><p>{t('sdrReadiness.summary', { count: readiness.blockers.length })}</p><ul className="sdr-readiness-list">{readiness.blockers.map((blocker) => <li key={blocker}>{t(`sdrReadiness.blockers.${blocker}`)}</li>)}</ul><p className="form-hint">{t('sdrReadiness.noSend')}</p></>}
     </Modal>
     {error && leads.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
-    {statusUpdate && <div className="status-change-backdrop"><form className="status-change-dialog" role="dialog" aria-modal="true" aria-labelledby="status-change-title" onSubmit={(event) => { event.preventDefault(); void updateStatus(statusUpdate.lead.id, statusUpdate.status, statusReason.trim()) }}>
-      <p className="eyebrow">{t('statusEvidence.eyebrow')}</p><h3 id="status-change-title">{t('statusEvidence.title')}</h3><p>{t('statusEvidence.description', { company: statusUpdate.lead.accountName, status: t(`leadStatuses.${statusUpdate.status}`) })}</p>
-      <label>{t('statusEvidence.reason')}<TextareaField value={statusReason} onChange={(event) => setStatusReason(event.target.value)} minLength={3} maxLength={1000} required autoFocus /></label>
-      <div className="status-change-actions"><Button type="button" className="status-change-cancel" disabled={statusSaving} onClick={() => setStatusUpdate(null)}>{t('common.cancel')}</Button><Button className="primary" disabled={statusSaving || statusReason.trim().length < 3}>{statusSaving ? t('common.saving') : t('statusEvidence.confirm')}</Button></div>
-    </form></div>}
     <div className="lead-list-panel">
       <div className="lead-list-toolbar"><div><h3>{t('leads.queue')}</h3><p>{t('leads.count', { count: total })}</p></div></div>
       <DataTable rows={leads} columns={columns} getRowId={(lead) => lead.id} sort={{ key: sortBy, direction: sortDirection }} onSortChange={(key, direction) => { setSortBy(key); setSortDirection(direction); setOffset(0) }} pagination={{ limit: pageSize, offset, total, hasNextPage }} onPageChange={setOffset} onPageSizeChange={(value) => { setPageSize(value); setOffset(0) }} filters={filters} loading={loading} emptyState={emptyState} emptyStateKind={error ? 'error' : 'empty'} />

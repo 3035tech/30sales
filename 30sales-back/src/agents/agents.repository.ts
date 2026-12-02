@@ -45,8 +45,8 @@ export class AgentsRepository {
     if (!assistant?.enabled) return null;
     const history = await database.select({ id: messages.id, direction: messages.direction, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
       .where(and(eq(messages.organizationId, organizationId), eq(messages.conversationId, conversationId), sql`${messages.direction} in ('inbound', 'outbound')`))
-      .orderBy(sql`${messages.occurredAt} desc`, sql`${messages.id} desc`).limit(30);
-    const thread = history.reverse().flatMap((message) => {
+      .orderBy(sql`${messages.occurredAt} asc`, sql`${messages.id} asc`);
+    const thread = history.flatMap((message) => {
       const content = [message.bodyText, message.transcriptText].filter(Boolean).join('\n');
       return content ? [{ id: message.id, role: message.direction === 'inbound' ? 'user' as const : 'assistant' as const, content }] : [];
     });

@@ -137,13 +137,21 @@ export class AssistantRuntimeRepository {
 
     const history = await database.select({ direction: messages.direction, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
       .where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, event.conversationId), sql`${messages.direction} in ('inbound', 'outbound')`))
-      .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(30);
-    const historyMessages = history.reverse().flatMap((message) => {
+      .orderBy(asc(messages.occurredAt), asc(messages.id));
+    const historyMessages = history.flatMap((message) => {
       const content = [message.bodyText, message.transcriptText].filter(Boolean).join('\n');
       return content ? [{ role: message.direction === 'inbound' ? 'user' as const : 'assistant' as const, content }] : [];
     });
     const firstUserMessage = historyMessages.findIndex((message) => message.role === 'user');
-    const recentMessages = historyMessages.slice(Math.max(firstUserMessage, 0)).reduce<typeof historyMessages>((combined, message) => {
+    const conversationMessages = historyMessages.slice(Math.max(firstUserMessage, 0));
+    if (firstUserMessage > 0 && conversationMessages[0]) {
+      const teamMessages = historyMessages.slice(0, firstUserMessage).map((message) => message.content).join('\n');
+      conversationMessages[0] = {
+        role: 'user',
+        content: `Earlier messages sent by our team:\n${teamMessages}\n\nLead's first reply:\n${conversationMessages[0].content}`,
+      };
+    }
+    const conversationHistory = conversationMessages.reduce<typeof historyMessages>((combined, message) => {
       const previous = combined.at(-1);
       if (previous?.role === message.role) previous.content = `${previous.content}\n${message.content}`;
       else combined.push({ ...message });
@@ -156,7 +164,7 @@ export class AssistantRuntimeRepository {
     return {
       event, enabled: agent?.enabled ?? false, model: agent?.model ?? 'claude-haiku-5-5', transcribeAudio: agent?.transcribeAudio ?? false, systemPrompt: agent?.systemPrompt ?? '', operationMode, assistantScheduleMode, businessHours, hasScheduleException: scheduleExceptions.some((exception) => exception.localDate === eventLocalDate), timeZone: context.timeZone, automationMode: context.automationMode, ownerUserId: context.ownerUserId,
       followUpProposal: context.followUpTitle && context.followUpDueAt ? { title: context.followUpTitle, dueAt: context.followUpDueAt.toISOString() } : null, followUpAvailable: Boolean(followUpAssignee),
-      recipientPhone: (context.personPhone ?? '').replace(/\D/g, ''), messages: recentMessages,
+      recipientPhone: (context.personPhone ?? '').replace(/\D/g, ''), messages: conversationHistory,
       audioAttachment: audioAttachment ?? null,
       audioTranscript,
     };

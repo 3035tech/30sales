@@ -408,6 +408,10 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
       <span className="pipeline-stage-pill opportunity-detail-stage">{stageLabel}</span>
       {opportunity.amount !== null && <strong className="opportunity-summary-value">{new Intl.NumberFormat(i18n.language, { style: 'currency', currency: opportunity.currency ?? 'BRL' }).format(Number(opportunity.amount))}</strong>}
     </div>
+    {(opportunity.planInterest || opportunity.sourceOrigin) && <div className="opportunity-summary-highlights">
+      {opportunity.planInterest && <span className="pipeline-stage-pill">{t(`opportunityPlanInterests.${opportunity.planInterest}`)}</span>}
+      {opportunity.sourceOrigin && <span className="pipeline-stage-pill">{t(`opportunitySourceOrigins.${opportunity.sourceOrigin}`)}</span>}
+    </div>}
     <div className={`opportunity-next${overdue || !opportunity.nextActionAt ? ' overdue' : ''}`}>
       {opportunity.nextActionAt ? <><CalendarClock size={17} /><span><small className="opportunity-next-label">{t('pipeline.nextAction')}{overdue ? ` · ${t('pipeline.viewsList.overdue')}` : ''}</small><strong>{opportunity.nextAction ?? t('pipeline.actionMissing')}</strong><small>{t('pipeline.nextActionAt')}: {formatDate(opportunity.nextActionAt)}</small></span></> : <><AlertTriangle size={17} /><span><small className="opportunity-next-label">{t('pipeline.nextAction')}</small><strong>{t('pipeline.actionMissing')}</strong><small>{t('pipeline.addNextAction')}</small></span></>}
     </div>

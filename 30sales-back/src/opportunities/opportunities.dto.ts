@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { OPPORTUNITY_CREATION_MODES, OPPORTUNITY_STAGES, type OpportunityStage } from './opportunities.constants';
+import { OPPORTUNITY_CREATION_MODES, OPPORTUNITY_PLAN_INTERESTS, OPPORTUNITY_SOURCE_ORIGINS, OPPORTUNITY_STAGES, type OpportunityStage } from './opportunities.constants';
 import type { ACTIVITY_TYPES } from './activities.dto';
 type ActivityType = (typeof ACTIVITY_TYPES)[number];
 export type OpportunityLastActivityDto = { type: ActivityType; subject: string; result: string | null; occurredAt: string };
@@ -99,6 +99,8 @@ export class OpportunityRecordDto {
     readonly createdAt: string,
     readonly updatedAt: string,
     readonly lastActivity: OpportunityLastActivityDto | null = null,
+    readonly planInterest: (typeof OPPORTUNITY_PLAN_INTERESTS)[number] | null = null,
+    readonly sourceOrigin: (typeof OPPORTUNITY_SOURCE_ORIGINS)[number] | null = null,
   ) {}
 }
 export class OpportunityPageDto { constructor(readonly data: OpportunityRecordDto[], readonly pagination: { limit: number; offset: number; total: number; hasNextPage: boolean }) {} }

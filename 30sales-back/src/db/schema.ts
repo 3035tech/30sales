@@ -9,7 +9,7 @@ import { CAMPAIGN_DRAFT_STATUSES, CAMPAIGN_OPENING_MESSAGE_DEFAULT } from '../ca
 import { CHANNEL_ASSISTANT_SCHEDULE_MODES, CHANNEL_CONNECTION_STATUSES, CHANNEL_DAILY_LIMIT_TIME_ZONE_DEFAULT, CHANNEL_DAILY_MESSAGE_LIMIT_DEFAULT, CHANNEL_OPERATION_MODES } from '../channels/channels.constants';
 import { BUSINESS_LINE_STATUSES } from '../business-lines/business-lines.constants';
 import { ACCOUNT_PERSON_STATUSES, ACCOUNT_PERSON_STATUS } from '../accounts/accounts.constants';
-import { OPPORTUNITY_CREATION_MODES } from '../opportunities/opportunities.constants';
+import { OPPORTUNITY_CREATION_MODES, OPPORTUNITY_PLAN_INTERESTS, OPPORTUNITY_SOURCE_ORIGINS } from '../opportunities/opportunities.constants';
 
 export const leadStatus = pgEnum('lead_status', ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']);
 export const leadSource = pgEnum('lead_source', ['manual', 'import', 'whatsapp', 'referral']);
@@ -25,6 +25,8 @@ export const taskStatus = pgEnum('task_status', ['open', 'completed', 'cancelled
 export const taskType = pgEnum('task_type', TASK_TYPES);
 export const opportunityStage = pgEnum('opportunity_stage', ['qualification', 'closer_contact_pending', 'discovery_scheduled', 'discovery_done', 'solution_confirmed', 'proposal_preparing', 'proposal_sent', 'negotiation', 'won', 'lost', 'custom']);
 export const opportunityCreationMode = pgEnum('opportunity_creation_mode', OPPORTUNITY_CREATION_MODES);
+export const opportunityPlanInterest = pgEnum('opportunity_plan_interest', OPPORTUNITY_PLAN_INTERESTS);
+export const opportunitySourceOrigin = pgEnum('opportunity_source_origin', OPPORTUNITY_SOURCE_ORIGINS);
 export const handoffStatus = pgEnum('handoff_status', ['requested', 'accepted', 'returned', 'cancelled']);
 export const handoffEventType = pgEnum('handoff_event_type', ['requested', 'accepted', 'returned']);
 export const activityType = pgEnum('activity_type', ['call', 'meeting', 'email', 'message', 'task', 'note', 'research']);
@@ -186,6 +188,7 @@ export const leads = pgTable('leads', {
   assignedToUserId: uuid('assigned_to_user_id').references(() => authUser.id, { onDelete: 'set null' }),
   source: leadSource('source').default('manual').notNull(),
   status: leadStatus('status').default('new').notNull(),
+  lastContactedAt: timestamp('last_contacted_at', { withTimezone: true }),
   nextActionAt: timestamp('next_action_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -330,6 +333,8 @@ export const opportunities = pgTable('opportunities', {
   studentCountSnapshot: integer('student_count_snapshot'),
   employeeCountSnapshot: integer('employee_count_snapshot'),
   amount: numeric('amount', { precision: 14, scale: 2 }),
+  planInterest: opportunityPlanInterest('plan_interest'),
+  sourceOrigin: opportunitySourceOrigin('source_origin'),
   currency: text('currency'),
   quotedAmount: numeric('quoted_amount', { precision: 14, scale: 2 }),
   quotedCurrency: text('quoted_currency'),

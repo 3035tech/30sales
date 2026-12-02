@@ -158,26 +158,22 @@
   .opportunity-modal-panel { animation: none; }
 }
 
-/* Keep large pipelines usable without letting card volume grow the page. */
+/* The page owns vertical scrolling; the board only scrolls sideways between stages. */
 .pipeline-board {
-  height: clamp(320px, calc(100dvh - 350px), 720px);
-  align-items: stretch;
-  overflow-y: hidden;
+  height: auto;
+  align-items: start;
 }
 .pipeline-column {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  align-self: stretch;
+  align-self: start;
 }
-.pipeline-column > header { flex: 0 0 auto; }
 .pipeline-column-cards {
+  height: auto;
   min-height: 0;
-  flex: 1 1 auto;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
+  max-height: none;
+  flex: none;
+  overflow-y: visible;
+  overscroll-behavior: auto;
+  scrollbar-gutter: auto;
 }
 .opportunity-card-compact {
   height: 116px;
@@ -197,7 +193,6 @@
   .pipeline-page .leads-heading h2 { font-size: var(--font-size-xl); }
   .pipeline-header-actions { flex-wrap: wrap; justify-content: flex-start; }
   .pipeline-header-actions .pipeline-mode-toggle { order: 2; }
-  .pipeline-board { height: clamp(300px, 62dvh, 620px); }
 }
 
 @media(max-width:640px){.opportunity-modal-panel .pipeline-transition-stage-row,.opportunity-modal-panel .pipeline-conditional-triple{grid-template-columns:1fr}}

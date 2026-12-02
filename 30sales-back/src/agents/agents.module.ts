@@ -11,6 +11,8 @@ import { AssistantLanguageModelService } from './assistant-language-model.servic
 import { AssistantRuntimeRepository } from './assistant-runtime.repository';
 import { AssistantRuntimeWorker } from './assistant-runtime.worker';
 import { AssistantAudioTranscriptionService } from './assistant-audio-transcription.service';
+import { OutboundAudioTranscriptionRepository } from './outbound-audio-transcription.repository';
+import { OutboundAudioTranscriptionWorker } from './outbound-audio-transcription.worker';
 
-@Module({ imports: [ChannelsModule, AttachmentsModule, InboxModule, WebhooksModule, NotificationsModule], controllers: [AgentsController, AssistantProfilesController], providers: [AgentsService, AgentsRepository, AssistantLanguageModelService, AssistantAudioTranscriptionService, AssistantRuntimeRepository, AssistantRuntimeWorker] })
+@Module({ imports: [ChannelsModule, AttachmentsModule, InboxModule, WebhooksModule, NotificationsModule], controllers: [AgentsController, AssistantProfilesController], providers: [AgentsService, AgentsRepository, AssistantLanguageModelService, AssistantAudioTranscriptionService, AssistantRuntimeRepository, AssistantRuntimeWorker, OutboundAudioTranscriptionRepository, OutboundAudioTranscriptionWorker] })
 export class AgentsModule {}

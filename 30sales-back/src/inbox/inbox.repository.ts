@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, lte, notExists, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { accountPeople, accounts, agentSettings, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, people, tasks, userNotifications } from '../db/schema';
+import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto } from '../channels/channels.dto';
 import { MessageAttachmentDto } from '../attachments/attachments.dto';
@@ -721,13 +721,29 @@ export class InboxRepository {
     const visibleMessageIds = rows.filter((row) => !row.isHiddenForUser && !row.isDeleted).map((row) => row.id);
     const attachmentRows = visibleMessageIds.length ? await database.select({ messageId: messageAttachments.messageId, id: messageAttachments.id, mediaType: messageAttachments.mediaType, mimeType: messageAttachments.mimeType, fileName: messageAttachments.fileName, sizeBytes: messageAttachments.sizeBytes, status: messageAttachments.status, attemptCount: messageAttachments.attemptCount, lastErrorCode: messageAttachments.lastErrorCode, lastErrorStage: messageAttachments.lastErrorStage })
       .from(messageAttachments).where(and(eq(messageAttachments.organizationId, input.organizationId), inArray(messageAttachments.messageId, visibleMessageIds))) : [];
+    const messageIds = rows.filter((row) => !row.isDeleted && !row.isHiddenForUser && !row.transcriptText).map((row) => row.id);
+    const outboundTranscriptionEvents = messageIds.length ? await database.select({ messageId: outboxEvents.aggregateId, status: outboxEvents.status, createdAt: outboxEvents.createdAt }).from(outboxEvents)
+      .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, 'message.outbound_audio_transcription_requested'), inArray(outboxEvents.aggregateId, messageIds))).orderBy(asc(outboxEvents.createdAt)) : [];
+    const inboundTranscriptionRuns = messageIds.length ? await database.select({ messageId: assistantRuns.inboundMessageId, status: assistantRuns.status, createdAt: assistantRuns.startedAt }).from(assistantRuns)
+      .where(and(eq(assistantRuns.organizationId, input.organizationId), eq(assistantRuns.operation, 'audio_transcription'), inArray(assistantRuns.inboundMessageId, messageIds))).orderBy(asc(assistantRuns.startedAt)) : [];
+    const transcriptionStatuses = new Map<string, 'processing' | 'failed'>();
+    for (const event of outboundTranscriptionEvents) {
+      if (event.status === 'pending') transcriptionStatuses.set(event.messageId, 'processing');
+      if (event.status === 'failed') transcriptionStatuses.set(event.messageId, 'failed');
+      if (event.status === 'published') transcriptionStatuses.delete(event.messageId);
+    }
+    for (const run of inboundTranscriptionRuns) {
+      if (run.status === 'started') transcriptionStatuses.set(run.messageId, 'processing');
+      if (run.status === 'failed') transcriptionStatuses.set(run.messageId, 'failed');
+      if (run.status === 'completed') transcriptionStatuses.delete(run.messageId);
+    }
     const attachmentsByMessage = new Map<string, MessageAttachmentDto[]>();
     for (const attachment of attachmentRows) {
       const messageAttachmentsForRow = attachmentsByMessage.get(attachment.messageId);
       if (messageAttachmentsForRow) messageAttachmentsForRow.push(new MessageAttachmentDto(attachment.id, attachment.mediaType, attachment.mimeType, attachment.fileName, attachment.sizeBytes, attachment.status, attachment.attemptCount, attachment.lastErrorCode, attachment.lastErrorStage));
       else attachmentsByMessage.set(attachment.messageId, [new MessageAttachmentDto(attachment.id, attachment.mediaType, attachment.mimeType, attachment.fileName, attachment.sizeBytes, attachment.status, attachment.attemptCount, attachment.lastErrorCode, attachment.lastErrorStage)]);
     }
-    return rows.reverse().map((row) => new MessageRecordDto(row.id, row.direction, row.actorType, row.isHiddenForUser || row.isDeleted ? null : row.bodyText, row.deliveryState, row.occurredAt.toISOString(), row.actorUserId, row.actorName, attachmentsByMessage.get(row.id) ?? [], row.isHiddenForUser || row.isDeleted ? null : row.transcriptText, row.isDeleted, row.isHiddenForUser || row.isDeleted ? null : row.providerMetadata, row.isHiddenForUser || row.isDeleted ? null : row.externalMessageId, row.isHiddenForUser));
+    return rows.reverse().map((row) => new MessageRecordDto(row.id, row.direction, row.actorType, row.isHiddenForUser || row.isDeleted ? null : row.bodyText, row.deliveryState, row.occurredAt.toISOString(), row.actorUserId, row.actorName, attachmentsByMessage.get(row.id) ?? [], row.isHiddenForUser || row.isDeleted ? null : row.transcriptText, row.isDeleted, row.isHiddenForUser || row.isDeleted ? null : row.providerMetadata, row.isHiddenForUser || row.isDeleted ? null : row.externalMessageId, row.isHiddenForUser, row.isHiddenForUser || row.isDeleted || row.transcriptText ? null : transcriptionStatuses.get(row.id) ?? null));
   }
 
   async hideMessageForUser(input: { organizationId: string; conversationId: string; messageId: string; userId: string; correlationId: string | null; isPlatformOrganizationContext: boolean }): Promise<boolean> {
@@ -915,6 +931,18 @@ export class InboxRepository {
           await transaction.update(messages).set({ deliveryState: finalDeliveryState })
             .where(and(eq(messages.id, row.id), eq(messages.organizationId, input.organizationId)));
         }
+      }
+      if (row.direction === 'outbound' && ['accepted', 'delivered', 'read'].includes(finalDeliveryState)) {
+        const [audio] = await transaction.select({ id: messageAttachments.id, status: messageAttachments.status }).from(messageAttachments)
+          .where(and(eq(messageAttachments.organizationId, input.organizationId), eq(messageAttachments.messageId, row.id), eq(messageAttachments.mediaType, 'audio'))).limit(1);
+        if (audio?.status === 'available') await transaction.insert(outboxEvents).values({
+          organizationId: input.organizationId,
+          eventType: 'message.outbound_audio_transcription_requested',
+          aggregateType: 'message',
+          aggregateId: row.id,
+          idempotencyKey: `outbound-audio-transcription:${row.id}`,
+          payload: { organizationId: input.organizationId, conversationId: row.conversationId, messageId: row.id },
+        }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
       }
       const [actor] = row.actorUserId ? await transaction.select({ name: authUser.name }).from(authUser).where(eq(authUser.id, row.actorUserId)).limit(1) : [];
       const attachments = await transaction.select({ id: messageAttachments.id, mediaType: messageAttachments.mediaType, mimeType: messageAttachments.mimeType, fileName: messageAttachments.fileName, sizeBytes: messageAttachments.sizeBytes, status: messageAttachments.status }).from(messageAttachments)

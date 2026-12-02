@@ -39,3 +39,15 @@
 @media(max-width:620px){.lead-contacts-tabs{margin-inline:-4px;padding-inline:4px}.lead-contacts-tabs>.ui-button{min-height:38px;padding-inline:10px}.lead-account-contact-list>li{align-items:flex-start;flex-direction:column}.lead-account-contact-list>li>.ui-button{align-self:flex-start}.lead-contacts-tab-panel>.lead-qualification-facts{padding:12px}.lead-qualification-fields{grid-template-columns:minmax(0,1fr)}.lead-qualification-fields>label:nth-child(n){grid-column:auto}}
 
 .lead-status-value,.lead-assignee-value{display:inline-flex;align-items:center;min-height:36px;color:#475569;font-size:var(--font-size-sm)}.lead-status-value{font-weight:600}.lead-status-value.status-responded{color:#047857}.lead-status-value.status-paused,.lead-status-value.status-no_response{color:#b45309}
+
+.leads-page .data-table th{padding:7px 10px;vertical-align:middle}
+.leads-page .data-table td{padding:6px 10px;vertical-align:middle}
+.leads-page .lead-account-column{min-width:210px}
+.leads-page .lead-account-column>strong{display:block;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--brand-dark);font-size:var(--font-size-sm)}
+.leads-page .lead-account-profile{gap:3px 7px;margin-top:2px;line-height:1.3}
+.leads-page .lead-contact-column{min-width:150px}
+.leads-page .lead-contact-name{margin:0;color:#475569;font-size:var(--font-size-xs)}
+.leads-page .lead-status-value,.leads-page .lead-assignee-value{min-height:0}
+.leads-page .lead-actions-column{width:1%;white-space:nowrap;text-align:right}
+.lead-row-actions{display:flex;justify-content:flex-end;gap:5px}
+.lead-row-actions .ui-icon-button{width:32px;min-width:32px;height:32px;min-height:32px;padding:6px}

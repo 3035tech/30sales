@@ -26,7 +26,10 @@ export class AssistantRuntimeRepository {
     const provider = operation === ASSISTANT_RUN_OPERATIONS.audioTranscription ? ASSISTANT_TRANSCRIPTION_PROVIDER : ASSISTANT_RUNTIME_PROVIDER;
     const [created] = await database.insert(assistantRuns).values({ ...input, provider, operation, pricingVersion: ASSISTANT_PRICING_VERSION, status: ASSISTANT_RUN_STATUSES.started, deliveryOutcome: ASSISTANT_DELIVERY_OUTCOMES.pending })
       .onConflictDoNothing({ target: [assistantRuns.organizationId, assistantRuns.queueEventId, assistantRuns.attempt, assistantRuns.operation] }).returning({ id: assistantRuns.id });
-    if (created) return created.id;
+    if (created) {
+      if (operation === ASSISTANT_RUN_OPERATIONS.audioTranscription) await database.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: input.conversationId, occurredAt: new Date().toISOString() })})`);
+      return created.id;
+    }
     const [existing] = await database.select({ id: assistantRuns.id }).from(assistantRuns)
       .where(and(eq(assistantRuns.organizationId, input.organizationId), eq(assistantRuns.queueEventId, input.queueEventId), eq(assistantRuns.attempt, input.attempt), eq(assistantRuns.operation, operation))).limit(1);
     if (!existing) throw new Error('Assistant run could not be created or recovered.');
@@ -191,7 +194,10 @@ export class AssistantRuntimeRepository {
   }
 
   async saveTranscript(organizationId: string, messageId: string, transcriptText: string): Promise<void> {
-    await database.update(messages).set({ transcriptText }).where(and(eq(messages.organizationId, organizationId), eq(messages.id, messageId), eq(messages.direction, 'inbound')));
+    await database.transaction(async (transaction) => {
+      const [updated] = await transaction.update(messages).set({ transcriptText }).where(and(eq(messages.organizationId, organizationId), eq(messages.id, messageId), eq(messages.direction, 'inbound'))).returning({ conversationId: messages.conversationId, occurredAt: messages.occurredAt });
+      if (updated) await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId, conversationId: updated.conversationId, occurredAt: updated.occurredAt.toISOString() })})`);
+    });
   }
 
   async deferEvent(queueEvent: AssistantQueueEventDto): Promise<void> {

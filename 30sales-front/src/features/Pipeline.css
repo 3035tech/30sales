@@ -159,12 +159,70 @@
 }
 
 /* The page owns vertical scrolling; the board only scrolls sideways between stages. */
+.pipeline-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
 .pipeline-board {
   height: auto;
   align-items: start;
 }
+.pipeline-stage-header-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 2px 0;
+  background: var(--app-canvas);
+}
+.pipeline-stage-header-track {
+  display: grid;
+  width: max-content;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(248px, 290px);
+  gap: 12px;
+  will-change: transform;
+}
+.pipeline-stage-header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-bottom-color: #dbe4f0;
+  border-radius: 10px 10px 0 0;
+  background: #fff;
+}
+.pipeline-stage-header h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: #334155;
+  font: 700 var(--font-size-sm) var(--brand-display-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pipeline-stage-header span {
+  display: grid;
+  min-width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
 .pipeline-column {
   align-self: start;
+  border-top: 0;
+  border-radius: 0 0 10px 10px;
 }
 .pipeline-column-cards {
   height: auto;
@@ -189,10 +247,15 @@
 .opportunity-card-compact .pipeline-stage-pill { padding: 2px 6px; }
 
 @media (max-width: 640px) {
+  .pipeline-stage-header-track { grid-auto-columns: minmax(260px, 82vw); gap: 9px; }
   .pipeline-page .leads-heading { align-items: flex-start; }
   .pipeline-page .leads-heading h2 { font-size: var(--font-size-xl); }
   .pipeline-header-actions { flex-wrap: wrap; justify-content: flex-start; }
   .pipeline-header-actions .pipeline-mode-toggle { order: 2; }
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+  .pipeline-stage-header-track { grid-auto-columns: minmax(238px, 270px); }
 }
 
 @media(max-width:640px){.opportunity-modal-panel .pipeline-transition-stage-row,.opportunity-modal-panel .pipeline-conditional-triple{grid-template-columns:1fr}}

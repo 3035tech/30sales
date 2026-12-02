@@ -76,6 +76,8 @@ export function PipelineWorkspace() {
   const [error, setError] = useState('')
   const [dropEvent, setDropEvent] = useState<{ opportunityId: string; stageKey: string } | null>(null)
   const requestRevision = useRef(0)
+  const pipelineBoardRef = useRef<HTMLDivElement>(null)
+  const pipelineStageHeaderTrackRef = useRef<HTMLDivElement>(null)
   const updateBusinessLineFilter = (businessLineId: string) => {
     setSearchParams((current) => { const next = new URLSearchParams(current); if (businessLineId && businessLineId !== 'all') next.set('businessLineId', businessLineId); else next.delete('businessLineId'); return next })
   }
@@ -129,6 +131,12 @@ export function PipelineWorkspace() {
   }
   const visiblePipelines = (pipelines?.pipelines ?? []).filter((pipeline) => selectedBusinessLineId === 'all' || pipeline.businessLineId === selectedBusinessLineId)
   const stageCounts = useMemo(() => Object.fromEntries(stageSettings.stages.map((stage) => [stage.key, summary?.stageCounts.filter((item) => stage.isSystem ? item.stage === stage.stage : item.pipelineStageKey === stage.key).reduce((totalCount, item) => totalCount + item.count, 0) ?? 0])), [stageSettings.stages, summary])
+  const activeStages = stageSettings.stages.filter((stage) => stage.isActive)
+  const syncPipelineStageHeaders = () => {
+    const board = pipelineBoardRef.current
+    const headerTrack = pipelineStageHeaderTrackRef.current
+    if (board && headerTrack) headerTrack.style.transform = `translateX(-${board.scrollLeft}px)`
+  }
   const clearFilters = () => { setSearch(''); setStageFilter(''); setOwnerFilter(''); setDeadlineFilter('any'); if (opportunityId) clearOpportunitySeed() }
 
   return <section className="leads-page pipeline-page">
@@ -144,8 +152,13 @@ export function PipelineWorkspace() {
     {loading && opportunities.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
     {loading && opportunities.length === 0 ? <WorkspaceState kind="loading" message={t('common.loading')} /> : opportunities.length === 0 ? <WorkspaceState kind={error ? 'error' : 'empty'} message={error || (debouncedSearch || stageFilter || ownerFilter || deadlineFilter !== 'any' ? t('pipeline.emptySearch') : t('pipeline.empty'))} detail={error ? undefined : debouncedSearch || stageFilter || ownerFilter || deadlineFilter !== 'any' ? undefined : t('pipeline.emptyHint')}>{error && <Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button>}</WorkspaceState> : mode === 'list' ? <CompactOpportunityTable opportunities={opportunities} stages={stageSettings.stages} pipelines={pipelines?.pipelines ?? []} canManagePipeline={pipelines?.canManage ?? false} assignableClosers={assignableClosers} onUpdated={() => void refresh()} sortBy={sortBy} sortDirection={sortDirection} onSort={(key) => { if (key === sortBy) setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'); else { setSortBy(key); setSortDirection('asc') } }} /> : <>
       <p className="pipeline-drag-hint">{t('pipeline.dragHint')}</p>
-      <div className="pipeline-board">
-      {stageSettings.stages.filter((stage) => stage.isActive).map((stage) => <PipelineColumn key={stage.key} stage={stage} title={stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name ?? t('pipelineWorklist.untitledStage')} count={stageCounts[stage.key] ?? 0} opportunities={opportunities.filter((item) => stage.isSystem ? item.stage === stage.stage : item.stage === 'custom' && item.pipelineStageKey === stage.key)} allStages={stageSettings.stages.filter((item) => item.isActive)} pipelines={pipelines?.pipelines ?? []} canManagePipeline={pipelines?.canManage ?? false} assignableClosers={assignableClosers} onUpdated={() => void refresh()} onDrop={(opportunityId, stageKey) => setDropEvent({ opportunityId, stageKey })} onDropHandled={() => setDropEvent(null)} dropEvent={dropEvent} />)}
+      <div className="pipeline-stage-header-sticky">
+        <div className="pipeline-stage-header-track" ref={pipelineStageHeaderTrackRef}>
+          {activeStages.map((stage) => <div className="pipeline-stage-header" key={stage.key}><h3 id={`pipeline-stage-${stage.key}`}>{stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name ?? t('pipelineWorklist.untitledStage')}</h3><span>{stageCounts[stage.key] ?? 0}</span></div>)}
+        </div>
+      </div>
+      <div className="pipeline-board" ref={pipelineBoardRef} onScroll={syncPipelineStageHeaders}>
+      {activeStages.map((stage) => <PipelineColumn key={stage.key} stage={stage} count={stageCounts[stage.key] ?? 0} opportunities={opportunities.filter((item) => stage.isSystem ? item.stage === stage.stage : item.stage === 'custom' && item.pipelineStageKey === stage.key)} allStages={activeStages} pipelines={pipelines?.pipelines ?? []} canManagePipeline={pipelines?.canManage ?? false} assignableClosers={assignableClosers} onUpdated={() => void refresh()} onDrop={(opportunityId, stageKey) => setDropEvent({ opportunityId, stageKey })} onDropHandled={() => setDropEvent(null)} dropEvent={dropEvent} />)}
       </div>
     </>}
     {mode === 'board' && hasMore && <Button className="pipeline-load-more" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? t('common.loading') : t('pipeline.loadMore')}</Button>}
@@ -202,11 +215,10 @@ function OpportunityContactLinks({ email, phone, emailLabel, phoneLabel }: { ema
   </span>
 }
 
-function PipelineColumn({ stage, title, count, opportunities, allStages, pipelines, canManagePipeline, assignableClosers, onUpdated, onDrop, onDropHandled, dropEvent }: { stage: PipelineStageDto; title: string; count: number; opportunities: OpportunityDto[]; allStages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; onDrop: (opportunityId: string, stageKey: string) => void; onDropHandled: () => void; dropEvent: { opportunityId: string; stageKey: string } | null }) {
+function PipelineColumn({ stage, count, opportunities, allStages, pipelines, canManagePipeline, assignableClosers, onUpdated, onDrop, onDropHandled, dropEvent }: { stage: PipelineStageDto; count: number; opportunities: OpportunityDto[]; allStages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; onDrop: (opportunityId: string, stageKey: string) => void; onDropHandled: () => void; dropEvent: { opportunityId: string; stageKey: string } | null }) {
   const { t } = useTranslation()
   const [dragOver, setDragOver] = useState(false)
-  return <section className={`pipeline-column${dragOver ? ' drag-over' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragOver(true) }} onDragLeave={(event) => { const target = event.relatedTarget; if (!(target instanceof Node && event.currentTarget.contains(target))) setDragOver(false) }} onDrop={(event) => { event.preventDefault(); setDragOver(false); const opportunityId = event.dataTransfer.getData('text/opportunity-id'); if (opportunityId) onDrop(opportunityId, stage.key) }}>
-    <header><h3>{title}</h3><span>{count}</span></header>
+  return <section className={`pipeline-column${dragOver ? ' drag-over' : ''}`} aria-labelledby={`pipeline-stage-${stage.key}`} onDragOver={(event) => { event.preventDefault(); setDragOver(true) }} onDragLeave={(event) => { const target = event.relatedTarget; if (!(target instanceof Node && event.currentTarget.contains(target))) setDragOver(false) }} onDrop={(event) => { event.preventDefault(); setDragOver(false); const opportunityId = event.dataTransfer.getData('text/opportunity-id'); if (opportunityId) onDrop(opportunityId, stage.key) }}>
     <div className="pipeline-column-cards">
       {opportunities.map((opportunity) => <OpportunityCard key={opportunity.id} opportunity={opportunity} stages={allStages} pipelines={pipelines} canManagePipeline={canManagePipeline} assignableClosers={assignableClosers} onUpdated={onUpdated} drop={dropEvent} onDropHandled={onDropHandled} />)}
       {count === 0 && <p className="pipeline-column-empty">{t('pipeline.noDeals')}</p>}

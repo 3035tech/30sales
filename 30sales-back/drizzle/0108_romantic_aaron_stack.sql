@@ -1,0 +1,1 @@
+ALTER TABLE "conversations" ADD CONSTRAINT "conversations_assistant_follow_up_pair_check" CHECK (("conversations"."assistant_follow_up_title" is null) = ("conversations"."assistant_follow_up_due_at" is null));

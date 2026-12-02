@@ -1,7 +1,7 @@
-import { Button, CheckboxField, IconButton, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
+import { Button, CalendarField, CheckboxField, IconButton, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { PhoneField } from '../components/ui/PhoneField'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Building2, CalendarClock, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CircleX, ClipboardList, Clock3, Copy, Download, Ellipsis, Eye, Forward, Info, Mail, MessageSquareText, Mic, Paperclip, Pause, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, X } from 'lucide-react'
+import { ArrowLeft, Building2, CalendarClock, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CircleX, ClipboardList, Clock3, Copy, Download, Ellipsis, Eye, Forward, Info, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type ConversationDto, type MessageAttachmentDto, type MessageDto } from '../lib/api'
@@ -478,6 +478,15 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [opportunityGenerating, setOpportunityGenerating] = useState(false)
   const [opportunitySaving, setOpportunitySaving] = useState(false)
   const [opportunityError, setOpportunityError] = useState('')
+  const [followUpOpen, setFollowUpOpen] = useState(false)
+  const [followUpRequestKey, setFollowUpRequestKey] = useState('')
+  const [followUpTitle, setFollowUpTitle] = useState('')
+  const [followUpDueAt, setFollowUpDueAt] = useState('')
+  const [followUpSummary, setFollowUpSummary] = useState('')
+  const [followUpSummaryLoading, setFollowUpSummaryLoading] = useState(false)
+  const [followUpSummaryError, setFollowUpSummaryError] = useState(false)
+  const [followUpSaving, setFollowUpSaving] = useState(false)
+  const [followUpError, setFollowUpError] = useState('')
   const refreshSequence = useRef(0)
   const readCursorKey = useRef('')
   const skipUnreadAutoSelect = useRef(false)
@@ -1119,6 +1128,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setLeadSearch(''); setLeadOptions([]); setReconcileLeadId(''); setReconcileLead(null)
     setOpportunitySummary(''); setOpportunityFacts([]); setOpportunityUnknowns([]); setOpportunityNextAction(''); setOpportunityDueAt(''); setOpportunityError(''); setOpportunityOpen(true)
   }
+  const openFollowUp = () => {
+    if (!selected) return
+    setFollowUpRequestKey(crypto.randomUUID())
+    setFollowUpTitle(t('inbox.followUp.defaultTitle')); setFollowUpDueAt(''); setFollowUpSummary(''); setFollowUpSummaryError(false); setFollowUpError(''); setFollowUpOpen(true)
+  }
   useEffect(() => {
     if ((!reconcileOpen && !opportunityOpen) || leadSearch.trim().length < 2) { setLeadOptions([]); setLeadSearchLoading(false); setLeadSearchFailed(false); return }
     let active = true
@@ -1126,6 +1140,15 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     const timer = window.setTimeout(() => { void api.leads.listPage({ businessLineId: selected?.businessLineId ?? undefined, search: leadSearch.trim(), limit: 10, offset: 0 }).then((result) => { if (active) setLeadOptions(result.data.map((lead) => ({ id: lead.id, accountName: lead.accountName, contactName: lead.contactName, phone: lead.phone }))) }).catch(() => { if (active) { setLeadOptions([]); setLeadSearchFailed(true) } }).finally(() => { if (active) setLeadSearchLoading(false) }) }, 250)
     return () => { active = false; window.clearTimeout(timer) }
   }, [reconcileOpen, opportunityOpen, leadSearch, selected?.businessLineId])
+  const generateFollowUpSummary = async () => {
+    if (!selected || (!isPlatformOrganizationContext && selected.ownerUserId !== currentUserId && selected.automationMode !== 'assistant')) return
+    setFollowUpSummaryLoading(true); setFollowUpSummaryError(false)
+    try {
+      const result = await api.agents.assistConversation(selected.id, { mode: ASSISTANT_CONVERSATION_ASSIST_MODE.summary })
+      setFollowUpSummary(result.summary)
+    } catch { setFollowUpSummaryError(true) }
+    finally { setFollowUpSummaryLoading(false) }
+  }
   const generateOpportunityContext = async () => {
     if (!selected) return
     setOpportunityGenerating(true); setOpportunityError('')
@@ -1144,6 +1167,18 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       setOpportunityOpen(false); await refresh()
     } catch (error) { setOpportunityError(error instanceof ApiError && error.code === 'CONVERSATION_OPPORTUNITY_CONFLICT' ? t('inbox.opportunityCreation.conflict') : t('inbox.opportunityCreation.failed')) }
     finally { setOpportunitySaving(false) }
+  }
+  const saveFollowUp = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!selected || !followUpTitle.trim() || !followUpDueAt) return
+    setFollowUpSaving(true); setFollowUpError('')
+    try {
+      await api.inbox.createFollowUp(selected.id, { requestKey: followUpRequestKey || crypto.randomUUID(), title: followUpTitle.trim(), dueAt: new Date(followUpDueAt).toISOString(), ...(followUpSummary.trim() ? { conversationSummary: followUpSummary.trim() } : {}) })
+      setFollowUpOpen(false)
+      await refresh()
+    } catch (error) {
+      setFollowUpError(error instanceof ApiError && error.code === 'LEAD_NOT_FOUND' ? t('inbox.followUp.leadMissing') : error instanceof ApiError && error.code === 'LEAD_SELECTION_REQUIRED' ? t('inbox.followUp.multipleLeads') : t('inbox.followUp.failed'))
+    } finally { setFollowUpSaving(false) }
   }
   const saveContactReconciliation = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -1248,6 +1283,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
           </dl></section>
           {selected.conversationType !== 'group' && <Button type="button" onClick={openContactDetailsEdit}>{t('inbox.contactNameEdit.action')}</Button>}
           {canManageSelected && <Button type="button" onClick={openContactReconciliation}>{t('inbox.contactReconciliation.action')}</Button>}
+          {selected.conversationType === 'direct' && (canManageSelected || selected.automationMode === 'assistant') && <Button type="button" onClick={openFollowUp}><CalendarClock size={15} aria-hidden="true" />{t('inbox.followUp.action')}</Button>}
           {canManageSelected && <Button type="button" onClick={openOpportunityCreation}><Sparkles size={15} aria-hidden="true" />{t('inbox.opportunityCreation.action')}</Button>}
           <section className="inbox-contact-section"><h4>{t('inbox.leadContext')}</h4><dl>
             <div><dt>{t('inbox.leadStatus')}</dt><dd>{selected.lead ? t(`leadStatuses.${selected.lead.status}`, { defaultValue: selected.lead.status }) : t('inbox.noLead')}</dd></div>
@@ -1267,11 +1303,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             <Button type="button" variant="quiet" className="inbox-context-toggle" aria-controls="inbox-contact-context" aria-expanded={contactContextOpen} onClick={() => setContactContextOpen((open) => !open)}><UserRound size={15} />{t('inbox.leadDetails')}</Button>
             {(!selected.ownerUserId || selected.ownerUserId === currentUserId || isPlatformOrganizationContext) && assignees.length > 0 && <><label className="inbox-assignee-select"><span>{t('inbox.assignTo')}</span><SelectField value={assigneeTarget} onChange={(event) => setAssigneeTarget(event.target.value)} disabled={controlling}><option value="" disabled>{t('inbox.selectAssignee')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label><Button type="button" variant="primary" disabled={controlling || !assigneeTarget} onClick={() => void controlConversation('assign')}>{t('inbox.assign')}</Button></>}
             {!selected.ownerUserId && <Button type="button" variant="primary" disabled={controlling} onClick={() => void controlConversation('claim')}>{controlling ? t('inbox.claiming') : t('inbox.claim')}</Button>}
-            {canManageSelected && selected.automationMode === 'human' && <Button type="button" disabled={controlling} onClick={() => void controlConversation('pause')}>{t('inbox.pauseAssistant')}</Button>}
-            {selected.automationMode === 'paused' && selected.assistantResumeAvailable && canManageSelected && <Button type="button" disabled={controlling} onClick={() => void controlConversation('assistant')}>{t('inbox.resumeAssistant')}</Button>}
-            {canManageSelected && <Button type="button" variant="quiet" disabled={controlling} onClick={() => void controlConversation('release')}>{t('inbox.release')}</Button>}
-            {canManageSelected && selected.status !== 'resolved' && <Button type="button" variant="quiet" disabled={controlling} onClick={() => void controlConversation('resolve')}>{t('inbox.resolve')}</Button>}
-            {canManageSelected && selected.status === 'resolved' && <Button type="button" disabled={controlling} onClick={() => void controlConversation('reopen')}>{t('inbox.reopen')}</Button>}
+            {canManageSelected && selected.automationMode === 'human' && <IconButton className="inbox-icon-action" label={t('inbox.pauseAssistant')} disabled={controlling} onClick={() => void controlConversation('pause')}><Pause size={16} aria-hidden="true" /></IconButton>}
+            {selected.automationMode === 'paused' && selected.assistantResumeAvailable && canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.resumeAssistant')} disabled={controlling} onClick={() => void controlConversation('assistant')}><Play size={16} aria-hidden="true" /></IconButton>}
+            {canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.release')} disabled={controlling} onClick={() => void controlConversation('release')}><LogOut size={16} aria-hidden="true" /></IconButton>}
+            {canManageSelected && selected.status !== 'resolved' && <IconButton className="inbox-icon-action" label={t('inbox.resolve')} disabled={controlling} onClick={() => void controlConversation('resolve')}><CheckCheck size={16} aria-hidden="true" /></IconButton>}
+            {canManageSelected && selected.status === 'resolved' && <IconButton className="inbox-icon-action" label={t('inbox.reopen')} disabled={controlling} onClick={() => void controlConversation('reopen')}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
             <span className="tag">{t(`inbox.status.${selected.status}`)}</span></div></header>
           <form className="inbox-message-search" onSubmit={(event) => { event.preventDefault(); setMessageSearch(messageSearchDraft.trim()) }}><label htmlFor="inbox-message-search">{t('inboxSearch.label')}</label><span className="inbox-search-input-wrap"><TextField id="inbox-message-search" value={messageSearchDraft} onChange={(event) => setMessageSearchDraft(event.target.value)} maxLength={200} placeholder={t('inboxSearch.placeholder')} />{messageSearchDraft && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}><X size={15} aria-hidden="true" /></button>}</span><Button type="submit" disabled={messagesLoading}>{t('inboxSearch.search')}</Button>{messageSearch && <Button type="button" onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}>{t('inboxSearch.clear')}</Button>}</form>
           <div className="inbox-messages-container">{selectionMode && <div className="inbox-selection-toolbar" role="toolbar" aria-label={t('inbox.selectionMode')}><strong>{t('inbox.selectedCount', { count: selectedMessageIds.length })}</strong><Button type="button" disabled={!messages.some((message) => selectedMessageIds.includes(message.id) && Boolean(message.bodyText || message.transcriptText))} onClick={() => void copySelectedMessages()}><Copy size={14} />{t('inbox.copySelected')}</Button><Button type="button" disabled={!selectedMessageIds.length || bulkDeletingMessages} onClick={() => void hideSelectedMessages()}><X size={14} />{t('inbox.deleteSelected')}</Button><Button type="button" onClick={() => { setSelectionMode(false); setSelectedMessageIds([]) }}>{t('inbox.cancelSelection')}</Button></div>}<div ref={messagesContainerRef} className="inbox-messages" onScroll={handleMessagesScroll} role="log" aria-label={t('inbox.thread')} aria-relevant="additions text" aria-atomic="false">
@@ -1366,6 +1402,22 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         <label>{t('inbox.opportunityCreation.dueAt')}<input className="inbox-opportunity-due" type="datetime-local" value={opportunityDueAt} onChange={(event) => setOpportunityDueAt(event.target.value)} required /></label>
         {opportunityError && <WorkspaceState kind="error" compact message={opportunityError} />}
         <Button type="submit" disabled={opportunitySaving || !reconcileLeadId || opportunitySummary.trim().length < 10 || opportunityNextAction.trim().length < 3 || !opportunityDueAt}>{opportunitySaving ? t('common.saving') : t('inbox.opportunityCreation.save')}</Button>
+      </form>
+    </Modal>
+    <Modal open={followUpOpen} onOpenChange={(open) => { if (!followUpSaving) setFollowUpOpen(open) }} title={t('inbox.followUp.title')} description={t('inbox.followUp.description')} closeLabel={t('common.close')} className="inbox-follow-up-modal">
+      <form className="inbox-contact-reconcile-form inbox-follow-up-form" onSubmit={(event) => void saveFollowUp(event)}>
+        <p className="inbox-follow-up-note"><MessageSquareText size={17} aria-hidden="true" /><span>{t('inbox.followUp.noOpportunity')}</span></p>
+        <div className="inbox-follow-up-fields">
+          <label>{t('inbox.followUp.actionLabel')}<TextField value={followUpTitle} onChange={(event) => setFollowUpTitle(event.target.value)} minLength={2} maxLength={240} required /></label>
+          <label>{t('inbox.followUp.dueAt')}<CalendarField mode="datetime-local" value={followUpDueAt} onValueChange={setFollowUpDueAt} required /></label>
+        </div>
+        <section className="inbox-follow-up-summary" aria-label={t('inbox.followUp.summaryLabel')}>
+          <div className="inbox-follow-up-summary-heading"><div><strong>{t('inbox.followUp.summaryLabel')}</strong><small>{t('inbox.followUp.summaryHint')}</small></div>{(canManageSelected || selected?.automationMode === 'assistant') && <Button type="button" disabled={followUpSummaryLoading} onClick={() => void generateFollowUpSummary()}><Sparkles size={14} aria-hidden="true" />{followUpSummaryLoading ? t('inbox.followUp.generatingSummary') : t('inbox.followUp.generateSummary')}</Button>}</div>
+          <TextareaField aria-label={t('inbox.followUp.summaryLabel')} value={followUpSummary} onChange={(event) => setFollowUpSummary(event.target.value)} maxLength={8000} rows={4} />
+        </section>
+        {followUpSummaryError && <WorkspaceState kind="error" compact message={t('inbox.followUp.summaryFailed')} />}
+        {followUpError && <WorkspaceState kind="error" compact message={followUpError} />}
+        <div className="inbox-contact-reconcile-actions"><Button type="button" disabled={followUpSaving || followUpSummaryLoading} onClick={() => setFollowUpOpen(false)}>{t('common.cancel')}</Button><Button type="submit" className="primary" disabled={followUpSaving || followUpSummaryLoading || !followUpTitle.trim() || !followUpDueAt}>{followUpSaving ? t('common.saving') : t('inbox.followUp.save')}</Button></div>
       </form>
     </Modal>
     <Modal open={assistantConsultOpen} onOpenChange={setAssistantConsultOpen} title={t('inboxComposer.assistantConsult.title')} description={t('inboxComposer.assistantConsult.description')} closeLabel={t('common.close')} className="inbox-assistant-consult-modal">

@@ -54,6 +54,7 @@ export const inboxApi = {
       return request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages/media`, messageSchema, { method: 'POST', body: form });
     },
     sendContactMessage: (conversationId: string, input: { fullName: string; phoneNumber: string; organization?: string; email?: string; url?: string; idempotencyKey: string }) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages/contact`, messageSchema, { method: 'POST', body: JSON.stringify(input) }),
+    createFollowUp: (conversationId: string, input: { requestKey: string; title: string; dueAt: string; conversationSummary?: string }) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/follow-up`, z.object({ taskId: z.string().uuid(), leadId: z.string().uuid(), created: z.boolean() }), { method: 'POST', body: JSON.stringify(input) }),
     addNote: (conversationId: string, input: { bodyText: string; idempotencyKey: string }) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/notes`, messageSchema, { method: 'POST', body: JSON.stringify(input) }),
     addTag: (conversationId: string, name: string, color: string) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/tags`, conversationTagSchema, { method: 'POST', body: JSON.stringify({ name, color }) }),
     removeTag: (conversationId: string, tagId: string) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/tags/${encodeURIComponent(tagId)}`, z.object({ success: z.boolean() }), { method: 'DELETE' }),

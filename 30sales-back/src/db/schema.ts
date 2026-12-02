@@ -4,7 +4,7 @@ import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgEnu
 import { invitation as authInvitation, member as authMember, organization as authOrganization, user as authUser } from './auth-schema';
 import { ACCOUNT_INDUSTRIES, ACCOUNT_MARKET_SEGMENTS } from '../accounts/accounts.constants';
 import { ASSISTANT_DELIVERY_OUTCOME_VALUES, ASSISTANT_INTENT_VALUES, ASSISTANT_PRICING_VERSION, ASSISTANT_RUN_OPERATION_VALUES, ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUN_PROVIDER_VALUES, ASSISTANT_RUN_STATUS_VALUES, ASSISTANT_RUNTIME_PROVIDER, ASSISTANT_STOP_REASON_VALUES } from '../agents/assistant-runtime.constants';
-import { CONTACT_OUTREACH_BASES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISIONS, LEAD_QUALIFICATION_FACT_CONFIDENCE_MAX, LEAD_QUALIFICATION_FACT_CONFIDENCE_MIN, LEAD_QUALIFICATION_FACT_MAX_KEY_LENGTH, LEAD_QUALIFICATION_FACT_MAX_VALUE_LENGTH, LEAD_QUALIFICATION_FACT_MIN_KEY_LENGTH, LEAD_QUALIFICATION_FACT_MIN_VALUE_LENGTH, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_SOURCES, LEAD_QUALIFICATION_FACT_STATE, LEAD_QUALIFICATION_FACT_STATES } from '../leads/constants';
+import { CONTACT_OUTREACH_BASES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISIONS, LEAD_QUALIFICATION_FACT_CONFIDENCE_MAX, LEAD_QUALIFICATION_FACT_CONFIDENCE_MIN, LEAD_QUALIFICATION_FACT_MAX_KEY_LENGTH, LEAD_QUALIFICATION_FACT_MAX_VALUE_LENGTH, LEAD_QUALIFICATION_FACT_MIN_KEY_LENGTH, LEAD_QUALIFICATION_FACT_MIN_VALUE_LENGTH, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_SOURCES, LEAD_QUALIFICATION_FACT_STATE, LEAD_QUALIFICATION_FACT_STATES, TASK_TYPES } from '../leads/constants';
 import { CAMPAIGN_DRAFT_STATUSES, CAMPAIGN_OPENING_MESSAGE_DEFAULT } from '../campaigns/campaigns.constants';
 import { CHANNEL_ASSISTANT_SCHEDULE_MODES, CHANNEL_CONNECTION_STATUSES, CHANNEL_DAILY_LIMIT_TIME_ZONE_DEFAULT, CHANNEL_DAILY_MESSAGE_LIMIT_DEFAULT, CHANNEL_OPERATION_MODES } from '../channels/channels.constants';
 import { BUSINESS_LINE_STATUSES } from '../business-lines/business-lines.constants';
@@ -22,6 +22,7 @@ export const campaignDraftStatus = pgEnum('campaign_draft_status', CAMPAIGN_DRAF
 export const accountMarketSegment = pgEnum('account_market_segment', ACCOUNT_MARKET_SEGMENTS);
 export const accountIndustry = pgEnum('account_industry', ACCOUNT_INDUSTRIES);
 export const taskStatus = pgEnum('task_status', ['open', 'completed', 'cancelled']);
+export const taskType = pgEnum('task_type', TASK_TYPES);
 export const opportunityStage = pgEnum('opportunity_stage', ['qualification', 'closer_contact_pending', 'discovery_scheduled', 'discovery_done', 'solution_confirmed', 'proposal_preparing', 'proposal_sent', 'negotiation', 'won', 'lost', 'custom']);
 export const opportunityCreationMode = pgEnum('opportunity_creation_mode', OPPORTUNITY_CREATION_MODES);
 export const handoffStatus = pgEnum('handoff_status', ['requested', 'accepted', 'returned', 'cancelled']);
@@ -248,8 +249,11 @@ export const tasks = pgTable('tasks', {
   id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
   organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
   leadId: uuid('lead_id').notNull(),
+  sourceConversationId: uuid('source_conversation_id'),
   title: text('title').notNull(),
+  conversationSummary: text('conversation_summary'),
   dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+  type: taskType('type').default('general').notNull(),
   status: taskStatus('status').default('open').notNull(),
   createdByUserId: uuid('created_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
   assignedToUserId: uuid('assigned_to_user_id').references(() => authUser.id, { onDelete: 'restrict' }),
@@ -260,10 +264,13 @@ export const tasks = pgTable('tasks', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   foreignKey({ name: 'tasks_lead_tenant_fk', columns: [table.leadId, table.organizationId], foreignColumns: [leads.id, leads.organizationId] }).onDelete('cascade'),
+  foreignKey({ name: 'tasks_source_conversation_tenant_fk', columns: [table.sourceConversationId, table.organizationId], foreignColumns: [conversations.id, conversations.organizationId] }),
   unique('tasks_id_organization_unique').on(table.id, table.organizationId),
   check('tasks_completion_result_check', sql`${table.completionResult} is null or ${table.completionResult} in ('completed', 'contacted', 'no_response', 'follow_up')`),
   index('tasks_org_status_due_idx').on(table.organizationId, table.status, table.dueAt),
+  index('tasks_org_type_status_due_idx').on(table.organizationId, table.type, table.status, table.dueAt),
   index('tasks_org_lead_status_idx').on(table.organizationId, table.leadId, table.status),
+  index('tasks_org_source_conversation_idx').on(table.organizationId, table.sourceConversationId),
   index('tasks_org_assignee_status_due_idx').on(table.organizationId, table.assignedToUserId, table.status, table.dueAt),
 ]);
 
@@ -680,6 +687,8 @@ export const conversations = pgTable('conversations', {
   assistantUnknowns: jsonb('assistant_unknowns').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
   assistantNextStep: text('assistant_next_step'),
   assistantQualificationUpdatedAt: timestamp('assistant_qualification_updated_at', { withTimezone: true }),
+  assistantFollowUpTitle: text('assistant_follow_up_title'),
+  assistantFollowUpDueAt: timestamp('assistant_follow_up_due_at', { withTimezone: true }),
   lastMessageAt: timestamp('last_message_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -692,6 +701,7 @@ export const conversations = pgTable('conversations', {
   unique('conversations_provider_external_unique').on(table.organizationId, table.provider, table.externalConversationId),
   check('conversations_automation_mode_check', sql`${table.automationMode} in ('assistant', 'human', 'paused')`),
   check('conversations_type_check', sql`${table.conversationType} in ('direct', 'group')`),
+  check('conversations_assistant_follow_up_pair_check', sql`(${table.assistantFollowUpTitle} is null) = (${table.assistantFollowUpDueAt} is null)`),
   index('conversations_org_status_last_message_idx').on(table.organizationId, table.status, table.lastMessageAt),
   index('conversations_org_owner_last_message_idx').on(table.organizationId, table.ownerUserId, table.lastMessageAt),
   index('conversations_org_channel_last_message_idx').on(table.organizationId, table.channelId, table.lastMessageAt),

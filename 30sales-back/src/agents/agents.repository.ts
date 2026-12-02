@@ -8,6 +8,17 @@ import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from './assi
 
 @Injectable()
 export class AgentsRepository {
+  async hasActiveBusinessLine(organizationId: string, businessLineId: string): Promise<boolean> {
+    const [line] = await database.select({ id: businessLines.id }).from(businessLines)
+      .where(and(eq(businessLines.organizationId, organizationId), eq(businessLines.id, businessLineId), eq(businessLines.status, 'active'))).limit(1);
+    return Boolean(line);
+  }
+
+  async recordAssistantProfilePreview(input: { organizationId: string; businessLineId: string; actorUserId: string; correlationId: string | null; direction: 'inbound' | 'outbound'; model: string; promptLength: number; usageInputTokens: number | null; usageOutputTokens: number | null }): Promise<void> {
+    const estimatedCostUsd = input.usageInputTokens !== null && input.usageOutputTokens !== null ? estimateAssistantTokenCostUsd(input.model, input.usageInputTokens, input.usageOutputTokens) : null;
+    await database.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: ASSISTANT_MANUAL_ACTION.profilePreviewed, entityType: 'business_line', entityId: input.businessLineId, correlationId: input.correlationId, afterState: { direction: input.direction, model: input.model, promptLength: input.promptLength, usageInputTokens: input.usageInputTokens, usageOutputTokens: input.usageOutputTokens, estimatedCostUsd, pricingVersion: ASSISTANT_PRICING_VERSION } });
+  }
+
   async recordManualReplyDraft(input: { organizationId: string; conversationId: string; actorUserId: string; correlationId: string | null; model: string; usageInputTokens: number | null; usageOutputTokens: number | null }): Promise<void> {
     const estimatedCostUsd = input.usageInputTokens !== null && input.usageOutputTokens !== null ? estimateAssistantTokenCostUsd(input.model, input.usageInputTokens, input.usageOutputTokens) : null;
     await database.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: ASSISTANT_MANUAL_ACTION.replyDrafted, entityType: 'conversation', entityId: input.conversationId, correlationId: input.correlationId, afterState: { model: input.model, usageInputTokens: input.usageInputTokens, usageOutputTokens: input.usageOutputTokens, estimatedCostUsd, pricingVersion: ASSISTANT_PRICING_VERSION } });

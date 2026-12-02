@@ -1,0 +1,3 @@
+ALTER TABLE "tasks" ADD COLUMN "source_conversation_id" uuid;--> statement-breakpoint
+ALTER TABLE "tasks" ADD CONSTRAINT "tasks_source_conversation_tenant_fk" FOREIGN KEY ("source_conversation_id","organization_id") REFERENCES "public"."conversations"("id","organization_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "tasks_org_source_conversation_idx" ON "tasks" USING btree ("organization_id","source_conversation_id");

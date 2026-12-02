@@ -1,6 +1,6 @@
 import { Button, CheckboxField, IconButton, SelectField, TextareaField, TextField } from '../components/ui/FormControls'
 import { useEffect, useState } from 'react'
-import { ArrowRight, Bot, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
+import { ArrowRight, Bot, Link2, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
@@ -13,7 +13,7 @@ import type { BusinessLineDto } from '../lib/api'
 import './AssistantSettingsWorkspace.css'
 
 export function AssistantSettingsWorkspace() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [settings, setSettings] = useState<AssistantSettingsDto | null>(null)
@@ -32,8 +32,14 @@ export function AssistantSettingsWorkspace() {
   const [profileDraft, setProfileDraft] = useState<Omit<AssistantProfileDto, 'id' | 'availableModels' | 'updatedAt'> | null>(null)
   const [profileEditingId, setProfileEditingId] = useState<string | null>(null)
   const [profileSaving, setProfileSaving] = useState(false)
+  const [profilePreviewing, setProfilePreviewing] = useState(false)
+  const [profilePreview, setProfilePreview] = useState('')
+  const [profilePreviewError, setProfilePreviewError] = useState('')
   const [profileError, setProfileError] = useState('')
   const [profileToDelete, setProfileToDelete] = useState<AssistantProfileDto | null>(null)
+  const [profileToAssign, setProfileToAssign] = useState<AssistantProfileDto | null>(null)
+  const [assignmentChannelId, setAssignmentChannelId] = useState('')
+  const [profileAssignmentSaving, setProfileAssignmentSaving] = useState(false)
   const [profilesLoading, setProfilesLoading] = useState(false)
 
   useEffect(() => { setBusinessLineId(searchParams.get('businessLineId')) }, [searchParams])
@@ -82,6 +88,29 @@ export function AssistantSettingsWorkspace() {
     setProfileEditingId(profile?.id ?? null)
     setProfileDraft(profile ? { businessLineId: profile.businessLineId, direction: profile.direction, name: profile.name, enabled: profile.enabled, model: profile.model, transcribeAudio: profile.transcribeAudio, systemPrompt: profile.systemPrompt } : { businessLineId: businessLineId ?? '', direction: 'inbound', name: '', enabled: false, model: settings?.model ?? 'claude-haiku-5-5', transcribeAudio: false, systemPrompt: '' })
     setProfileError('')
+    setProfilePreview('')
+    setProfilePreviewError('')
+  }
+
+  const updateProfileDraft = (updates: Partial<NonNullable<typeof profileDraft>>) => {
+    setProfileDraft((current) => current ? { ...current, ...updates } : current)
+    setProfilePreview('')
+    setProfilePreviewError('')
+  }
+
+  const previewProfile = async () => {
+    if (!profileDraft || profileDraft.systemPrompt.trim().length < 100 || profilePreviewing) return
+    setProfilePreviewing(true)
+    setProfilePreviewError('')
+    setProfilePreview('')
+    try {
+      const result = await api.agents.previewAssistantProfile({ businessLineId: profileDraft.businessLineId, direction: profileDraft.direction, locale: i18n.language.startsWith('pt') ? 'pt-BR' : 'en', model: profileDraft.model, systemPrompt: profileDraft.systemPrompt })
+      setProfilePreview(result.replyText)
+    } catch (requestError) {
+      setProfilePreviewError(requestError instanceof ApiError && requestError.code === 'ASSISTANT_RUNTIME_NOT_CONFIGURED' ? t('assistantSettings.runtimeMissing') : t('assistantSettings.profilePreviewFailed'))
+    } finally {
+      setProfilePreviewing(false)
+    }
   }
 
   const saveProfile = async (event: React.FormEvent) => {
@@ -117,6 +146,33 @@ export function AssistantSettingsWorkspace() {
     }
   }
 
+  const startProfileAssignment = (profile: AssistantProfileDto) => {
+    const compatibleChannels = lineChannels.filter((channel) => profile.direction === 'inbound' ? channel.operationMode !== 'outbound' : channel.operationMode !== 'inbound')
+    const availableChannels = compatibleChannels.filter((channel) => (profile.direction === 'inbound' ? channel.inboundAssistantProfileId : channel.outboundAssistantProfileId) !== profile.id)
+    setProfileToAssign(profile)
+    setAssignmentChannelId(availableChannels[0]?.id ?? '')
+  }
+
+  const assignProfileToChannel = async () => {
+    if (!profileToAssign || !assignmentChannelId) return
+    const targetChannel = lineChannels.find((channel) => channel.id === assignmentChannelId)
+    if (!targetChannel) return
+    setProfileAssignmentSaving(true)
+    try {
+      const updatedChannel = await api.channels.update(targetChannel.id, profileToAssign.direction === 'inbound'
+        ? { inboundAssistantProfileId: profileToAssign.id }
+        : { outboundAssistantProfileId: profileToAssign.id })
+      setLineChannels((current) => current.map((channel) => channel.id === updatedChannel.id ? updatedChannel : channel))
+      setProfileToAssign(null)
+      setAssignmentChannelId('')
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('assistantSettings.profileAssigned'))
+    } catch {
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSettings.profileAssignmentFailed'))
+    } finally {
+      setProfileAssignmentSaving(false)
+    }
+  }
+
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
     setSaving(true)
@@ -149,6 +205,17 @@ export function AssistantSettingsWorkspace() {
     }
   }
 
+  const assignmentTargetChannel = lineChannels.find((channel) => channel.id === assignmentChannelId)
+  const assignmentTargetProfileId = assignmentTargetChannel && profileToAssign?.direction === 'inbound'
+    ? assignmentTargetChannel.inboundAssistantProfileId
+    : assignmentTargetChannel?.outboundAssistantProfileId ?? null
+  const assignmentTargetProfile = profiles.find((profile) => profile.id === assignmentTargetProfileId)
+  const compatibleAssignmentChannels = profileToAssign ? lineChannels.filter((channel) => {
+    const supportsDirection = profileToAssign.direction === 'inbound' ? channel.operationMode !== 'outbound' : channel.operationMode !== 'inbound'
+    const assignedProfileId = profileToAssign.direction === 'inbound' ? channel.inboundAssistantProfileId : channel.outboundAssistantProfileId
+    return supportsDirection && assignedProfileId !== profileToAssign.id
+  }) : []
+
   return <section className="assistant-settings-page">
     <header className="assistant-settings-heading"><div><p className="eyebrow">{t('assistantSettings.eyebrow')}</p><h2>{t('assistantSettings.title')}</h2><p className="muted">{t('assistantSettings.description')}</p></div></header>
     {loading ? <WorkspaceState kind="loading" message={t('common.loading')} /> : !settings ? <WorkspaceState kind="error" message={error || t('assistantSettings.loadFailed')} /> : <form className="assistant-settings-panel" onSubmit={save}>
@@ -175,20 +242,35 @@ export function AssistantSettingsWorkspace() {
       {lineChannelsLoadFailed && <WorkspaceState kind="error" compact message={t('assistantSettings.profileAssignmentsLoadFailed')} />}
       <div className="assistant-profile-list">{profiles.map((profile) => {
         const assignedChannels = lineChannels.filter((channel) => profile.direction === 'inbound' ? channel.inboundAssistantProfileId === profile.id : channel.outboundAssistantProfileId === profile.id)
-        return <article className="assistant-profile-card" key={profile.id}><div className="assistant-profile-card-info"><div className="assistant-profile-card-heading"><strong>{profile.name}</strong><span className={`assistant-profile-status${profile.enabled ? ' is-enabled' : ''}`}>{profile.enabled ? t('assistantSettings.enabled') : t('assistantSettings.disabled')}</span></div><span>{t(`assistantSettings.${profile.direction}`)}</span><div className="assistant-profile-assigned"><strong>{t('assistantSettings.profileAssignedNumbers')}</strong><div className="assistant-profile-assigned-list">{lineChannelsLoadFailed ? <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileAssignmentsUnavailable')}</span> : assignedChannels.length ? assignedChannels.map((channel) => <span className="assistant-profile-assigned-number" key={channel.id}>{channel.displayName} · {channel.phoneNumber}</span>) : <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileNotAssigned')}</span>}</div></div></div><div className="assistant-profile-actions"><IconButton label={t('assistantSettings.editProfile', { name: profile.name })} onClick={() => startProfile(profile)}><Pencil size={15} /></IconButton><IconButton label={t('assistantSettings.deleteProfile', { name: profile.name })} onClick={() => setProfileToDelete(profile)}><Trash2 size={15} /></IconButton></div></article>
+        return <article className="assistant-profile-card" key={profile.id}><div className="assistant-profile-card-info"><div className="assistant-profile-card-heading"><strong>{profile.name}</strong><span className={`assistant-profile-status${profile.enabled ? ' is-enabled' : ''}`}>{profile.enabled ? t('assistantSettings.enabled') : t('assistantSettings.disabled')}</span></div><span>{t(`assistantSettings.${profile.direction}`)}</span><div className="assistant-profile-assigned"><strong>{t('assistantSettings.profileAssignedNumbers')}</strong><div className="assistant-profile-assigned-list">{lineChannelsLoadFailed ? <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileAssignmentsUnavailable')}</span> : assignedChannels.length ? assignedChannels.map((channel) => <span className="assistant-profile-assigned-number" key={channel.id}>{channel.displayName} · {channel.phoneNumber}</span>) : <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileNotAssigned')}</span>}</div></div></div><div className="assistant-profile-actions"><Button type="button" onClick={() => startProfileAssignment(profile)} disabled={lineChannelsLoadFailed}><Link2 size={15} />{t('assistantSettings.assignNumber')}</Button><IconButton label={t('assistantSettings.editProfile', { name: profile.name })} onClick={() => startProfile(profile)}><Pencil size={15} /></IconButton><IconButton label={t('assistantSettings.deleteProfile', { name: profile.name })} onClick={() => setProfileToDelete(profile)}><Trash2 size={15} /></IconButton></div></article>
       })}</div>
       <Modal open={profileDraft !== null} onOpenChange={(open) => { if (!open) { setProfileDraft(null); setProfileEditingId(null) } }} title={t(profileEditingId ? 'assistantSettings.editProfileTitle' : 'assistantSettings.newProfile')} closeLabel={t('common.close')} className="assistant-profile-modal">
       {profileDraft && <form className="assistant-profile-editor" onSubmit={(event) => void saveProfile(event)}>
-        <label><span>{t('assistantSettings.profileName')}</span><TextField required minLength={2} maxLength={120} value={profileDraft.name} placeholder={t('assistantSettings.profileNamePlaceholder')} onChange={(event) => setProfileDraft({ ...profileDraft, name: event.target.value })} /></label>
-        <label><span>{t('assistantSettings.direction')}</span><SelectField value={profileDraft.direction} onChange={(event) => setProfileDraft({ ...profileDraft, direction: event.target.value as 'inbound' | 'outbound' })}><option value="inbound">{t('assistantSettings.inbound')}</option><option value="outbound">{t('assistantSettings.outbound')}</option></SelectField></label>
-        <label><span>{t('assistantSettings.model')}</span><SelectField value={profileDraft.model} onChange={(event) => setProfileDraft({ ...profileDraft, model: event.target.value })}>{(settings?.availableModels ?? []).map((option) => <option key={option.id} value={option.id}>{option.name} · {option.provider}</option>)}</SelectField></label>
+        <label><span>{t('assistantSettings.profileName')}</span><TextField required minLength={2} maxLength={120} value={profileDraft.name} placeholder={t('assistantSettings.profileNamePlaceholder')} disabled={profilePreviewing} onChange={(event) => updateProfileDraft({ name: event.target.value })} /></label>
+        <label><span>{t('assistantSettings.direction')}</span><SelectField value={profileDraft.direction} disabled={profilePreviewing} onChange={(event) => updateProfileDraft({ direction: event.target.value as 'inbound' | 'outbound' })}><option value="inbound">{t('assistantSettings.inbound')}</option><option value="outbound">{t('assistantSettings.outbound')}</option></SelectField></label>
+        <label><span>{t('assistantSettings.model')}</span><SelectField value={profileDraft.model} disabled={profilePreviewing} onChange={(event) => updateProfileDraft({ model: event.target.value })}>{(settings?.availableModels ?? []).map((option) => <option key={option.id} value={option.id}>{option.name} · {option.provider}</option>)}</SelectField></label>
         <div className="assistant-profile-options">
-          <label className="assistant-profile-check"><CheckboxField checked={profileDraft.enabled} onChange={(event) => setProfileDraft({ ...profileDraft, enabled: event.target.checked })} />{t('assistantSettings.enabled')}</label>
-          <label className="assistant-profile-check"><CheckboxField checked={profileDraft.transcribeAudio} onChange={(event) => setProfileDraft({ ...profileDraft, transcribeAudio: event.target.checked })} />{t('assistantSettings.transcribeAudio')}</label>
+          <label className="assistant-profile-check"><CheckboxField checked={profileDraft.enabled} disabled={profilePreviewing} onChange={(event) => updateProfileDraft({ enabled: event.target.checked })} />{t('assistantSettings.enabled')}</label>
+          <label className="assistant-profile-check"><CheckboxField checked={profileDraft.transcribeAudio} disabled={profilePreviewing} onChange={(event) => updateProfileDraft({ transcribeAudio: event.target.checked })} />{t('assistantSettings.transcribeAudio')}</label>
         </div>
-        <label className="assistant-profile-prompt"><span>{t('assistantSettings.prompt')}</span><small>{t('assistantSettings.profilePromptHint')}</small><TextareaField required={profileDraft.enabled} minLength={profileDraft.enabled ? 100 : undefined} maxLength={ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH} rows={12} value={profileDraft.systemPrompt} onChange={(event) => setProfileDraft({ ...profileDraft, systemPrompt: event.target.value })} /><small className="assistant-profile-prompt-count">{t('assistantSettings.profilePromptCount', { count: profileDraft.systemPrompt.length })}</small></label>
-        <footer><Button type="submit" className="primary" disabled={profileSaving}>{profileSaving ? t('assistantSettings.saving') : <><Save size={15} />{t('assistantSettings.saveProfile')}</>}</Button></footer>
+        <label className="assistant-profile-prompt"><span>{t('assistantSettings.prompt')}</span><small>{t('assistantSettings.profilePromptHint')}</small><TextareaField required={profileDraft.enabled} minLength={profileDraft.enabled ? 100 : undefined} maxLength={ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH} rows={12} value={profileDraft.systemPrompt} disabled={profilePreviewing} onChange={(event) => updateProfileDraft({ systemPrompt: event.target.value })} /><small className="assistant-profile-prompt-count">{t('assistantSettings.profilePromptCount', { count: profileDraft.systemPrompt.length })}</small></label>
+        <div className="assistant-profile-preview-scenario"><Bot size={16} aria-hidden="true" /><p>{t(profileDraft.direction === 'inbound' ? 'assistantSettings.profilePreviewScenarioInbound' : 'assistantSettings.profilePreviewScenarioOutbound')}</p></div>
+        {profilePreview && <section className="assistant-profile-preview" aria-live="polite"><h4><Sparkles size={15} aria-hidden="true" />{t('assistantSettings.profilePreviewResult')}</h4><p>{profilePreview}</p></section>}
+        {profilePreviewError && <div className="assistant-profile-preview-error"><WorkspaceState kind="error" compact message={profilePreviewError} /></div>}
+        <footer><div className="assistant-profile-preview-action"><Button type="button" disabled={profilePreviewing || profileDraft.systemPrompt.trim().length < 100} onClick={() => void previewProfile()}><Sparkles size={15} />{profilePreviewing ? t('assistantSettings.profilePreviewing') : t('assistantSettings.testProfilePrompt')}</Button><small>{t('assistantSettings.profilePreviewHint')}</small></div><Button type="submit" className="primary" disabled={profileSaving || profilePreviewing}>{profileSaving ? t('assistantSettings.saving') : <><Save size={15} />{t('assistantSettings.saveProfile')}</>}</Button></footer>
       </form>}
+      </Modal>
+      <Modal open={profileToAssign !== null} onOpenChange={(open) => { if (!open && !profileAssignmentSaving) { setProfileToAssign(null); setAssignmentChannelId('') } }} title={t('assistantSettings.assignNumberTitle')} closeLabel={t('common.close')} className="assistant-profile-assign-modal">
+        {profileToAssign && <div className="assistant-profile-assign-form">
+          <p>{t('assistantSettings.assignNumberHint', { profile: profileToAssign.name, direction: t(`assistantSettings.${profileToAssign.direction}`) })}</p>
+          {compatibleAssignmentChannels.length ? <label><span>{t('assistantSettings.profileAssignmentChannel')}</span><SelectField value={assignmentChannelId} onChange={(event) => setAssignmentChannelId(event.target.value)}><option value="">{t('assistantSettings.selectProfileNumber')}</option>{compatibleAssignmentChannels.map((channel) => {
+            const assignedProfileId = profileToAssign.direction === 'inbound' ? channel.inboundAssistantProfileId : channel.outboundAssistantProfileId
+            const assignedProfile = profiles.find((profile) => profile.id === assignedProfileId)
+            return <option key={channel.id} value={channel.id}>{channel.displayName} · {channel.phoneNumber}{assignedProfile ? ` · ${t('assistantSettings.replacesProfile', { profile: assignedProfile.name })}` : ''}</option>
+          })}</SelectField></label> : <p className="assistant-profile-assign-empty">{t('assistantSettings.noCompatibleProfileNumbers')}</p>}
+          {assignmentTargetProfile && profileToAssign && assignmentTargetProfile.id !== profileToAssign.id && <p className="assistant-profile-assign-warning">{t('assistantSettings.profileWillBeReplaced', { profile: assignmentTargetProfile.name })}</p>}
+          <footer><Button type="button" onClick={() => void assignProfileToChannel()} className="primary" disabled={!assignmentChannelId || profileAssignmentSaving}>{profileAssignmentSaving ? t('assistantSettings.assigningNumber') : assignmentTargetProfile ? t('assistantSettings.replaceAndAssign') : t('assistantSettings.assignNumber')}</Button></footer>
+        </div>}
       </Modal>
     </section>}
     {!businessLineId && <p className="assistant-profile-empty">{t('assistantSettings.profilesNeedLine')}</p>}

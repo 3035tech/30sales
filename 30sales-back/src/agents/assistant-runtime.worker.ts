@@ -146,7 +146,12 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         return;
       }
       const afterHours = context.hasScheduleException || !isWithinBusinessHours({ timeZone: context.timeZone, businessHours: context.businessHours });
-      const systemPrompt = afterHours ? `${context.systemPrompt}\n\n${AFTER_HOURS_ASSISTANT_GUIDANCE}` : context.systemPrompt;
+      const followUpGuidance = [
+        `The current instant is ${new Date().toISOString()}; interpret callback dates in ${context.timeZone}. A valid proposal needs an exact future local date and time encoded as ISO 8601 with its UTC offset.`,
+        `followUpAvailable=${context.followUpAvailable}. If false, do not promise or create a task; continue the conversation and say a teammate must arrange the callback if needed.`,
+        context.followUpProposal ? `Pending callback proposal awaiting contact confirmation: title=${context.followUpProposal.title}; dueAt=${context.followUpProposal.dueAt}.` : 'There is no pending callback proposal.',
+      ].join(' ');
+      const systemPrompt = `${context.systemPrompt}${afterHours ? `\n\n${AFTER_HOURS_ASSISTANT_GUIDANCE}` : ''}\n\n${followUpGuidance}`;
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.startAssistantRun;
       assistantRunId = await this.repository.startAssistantRun({
         organizationId: context.event.organizationId,
@@ -155,11 +160,11 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         queueEventId: queueEvent.id,
         attempt: queueEvent.attempts,
         modelKey: context.model,
-        promptHash: this.model.promptFingerprint(systemPrompt),
+        promptHash: this.model.promptFingerprint(systemPrompt, true),
       });
       modelStartedAt = Date.now();
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.generateReply;
-      const execution = await this.model.generateReply({ model: context.model, systemPrompt, messages: context.messages });
+      const execution = await this.model.generateAutomatedReply({ model: context.model, systemPrompt, messages: context.messages });
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRun;
       await this.repository.completeAssistantRun({
         organizationId: context.event.organizationId,
@@ -171,6 +176,17 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         stopReason: execution.stopReason,
       });
       assistantModelCompleted = true;
+      if (execution.result.followUp.action === 'confirm' && context.followUpProposal) {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyConversationPreflight;
+        const scheduled = await this.repository.scheduleConfirmedFollowUp({ context, result: execution.result });
+        if (!scheduled) {
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRunDelivery;
+          await this.repository.completeAssistantRunDelivery({ organizationId: context.event.organizationId, runId: assistantRunId, outboundMessageId: null, deliveryState: null, skipped: true });
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeQueueEvent;
+          await this.repository.completeEvent(queueEvent);
+          return;
+        }
+      }
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReply;
       const delivery = await this.repository.sendIfStillAutomated({
         queueEventId: queueEvent.id,

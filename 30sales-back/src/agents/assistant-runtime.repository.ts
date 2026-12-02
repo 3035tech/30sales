@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, closerEventSlaPolicies, closerEvents, conversations, handoffHistory, handoffs, leadContacts, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, userNotifications } from '../db/schema';
+import { accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, closerEventSlaPolicies, closerEvents, conversations, handoffHistory, handoffs, leadContacts, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
 import type { ProviderSendResult } from '../inbox/channel-messaging-adapter';
-import { assistantInboundEventSchema, type AssistantAgentResponseDto, type AssistantInboundEventDto, type AssistantQueueEventDto, type AssistantRuntimeContextDto } from './assistant-runtime.dto';
+import { assistantInboundEventSchema, type AssistantAgentResponseDto, type AssistantInboundEventDto, type AssistantQueueEventDto, type AssistantRuntimeContextDto, type AssistantRuntimeResponseDto } from './assistant-runtime.dto';
 import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { ASSISTANT_DELIVERY_OUTCOMES, ASSISTANT_PRICING_VERSION, ASSISTANT_PROVIDER_DELIVERY_STATES, ASSISTANT_REPLY_IDEMPOTENCY_PREFIX, ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUN_STATUSES, ASSISTANT_RUNTIME_PROCESSING_STAGES, ASSISTANT_RUNTIME_PROVIDER, ASSISTANT_TRANSCRIPTION_PROVIDER, ASSISTANT_UNKNOWN_DELIVERY_STATE, estimateAssistantTokenCostUsd, type AssistantProviderDeliveryState, type AssistantRuntimeProcessingStage, type AssistantStopReason } from './assistant-runtime.constants';
 import { CHANNEL_PROVIDER, CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../channels/channels.constants';
@@ -14,6 +14,10 @@ import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-messag
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
 
 type AgentSendChannel = { channelId: string; provider: AssistantInboundEventDto['provider']; providerChannelId: string; recipientPhone: string; credentials: { ciphertext: string; iv: string; authTag: string } };
+
+function containsEvidence(source: string | null | undefined, quote: string | null): boolean {
+  return Boolean(source?.trim() && quote?.trim() && source.includes(quote.trim()));
+}
 
 @Injectable()
 export class AssistantRuntimeRepository {
@@ -81,8 +85,8 @@ export class AssistantRuntimeRepository {
     if (!payload.success || payload.data.organizationId !== queueEvent.organizationId) return null;
     const event = payload.data;
     const [context] = await database.select({
-      conversationId: conversations.id, channelId: conversations.channelId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId,
-      provider: conversations.provider, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, assistantScheduleMode: messagingChannels.assistantScheduleMode, timeZone: messagingChannels.dailyLimitTimeZone, personPhone: people.phone,
+      conversationId: conversations.id, personId: conversations.personId, channelId: conversations.channelId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId, followUpTitle: conversations.assistantFollowUpTitle, followUpDueAt: conversations.assistantFollowUpDueAt,
+      provider: conversations.provider, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, activityOwnerUserId: messagingChannels.activityOwnerUserId, assistantScheduleMode: messagingChannels.assistantScheduleMode, timeZone: messagingChannels.dailyLimitTimeZone, personPhone: people.phone,
     }).from(conversations)
       .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
       .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
@@ -97,7 +101,26 @@ export class AssistantRuntimeRepository {
       .where(and(eq(agentSettings.organizationId, event.organizationId), eq(agentSettings.businessLineId, context.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
     const [globalAgent] = selectedProfileId || lineAgent ? [] : await database.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)
       .where(and(eq(agentSettings.organizationId, event.organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
-    const agent = profileAgent ?? lineAgent ?? globalAgent;
+    const agent = operationMode === 'outbound' ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
+    const followUpLeads = context.businessLineId && context.personId
+      ? await database.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
+        .where(and(
+          eq(leads.organizationId, event.organizationId),
+          eq(leads.businessLineId, context.businessLineId),
+          or(
+            eq(leads.personId, context.personId),
+            exists(database.select({ id: leadContacts.id }).from(leadContacts).where(and(
+              eq(leadContacts.organizationId, event.organizationId),
+              eq(leadContacts.leadId, leads.id),
+              eq(leadContacts.personId, context.personId),
+            ))),
+          ),
+        )).limit(2)
+      : [];
+    const followUpAssigneeId = followUpLeads.length === 1 ? followUpLeads[0].assignedToUserId ?? context.activityOwnerUserId : null;
+    const followUpAssignee = followUpAssigneeId ? (await database.select({ userId: authMember.userId }).from(authMember)
+      .innerJoin(businessLineMembers, and(eq(businessLineMembers.memberId, authMember.id), eq(businessLineMembers.organizationId, authMember.organizationId)))
+      .where(and(eq(authMember.organizationId, event.organizationId), eq(authMember.userId, followUpAssigneeId), eq(businessLineMembers.businessLineId, context.businessLineId ?? ''))).limit(1))[0] : null;
     const businessHours = await database.select({ dayOfWeek: channelBusinessHours.dayOfWeek, startTime: channelBusinessHours.startTime, endTime: channelBusinessHours.endTime }).from(channelBusinessHours)
       .where(and(eq(channelBusinessHours.organizationId, event.organizationId), eq(channelBusinessHours.channelId, event.channelId)));
     const assistantScheduleMode = channelAssistantScheduleModeSchema.parse(context.assistantScheduleMode);
@@ -132,6 +155,7 @@ export class AssistantRuntimeRepository {
       .where(and(eq(messages.organizationId, event.organizationId), eq(messages.id, event.messageId))).limit(1))[0]?.transcriptText ?? null : null;
     return {
       event, enabled: agent?.enabled ?? false, model: agent?.model ?? 'claude-haiku-5-5', transcribeAudio: agent?.transcribeAudio ?? false, systemPrompt: agent?.systemPrompt ?? '', operationMode, assistantScheduleMode, businessHours, hasScheduleException: scheduleExceptions.some((exception) => exception.localDate === eventLocalDate), timeZone: context.timeZone, automationMode: context.automationMode, ownerUserId: context.ownerUserId,
+      followUpProposal: context.followUpTitle && context.followUpDueAt ? { title: context.followUpTitle, dueAt: context.followUpDueAt.toISOString() } : null, followUpAvailable: Boolean(followUpAssignee),
       recipientPhone: (context.personPhone ?? '').replace(/\D/g, ''), messages: recentMessages,
       audioAttachment: audioAttachment ?? null,
       audioTranscript,
@@ -143,7 +167,7 @@ export class AssistantRuntimeRepository {
       const [conversation] = await transaction.select({ id: conversations.id, channelId: conversations.channelId, personId: conversations.personId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode })
         .from(conversations).where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.channelId, event.channelId))).for('update').limit(1);
       if (!conversation?.personId) return false;
-      const [latestInbound] = await transaction.select({ id: messages.id }).from(messages)
+      const [latestInbound] = await transaction.select({ id: messages.id, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
         .where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, event.conversationId), eq(messages.direction, 'inbound')))
         .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
       if (latestInbound?.id !== event.messageId) return false;
@@ -167,20 +191,56 @@ export class AssistantRuntimeRepository {
       .where(and(eq(outboxEvents.id, queueEvent.id), eq(outboxEvents.organizationId, queueEvent.organizationId), eq(outboxEvents.status, 'pending')));
   }
 
-  async sendIfStillAutomated(input: { queueEventId: string; context: AssistantRuntimeContextDto; result: AssistantAgentResponseDto; setProcessingStage: (stage: AssistantRuntimeProcessingStage) => void; send: (channel: AgentSendChannel) => Promise<ProviderSendResult> }): Promise<{ skipped: true } | { skipped: false; outboundMessageId: string; deliveryState: AssistantProviderDeliveryState }> {
+  async scheduleConfirmedFollowUp(input: { context: AssistantRuntimeContextDto; result: AssistantRuntimeResponseDto }): Promise<boolean> {
+    return database.transaction(async (transaction) => {
+      const event = input.context.event;
+      const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, channelId: conversations.channelId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, pendingTitle: conversations.assistantFollowUpTitle, pendingDueAt: conversations.assistantFollowUpDueAt, activityOwnerUserId: messagingChannels.activityOwnerUserId })
+        .from(conversations).innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+        .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
+        .where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.channelId, event.channelId))).for('update').limit(1);
+      if (!conversation || !conversation.personId || !conversation.businessLineId || !conversation.channelActive || conversation.businessLineStatus !== 'active' || conversation.automationMode !== 'assistant' || conversation.ownerUserId || !conversation.pendingTitle || !conversation.pendingDueAt) return false;
+      const [latestInbound] = await transaction.select({ id: messages.id, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
+        .where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, event.conversationId), eq(messages.direction, 'inbound')))
+        .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
+      if (latestInbound?.id !== event.messageId || input.result.followUp.action !== 'confirm' || !containsEvidence([latestInbound.bodyText, latestInbound.transcriptText].filter(Boolean).join('\n'), input.result.followUp.evidenceQuote)) return false;
+      const dueAt = conversation.pendingDueAt;
+      if (dueAt <= new Date()) return false;
+      const contactLink = exists(transaction.select({ id: leadContacts.id }).from(leadContacts).where(and(eq(leadContacts.organizationId, event.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, conversation.personId))));
+      const matchingLeads = await transaction.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
+        .where(and(eq(leads.organizationId, event.organizationId), eq(leads.businessLineId, conversation.businessLineId), or(eq(leads.personId, conversation.personId), contactLink))).for('update').limit(2);
+      if (matchingLeads.length !== 1) return false;
+      const lead = matchingLeads[0];
+      const assigneeUserId = lead.assignedToUserId ?? conversation.activityOwnerUserId;
+      if (!assigneeUserId) return false;
+      const [lineMember] = await transaction.select({ memberId: authMember.id }).from(authMember)
+        .innerJoin(businessLineMembers, and(eq(businessLineMembers.memberId, authMember.id), eq(businessLineMembers.organizationId, authMember.organizationId)))
+        .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
+        .where(and(eq(authMember.organizationId, event.organizationId), eq(authMember.userId, assigneeUserId), eq(businessLineMembers.businessLineId, conversation.businessLineId), eq(businessLines.status, 'active'))).limit(1);
+      if (!lineMember) return false;
+      const now = new Date();
+      const [task] = await transaction.insert(tasks).values({ organizationId: event.organizationId, leadId: lead.id, sourceConversationId: conversation.id, conversationSummary: input.result.summary, type: 'follow_up', createdByUserId: assigneeUserId, assignedToUserId: assigneeUserId, title: conversation.pendingTitle, dueAt }).returning({ id: tasks.id });
+      await transaction.update(leads).set({ nextActionAt: sql`least(coalesce(${leads.nextActionAt}, ${dueAt}), ${dueAt})`, updatedAt: now }).where(and(eq(leads.id, lead.id), eq(leads.organizationId, event.organizationId)));
+      await transaction.update(conversations).set({ assistantFollowUpTitle: null, assistantFollowUpDueAt: null, updatedAt: now }).where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, event.organizationId)));
+      await transaction.insert(auditEvents).values({ organizationId: event.organizationId, actorType: 'system', action: 'task.created', entityType: 'task', entityId: task.id, afterState: { leadId: lead.id, conversationId: conversation.id, source: 'assistant_confirmed_follow_up', confirmedByMessageId: event.messageId, dueAt: dueAt.toISOString() } });
+      await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: event.organizationId, conversationId: conversation.id, occurredAt: now.toISOString() })})`);
+      return true;
+    });
+  }
+
+  async sendIfStillAutomated(input: { queueEventId: string; context: AssistantRuntimeContextDto; result: AssistantRuntimeResponseDto; setProcessingStage: (stage: AssistantRuntimeProcessingStage) => void; send: (channel: AgentSendChannel) => Promise<ProviderSendResult> }): Promise<{ skipped: true } | { skipped: false; outboundMessageId: string; deliveryState: AssistantProviderDeliveryState }> {
     input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyConversationPreflight);
     return database.transaction(async (transaction) => {
-      const [conversation] = await transaction.select({ id: conversations.id, organizationId: conversations.organizationId, channelId: conversations.channelId, accountId: conversations.accountId, personId: conversations.personId, opportunityId: conversations.opportunityId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId })
+      const [conversation] = await transaction.select({ id: conversations.id, organizationId: conversations.organizationId, channelId: conversations.channelId, accountId: conversations.accountId, personId: conversations.personId, opportunityId: conversations.opportunityId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId, assistantFollowUpTitle: conversations.assistantFollowUpTitle, assistantFollowUpDueAt: conversations.assistantFollowUpDueAt })
         .from(conversations).where(and(eq(conversations.id, input.context.event.conversationId), eq(conversations.organizationId, input.context.event.organizationId))).for('update').limit(1);
       if (!conversation || !conversation.personId || conversation.automationMode !== 'assistant' || conversation.ownerUserId || conversation.channelId !== input.context.event.channelId) return { skipped: true };
 
-      const [latestInbound] = await transaction.select({ id: messages.id }).from(messages)
+      const [latestInbound] = await transaction.select({ id: messages.id, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
         .where(and(eq(messages.organizationId, conversation.organizationId), eq(messages.conversationId, conversation.id), eq(messages.direction, 'inbound')))
         .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
       if (latestInbound?.id !== input.context.event.messageId) return { skipped: true };
 
       input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyChannelPreflight);
-      const [channel] = await transaction.select({ id: messagingChannels.id, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status, operationMode: messagingChannels.operationMode, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, isActive: messagingChannels.isActive, assistantScheduleMode: messagingChannels.assistantScheduleMode, connectionStatus: messagingChannels.connectionStatus, dailyMessageLimit: messagingChannels.dailyMessageLimit, dailyLimitTimeZone: messagingChannels.dailyLimitTimeZone, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag })
+      const [channel] = await transaction.select({ id: messagingChannels.id, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status, operationMode: messagingChannels.operationMode, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, activityOwnerUserId: messagingChannels.activityOwnerUserId, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, isActive: messagingChannels.isActive, assistantScheduleMode: messagingChannels.assistantScheduleMode, connectionStatus: messagingChannels.connectionStatus, dailyMessageLimit: messagingChannels.dailyMessageLimit, dailyLimitTimeZone: messagingChannels.dailyLimitTimeZone, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag })
         .from(messagingChannels)
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(messagingChannels.id, conversation.channelId), eq(messagingChannels.organizationId, conversation.organizationId)))
@@ -195,7 +255,7 @@ export class AssistantRuntimeRepository {
         .where(and(eq(agentSettings.organizationId, conversation.organizationId), eq(agentSettings.businessLineId, channel.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
       const [globalAgent] = selectedProfileId || lineAgent ? [] : await transaction.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)
         .where(and(eq(agentSettings.organizationId, conversation.organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
-      const agent = profileAgent ?? lineAgent ?? globalAgent;
+      const agent = outboundMode ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
       if (!agent?.enabled || agent.model !== input.context.model || agent.systemPrompt !== input.context.systemPrompt) return { skipped: true };
       const [person] = await transaction.select({ phone: people.phone }).from(people).where(and(eq(people.id, conversation.personId), eq(people.organizationId, conversation.organizationId))).limit(1);
       const recipientPhone = (person?.phone ?? '').replace(/\D/g, '');
@@ -212,7 +272,7 @@ export class AssistantRuntimeRepository {
       const sendLocalDate = localDateAt(channel.dailyLimitTimeZone, sendAt);
       const scheduleExceptions = sendLocalDate ? await transaction.select({ localDate: channelAssistantScheduleExceptions.localDate, assistantEnabled: channelAssistantScheduleExceptions.assistantEnabled, startTime: channelAssistantScheduleExceptions.startTime, endTime: channelAssistantScheduleExceptions.endTime, endDayOffset: channelAssistantScheduleExceptions.endDayOffset }).from(channelAssistantScheduleExceptions)
         .where(and(eq(channelAssistantScheduleExceptions.organizationId, conversation.organizationId), eq(channelAssistantScheduleExceptions.channelId, channel.id), gte(channelAssistantScheduleExceptions.localDate, shiftLocalDate(sendLocalDate, -6)), lte(channelAssistantScheduleExceptions.localDate, sendLocalDate))) : [];
-      if (channel.operationMode === 'outbound' || !isAssistantAllowedAt({ mode: channelAssistantScheduleModeSchema.parse(channel.assistantScheduleMode), timeZone: channel.dailyLimitTimeZone, businessHours, scheduleExceptions, at: sendAt })) return { skipped: true };
+      if (!isAssistantAllowedAt({ mode: channelAssistantScheduleModeSchema.parse(channel.assistantScheduleMode), timeZone: channel.dailyLimitTimeZone, businessHours, scheduleExceptions, at: sendAt })) return { skipped: true };
 
       const delivery = await input.send({ channelId: channel.id, provider: channelProviderSchema.parse(channel.provider), providerChannelId: channel.providerChannelId, recipientPhone, credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag } });
       input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyPersistOutbound);
@@ -236,6 +296,16 @@ export class AssistantRuntimeRepository {
         const action = delivery.deliveryState === 'failed' ? 'conversation.assistant_reply_failed' : delivery.deliveryState === 'unknown' ? 'conversation.assistant_reply_delivery_unknown' : 'conversation.assistant_reply_sent';
         await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action, entityType: 'conversation', entityId: conversation.id, afterState: { messageId: message.id, sourceMessageId: input.context.event.messageId, deliveryState: delivery.deliveryState } });
         await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: conversation.organizationId, conversationId: conversation.id, occurredAt: occurredAt.toISOString() })})`);
+        const callback = input.result.followUp;
+        const evidenceText = [latestInbound.bodyText, latestInbound.transcriptText].filter(Boolean).join('\n');
+        if (callback.action === 'propose' && input.context.followUpAvailable && callback.title && callback.dueAt && containsEvidence(evidenceText, callback.evidenceQuote) && new Date(callback.dueAt) > occurredAt && delivery.deliveryState !== 'failed') {
+          const proposedDueAt = new Date(callback.dueAt);
+          await transaction.update(conversations).set({ assistantFollowUpTitle: callback.title, assistantFollowUpDueAt: proposedDueAt, updatedAt: occurredAt }).where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, conversation.organizationId)));
+          await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.assistant_follow_up_proposed', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: input.context.event.messageId, dueAt: proposedDueAt.toISOString() } });
+        } else if (callback.action === 'cancel' && conversation.assistantFollowUpTitle && conversation.assistantFollowUpDueAt && containsEvidence(evidenceText, callback.evidenceQuote) && delivery.deliveryState !== 'failed') {
+          await transaction.update(conversations).set({ assistantFollowUpTitle: null, assistantFollowUpDueAt: null, updatedAt: occurredAt }).where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, conversation.organizationId)));
+          await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.assistant_follow_up_cancelled', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: input.context.event.messageId } });
+        }
       }
       input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyQualificationUpdate);
       await transaction.update(conversations).set({

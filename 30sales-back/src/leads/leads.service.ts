@@ -111,7 +111,7 @@ export class LeadsService {
   }
   async createTask(request: ApiRequestDto, leadId: string, dto: CreateTaskDto): Promise<TaskRecordDto> {
     const context = await this.tenantAccess.require(request, 'create');
-    const task = await this.repository.createTask(new TaskRepositoryCreateDto(context.organizationId, leadId, context.userId, dto.title, new Date(dto.dueAt), this.access(context.organizationId, context.userId, context.role), request.correlationId));
+    const task = await this.repository.createTask(new TaskRepositoryCreateDto(context.organizationId, leadId, context.userId, dto.title, dto.type, new Date(dto.dueAt), this.access(context.organizationId, context.userId, context.role), request.correlationId));
     if (!task) throw new NotFoundException({ code: 'LEAD_NOT_FOUND', message: 'Lead was not found in the active organization.' });
     return task;
   }

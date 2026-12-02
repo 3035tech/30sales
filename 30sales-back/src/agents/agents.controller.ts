@@ -4,7 +4,7 @@ import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AgentsService } from './agents.service';
-import { assistConversationSchema, assistantBusinessLineIdSchema, assistantProfileInputSchema, assistantSettingsInputSchema, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantSettingsInputDto } from './agents.dto';
+import { assistConversationSchema, assistantBusinessLineIdSchema, assistantProfileInputSchema, assistantProfilePreviewInputSchema, assistantSettingsInputSchema, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantProfilePreviewInputDto, type AssistantSettingsInputDto } from './agents.dto';
 
 @Controller('api/v1/agents/assistant')
 export class AgentsController {
@@ -37,6 +37,9 @@ export class AssistantProfilesController {
 
   @Post()
   create(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(assistantProfileInputSchema)) input: AssistantProfileInputDto) { return this.agentsService.saveAssistantProfile(request, input); }
+
+  @Post('preview')
+  preview(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(assistantProfilePreviewInputSchema)) input: AssistantProfilePreviewInputDto) { return this.agentsService.previewAssistantProfile(request, input); }
 
   @Patch(':id')
   update(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(profileIdSchema)) profileId: string, @Body(new ZodValidationPipe(assistantProfileInputSchema)) input: AssistantProfileInputDto) { return this.agentsService.saveAssistantProfile(request, input, profileId); }

@@ -9,6 +9,7 @@ export const SDR_AGENT_KEY = 'assistant' as const;
 export const SDR_ACTIVE_CONVERSATION_STATUSES = ['open', 'pending', 'snoozed'] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 export const LEAD_SOURCES = ['manual', 'import', 'whatsapp', 'referral'] as const;
+export const TASK_TYPES = ['general', 'follow_up', 'call', 'meeting', 'email', 'message', 'research'] as const;
 export const LEAD_SOURCE = { import: 'import' } as const;
 export const SDR_READINESS_BLOCKER = {
   primaryContactMissing: 'primary_contact_missing',

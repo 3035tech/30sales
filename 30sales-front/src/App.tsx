@@ -572,7 +572,7 @@ export default function App() {
           : page === 'inbox' ? <InboxWorkspace initialSearch={inboxSearchSeed} initialConversationId={inboxConversationSeed} onConversationRead={() => requestUnreadConversationRefreshRef.current()} isPlatformOrganizationContext={current?.platformOrganizationContext ?? false} />
           : page === 'leads' ? <LeadsWorkspace initialSearch={leadSearchSeed} onOpenInbox={(conversationId) => navigateToPage('inbox', { businessLineId: null, conversationId })} />
           : page === 'accounts' ? <AccountsWorkspace onOpenLeads={(name) => navigateToPage('leads', { search: name })} canManageSegments={canManageSegments} canUpdateProfile={canUpdateAccountProfile} />
-            : page === 'tasks' ? <TasksWorkspace />
+            : page === 'tasks' ? <TasksWorkspace onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} />
             : page === 'handoffs' ? <HandoffsWorkspace />
               : page === 'pipeline' ? <PipelineWorkspace />
               : page === 'reports' && current?.activeOrganizationId ? <FunnelReportWorkspace organizationId={current.activeOrganizationId} canManageActivity={activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managementRole) => managementRole === role))} />

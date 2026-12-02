@@ -1,9 +1,10 @@
 import { Button, CalendarField, IconButton, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, CalendarClock, Check, ChevronLeft, ChevronRight, CircleAlert, Plus, RefreshCw } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarClock, Check, ChevronLeft, ChevronRight, CircleAlert, MessageSquareText, Plus, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, type LeadDto, type TaskDto } from '../lib/api'
+import { TASK_TYPES } from '../lib/api/contracts'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
@@ -14,7 +15,7 @@ type TaskView = 'overdue' | 'today' | 'upcoming'
 function dayStart(date: Date) { const value = new Date(date); value.setHours(0, 0, 0, 0); return value }
 function addDays(date: Date, days: number) { const value = new Date(date); value.setDate(value.getDate() + days); return value }
 
-export function TasksWorkspace() {
+export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: string) => void }) {
   const { t, i18n } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const taskId = searchParams.get('taskId') ?? undefined
@@ -25,6 +26,7 @@ export function TasksWorkspace() {
   const [offset, setOffset] = useState(0)
   const [pageSize, setPageSize] = useState(25)
   const [search, setSearch] = useState('')
+  const [typeFilter, setTypeFilter] = useState<TaskDto['type'] | ''>('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [sortBy, setSortBy] = useState<'dueAt' | 'title' | 'accountName' | 'contactName'>('dueAt')
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
@@ -39,6 +41,7 @@ export function TasksWorkspace() {
   const [error, setError] = useState('')
   const [leadId, setLeadId] = useState('')
   const [title, setTitle] = useState('')
+  const [taskTypeValue, setTaskTypeValue] = useState<TaskDto['type']>('general')
   const [dueAt, setDueAt] = useState('')
   const [completionTaskId, setCompletionTaskId] = useState('')
   const [completionResult, setCompletionResult] = useState<'completed' | 'contacted' | 'no_response' | 'follow_up'>('completed')
@@ -59,12 +62,12 @@ export function TasksWorkspace() {
     const revision = ++requestRevision.current
     setLoading(true); setError('')
     try {
-      const page = await api.tasks.listPage({ ...(taskId ? { taskId } : { ...range, status: 'open' as const }), businessLineId, search: debouncedSearch || undefined, sortBy, sortDirection, limit: pageSize, offset })
+      const page = await api.tasks.listPage({ ...(taskId ? { taskId } : { ...range, status: 'open' as const }), businessLineId, type: typeFilter || undefined, search: debouncedSearch || undefined, sortBy, sortDirection, limit: pageSize, offset })
       if (revision === requestRevision.current) { setTasks(page.data); setTotal(page.pagination.total); setHasNextPage(page.pagination.hasNextPage) }
     }
     catch { if (revision === requestRevision.current) setError(t('errors.loadTasks')) }
     finally { if (revision === requestRevision.current) setLoading(false) }
-  }, [businessLineId, debouncedSearch, offset, pageSize, range, refreshTick, sortBy, sortDirection, t, taskId])
+  }, [businessLineId, debouncedSearch, offset, pageSize, range, refreshTick, sortBy, sortDirection, t, taskId, typeFilter])
   useEffect(() => { if (taskId) setView('overdue') }, [taskId])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => {
@@ -87,8 +90,8 @@ export function TasksWorkspace() {
     if (isNaN(dueAtDate.getTime())) return
     setSaving(true); setError('')
     try {
-      await api.tasks.create(leadId, { title: title.trim(), dueAt: dueAtDate.toISOString() })
-      setTitle(''); setDueAt(''); setCreateTaskOpen(false); setOffset(0); setRefreshTick((tick) => tick + 1)
+      await api.tasks.create(leadId, { title: title.trim(), type: taskTypeValue, dueAt: dueAtDate.toISOString() })
+      setTitle(''); setTaskTypeValue('general'); setDueAt(''); setCreateTaskOpen(false); setOffset(0); setRefreshTick((tick) => tick + 1)
       notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.created'))
     } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('errors.saveTask')) }
     finally { setSaving(false) }
@@ -118,6 +121,7 @@ export function TasksWorkspace() {
       <div className="task-fields">
         <label>{t('tasks.lead')}<SelectField value={leadId} onChange={(event) => setLeadId(event.target.value)} required disabled={leadsState !== 'ready'}><option value="">{t('tasks.chooseLead')}</option>{leads.map((lead) => <option key={lead.id} value={lead.id}>{lead.accountName}{lead.contactName ? ` — ${lead.contactName}` : ''}</option>)}</SelectField>{leadsState === 'loading' && <small aria-live="polite">{t('common.loading')}</small>}{leadsState === 'error' && <small className="ui-field-error" role="alert">{t('errors.loadLeads')}</small>}{leadsState === 'ready' && leads.length === 0 && <small>{t('tasks.noLeads')}</small>}</label>
         <label>{t('tasks.action')}<TextField value={title} onChange={(event) => setTitle(event.target.value)} minLength={2} maxLength={240} placeholder={t('tasks.actionPlaceholder')} required /></label>
+        <label>{t('tasks.typeLabel')}<SelectField value={taskTypeValue} onChange={(event) => setTaskTypeValue(event.target.value as TaskDto['type'])}>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField></label>
         <label>{t('tasks.dueAt')}<CalendarField mode="datetime-local" value={dueAt} onValueChange={(value) => setDueAt(value)} required /></label>
         <Button className="primary" disabled={saving || leadsState !== 'ready' || !leads.length}>{saving ? t('common.saving') : t('tasks.addTask')}</Button>
       </div>
@@ -126,11 +130,11 @@ export function TasksWorkspace() {
     {error && tasks.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
     <div key={view} className="lead-list-panel task-list" role="tabpanel" aria-label={t(`tasks.${view}`)}>
       <div className="lead-list-toolbar"><div><h3>{t(`tasks.${view}`)}</h3><p>{taskId ? t('tasks.selectedTask') : t('tasks.count', { count: total })}</p></div><CalendarClock size={18} /></div>
-      <div className="task-list-controls"><label>{t('tasks.search')}<TextField type="search" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder={t('tasks.searchHint')} /></label><label>{t('tasks.sortBy')}<SelectField value={sortBy} onChange={(event) => { setSortBy(event.target.value as typeof sortBy); setOffset(0) }}><option value="dueAt">{t('tasks.sort.dueAt')}</option><option value="title">{t('tasks.sort.title')}</option><option value="accountName">{t('tasks.sort.accountName')}</option><option value="contactName">{t('tasks.sort.contactName')}</option></SelectField></label><IconButton className="task-sort-direction" label={t(sortDirection === 'asc' ? 'tasks.sortDescending' : 'tasks.sortAscending')} onClick={() => { setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'); setOffset(0) }}>{sortDirection === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}</IconButton></div>
+      <div className="task-list-controls"><label>{t('tasks.search')}<TextField type="search" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder={t('tasks.searchHint')} /></label><label>{t('tasks.typeLabel')}<SelectField value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value as TaskDto['type'] | ''); setOffset(0) }}><option value="">{t('tasks.allTypes')}</option>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField></label><label>{t('tasks.sortBy')}<SelectField value={sortBy} onChange={(event) => { setSortBy(event.target.value as typeof sortBy); setOffset(0) }}><option value="dueAt">{t('tasks.sort.dueAt')}</option><option value="title">{t('tasks.sort.title')}</option><option value="accountName">{t('tasks.sort.accountName')}</option><option value="contactName">{t('tasks.sort.contactName')}</option></SelectField></label><IconButton className="task-sort-direction" label={t(sortDirection === 'asc' ? 'tasks.sortDescending' : 'tasks.sortAscending')} onClick={() => { setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'); setOffset(0) }}>{sortDirection === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}</IconButton></div>
       {loading && tasks.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
       {loading && tasks.length === 0 ? <WorkspaceState kind="loading" message={t('common.loading')} /> : tasks.length === 0 ? error ? <WorkspaceState kind="error" message={error} /> : <WorkspaceState kind="empty" message={debouncedSearch ? t('tasks.noSearchResults') : t(`tasks.empty.${view}`)} detail={debouncedSearch ? t('tasks.noSearchResultsHint') : t('tasks.emptyHint')} /> : <ul className="task-items">{tasks.map((task) => <li key={task.id} className={view === 'overdue' && task.status === 'open' ? 'overdue' : ''}>
-        <div className="task-time">{view === 'overdue' && task.status === 'open' && <CircleAlert size={15} />}{dateLabel(task.dueAt)}</div><div className="task-copy"><strong>{task.title}</strong><span>{task.accountName} · {task.contactName}</span></div>
-        {task.status !== 'open' ? <span className={`task-status-label is-${task.status}`}>{t(`tasks.status.${task.status}`)}</span> : completionTaskId !== task.id && <IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} onClick={() => { setCompletionTaskId(task.id); setCompletionResult('completed'); setCompletionNote('') }}><Check size={17} /></IconButton>}
+        <div className="task-time">{view === 'overdue' && task.status === 'open' && <CircleAlert size={15} />}{dateLabel(task.dueAt)}</div><div className="task-copy"><div className="task-title-line"><strong>{task.title}</strong><span className={`task-type-badge is-${task.type}`}>{t(`tasks.types.${task.type}`)}</span></div><span>{task.accountName} · {task.contactName}</span>{task.conversationSummary && <p className="task-conversation-summary"><strong>{t('tasks.conversationSummary')}:</strong> {task.conversationSummary}</p>}</div>
+        <div className="task-item-actions">{task.sourceConversationId && <Button type="button" onClick={() => { if (task.sourceConversationId) onOpenInbox(task.sourceConversationId) }}><MessageSquareText size={14} aria-hidden="true" />{t('tasks.openConversation')}</Button>}{task.status !== 'open' ? <span className={`task-status-label is-${task.status}`}>{t(`tasks.status.${task.status}`)}</span> : completionTaskId !== task.id && <IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} onClick={() => { setCompletionTaskId(task.id); setCompletionResult('completed'); setCompletionNote('') }}><Check size={17} /></IconButton>}</div>
         {completionTaskId === task.id && <form className="task-completion-form" onSubmit={(event) => void complete(event, task)}>
           <label>{t('taskCompletion.result')}<SelectField ref={completionSelectRef} value={completionResult} onChange={(event) => setCompletionResult(event.target.value as typeof completionResult)}><option value="completed">{t('taskCompletion.results.completed')}</option><option value="contacted">{t('taskCompletion.results.contacted')}</option><option value="no_response">{t('taskCompletion.results.no_response')}</option><option value="follow_up">{t('taskCompletion.results.follow_up')}</option></SelectField></label>
           <label>{t('taskCompletion.resultNote')}<TextareaField value={completionNote} onChange={(event) => setCompletionNote(event.target.value)} maxLength={2000} /></label>

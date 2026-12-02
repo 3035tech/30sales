@@ -3,7 +3,7 @@ import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/auth
 import { ApiRequestDto } from '../common/api-request.dto';
 import { env } from '../config/env';
 import { TenantAccessService } from '../leads/tenant-access.service';
-import { AssistantProfileDto, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsInputDto, AssistantSettingsRepositoryDto, type AssistConversationInputDto, type AssistantProfileInputDto } from './agents.dto';
+import { AssistantProfileDto, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsInputDto, AssistantSettingsRepositoryDto, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantProfilePreviewInputDto } from './agents.dto';
 import { AgentsRepository } from './agents.repository';
 import { AssistantLanguageModelService } from './assistant-language-model.service';
 import { InboxRepository } from '../inbox/inbox.repository';
@@ -32,8 +32,9 @@ export class AgentsService {
     if (!await this.inboxRepository.canAccessConversationLine(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext)) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'The conversation was not found.' });
     const assistant = await this.repository.loadManualReplyContext(context.organizationId, conversationId);
     if (!assistant) throw new ConflictException({ code: 'ASSISTANT_NOT_AVAILABLE', message: 'The assistant is not enabled for this conversation.' });
-    if (!context.isPlatformOrganizationContext && assistant.ownerUserId !== context.userId) throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can consult the assistant.' });
-    if (!ASSISTANT_MANUAL_CONVERSATION_MODES.includes(assistant.automationMode as (typeof ASSISTANT_MANUAL_CONVERSATION_MODES)[number]) || !ASSISTANT_MANUAL_CONVERSATION_STATUSES.includes(assistant.status as (typeof ASSISTANT_MANUAL_CONVERSATION_STATUSES)[number])) throw new ConflictException({ code: 'CONVERSATION_NOT_HANDED_OFF', message: 'Hand off an active conversation before consulting the assistant.' });
+    const unownedAssistantSummary = input.mode === ASSISTANT_CONVERSATION_ASSIST_MODE.summary && assistant.ownerUserId === null && assistant.automationMode === 'assistant';
+    if (!context.isPlatformOrganizationContext && assistant.ownerUserId !== context.userId && !unownedAssistantSummary) throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can consult the assistant.' });
+    if ((!ASSISTANT_MANUAL_CONVERSATION_MODES.includes(assistant.automationMode as (typeof ASSISTANT_MANUAL_CONVERSATION_MODES)[number]) && !unownedAssistantSummary) || !ASSISTANT_MANUAL_CONVERSATION_STATUSES.includes(assistant.status as (typeof ASSISTANT_MANUAL_CONVERSATION_STATUSES)[number])) throw new ConflictException({ code: 'CONVERSATION_NOT_HANDED_OFF', message: 'Hand off an active conversation before consulting the assistant.' });
     if (!assistant.messages.length) throw new ConflictException({ code: 'CONVERSATION_HISTORY_EMPTY', message: 'The conversation has no messages to review.' });
     let answerText: string;
     let summary: string;
@@ -88,6 +89,25 @@ export class AgentsService {
     if (!profile) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'The active business line was not found in this organization.' });
     if (profile === 'not_found') throw new NotFoundException({ code: 'ASSISTANT_PROFILE_NOT_FOUND', message: 'The assistant profile was not found in this business line.' });
     return profile;
+  }
+
+  async previewAssistantProfile(request: ApiRequestDto, input: AssistantProfilePreviewInputDto): Promise<{ replyText: string }> {
+    const context = await this.tenantAccess.require(request, 'manage', 'integrations');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'BUSINESS_LINE_MANAGEMENT_REQUIRED', message: 'Only organization managers can preview assistant profiles.' });
+    if (!await this.repository.hasActiveBusinessLine(context.organizationId, input.businessLineId)) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'The active business line was not found in this organization.' });
+    if (!env.ANTHROPIC_API_KEY) throw new ConflictException({ code: 'ASSISTANT_RUNTIME_NOT_CONFIGURED', message: 'The Claude API key is not configured on this server.' });
+    const messages = input.locale === 'en'
+      ? input.direction === 'outbound'
+        ? [{ role: 'assistant' as const, content: 'Hi! I am reaching out to introduce a solution that may be relevant to your company.' }, { role: 'user' as const, content: 'Could you explain how it could help my company?' }]
+        : [{ role: 'user' as const, content: 'Hi! I am interested in learning more about your solution. How does it work?' }]
+      : input.direction === 'outbound'
+        ? [{ role: 'assistant' as const, content: 'Olá! Estou entrando em contato para apresentar uma solução que pode fazer sentido para a sua empresa.' }, { role: 'user' as const, content: 'Pode me explicar melhor como isso ajudaria minha empresa?' }]
+        : [{ role: 'user' as const, content: 'Olá! Tenho interesse em conhecer melhor a solução. Como funciona?' }];
+    const execution = await this.model.generateReply({ model: input.model, systemPrompt: `${input.systemPrompt}\n\nEsta é uma prévia com uma conversa fictícia. Gere somente uma resposta sugerida para a última mensagem, sem afirmar que foi enviada. Use apenas fatos presentes nas instruções; se faltarem informações, faça uma pergunta curta.`, messages });
+    const replyText = execution.result.replyText.trim();
+    if (!replyText) throw new ConflictException({ code: 'ASSISTANT_PREVIEW_EMPTY', message: 'The assistant could not prepare a preview.' });
+    await this.repository.recordAssistantProfilePreview({ organizationId: context.organizationId, businessLineId: input.businessLineId, actorUserId: context.userId, correlationId: request.correlationId, direction: input.direction, model: input.model, promptLength: input.systemPrompt.length, usageInputTokens: execution.usageInputTokens, usageOutputTokens: execution.usageOutputTokens });
+    return { replyText };
   }
 
   async deleteAssistantProfile(request: ApiRequestDto, profileId: string): Promise<{ deleted: true }> {

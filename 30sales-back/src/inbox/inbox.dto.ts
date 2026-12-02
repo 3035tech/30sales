@@ -23,9 +23,14 @@ export const createConversationOpportunitySchema = z.object({ requestKey: z.stri
   if (new Date(input.nextActionAt).getTime() <= Date.now()) context.addIssue({ code: 'custom', path: ['nextActionAt'], message: 'Choose a future date and time for the follow-up task.' });
 });
 export type CreateConversationOpportunityInputDto = z.infer<typeof createConversationOpportunitySchema>;
+export const createConversationFollowUpSchema = z.object({ requestKey: z.string().uuid(), title: z.string().trim().min(2).max(240), dueAt: z.string().datetime({ offset: true }), conversationSummary: z.string().trim().max(8000).optional() }).strict().superRefine((input, context) => {
+  if (new Date(input.dueAt).getTime() <= Date.now()) context.addIssue({ code: 'custom', path: ['dueAt'], message: 'Choose a future date and time for the follow-up task.' });
+});
+export type CreateConversationFollowUpInputDto = z.infer<typeof createConversationFollowUpSchema>;
 export const conversationTypingPresenceSchema = z.object({ state: z.enum(['composing', 'paused']) }).strict();
 export type ConversationTypingPresenceInputDto = z.infer<typeof conversationTypingPresenceSchema>;
 export class ConversationOpportunityCreateDto { constructor(readonly organizationId: string, readonly conversationId: string, readonly actorUserId: string, readonly input: CreateConversationOpportunityInputDto, readonly canManageAll: boolean, readonly isPlatformOrganizationContext: boolean, readonly correlationId: string | null) {} }
+export class ConversationFollowUpCreateDto { constructor(readonly organizationId: string, readonly conversationId: string, readonly actorUserId: string, readonly input: CreateConversationFollowUpInputDto, readonly correlationId: string | null, readonly isPlatformOrganizationContext = false) {} }
 export class ConversationContactReconcileDto { constructor(readonly organizationId: string, readonly conversationId: string, readonly actorUserId: string, readonly leadId: string, readonly name: string | undefined, readonly phone: string | undefined, readonly isPrimary: boolean, readonly isInterested: boolean, readonly correlationId: string | null = null, readonly isPlatformOrganizationContext = false) {} }
 export class ConversationContactDetailsUpdateDto { constructor(readonly organizationId: string, readonly conversationId: string, readonly actorUserId: string, readonly name: string, readonly email: string | null, readonly correlationId: string | null = null, readonly isPlatformOrganizationContext = false) {} }
 export class ConversationContactReconcileResultDto { constructor(readonly conversationId: string, readonly leadId: string, readonly accountName: string, readonly contactName: string, readonly phone: string | null) {} }

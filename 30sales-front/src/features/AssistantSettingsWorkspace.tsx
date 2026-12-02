@@ -1,12 +1,13 @@
 import { Button, CheckboxField, IconButton, SelectField, TextareaField, TextField } from '../components/ui/FormControls'
 import { useEffect, useState } from 'react'
-import { ArrowRight, Bot, Link2, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2 } from 'lucide-react'
+import { Bot, Link2, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Modal } from '../components/ui/Modal'
+import { handleTabListKeyDown } from '../components/ui/tabs'
 import { ApiError, api, type AssistantProfileDto, type AssistantSettingsDto, type ChannelDto } from '../lib/api'
 import { ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH } from '../lib/agentConstants'
 import type { BusinessLineDto } from '../lib/api'
@@ -14,7 +15,6 @@ import './AssistantSettingsWorkspace.css'
 
 export function AssistantSettingsWorkspace() {
   const { t, i18n } = useTranslation()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [settings, setSettings] = useState<AssistantSettingsDto | null>(null)
   const [businessLines, setBusinessLines] = useState<BusinessLineDto[]>([])
@@ -41,8 +41,13 @@ export function AssistantSettingsWorkspace() {
   const [assignmentChannelId, setAssignmentChannelId] = useState('')
   const [profileAssignmentSaving, setProfileAssignmentSaving] = useState(false)
   const [profilesLoading, setProfilesLoading] = useState(false)
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'general' | 'profiles'>('general')
 
-  useEffect(() => { setBusinessLineId(searchParams.get('businessLineId')) }, [searchParams])
+  useEffect(() => {
+    const selectedBusinessLineId = searchParams.get('businessLineId')
+    setBusinessLineId(selectedBusinessLineId)
+    if (!selectedBusinessLineId) setActiveSettingsTab('general')
+  }, [searchParams])
 
   useEffect(() => {
     let active = true
@@ -69,6 +74,8 @@ export function AssistantSettingsWorkspace() {
     setLineChannelsLoadFailed(false)
     setProfileDraft(null)
     setProfileEditingId(null)
+    setProfileToAssign(null)
+    setAssignmentChannelId('')
     setProfileError('')
     if (!businessLineId) return () => { active = false }
     setProfilesLoading(true)
@@ -147,10 +154,8 @@ export function AssistantSettingsWorkspace() {
   }
 
   const startProfileAssignment = (profile: AssistantProfileDto) => {
-    const compatibleChannels = lineChannels.filter((channel) => profile.direction === 'inbound' ? channel.operationMode !== 'outbound' : channel.operationMode !== 'inbound')
-    const availableChannels = compatibleChannels.filter((channel) => (profile.direction === 'inbound' ? channel.inboundAssistantProfileId : channel.outboundAssistantProfileId) !== profile.id)
     setProfileToAssign(profile)
-    setAssignmentChannelId(availableChannels[0]?.id ?? '')
+    setAssignmentChannelId('')
   }
 
   const assignProfileToChannel = async () => {
@@ -218,8 +223,13 @@ export function AssistantSettingsWorkspace() {
 
   return <section className="assistant-settings-page">
     <header className="assistant-settings-heading"><div><p className="eyebrow">{t('assistantSettings.eyebrow')}</p><h2>{t('assistantSettings.title')}</h2><p className="muted">{t('assistantSettings.description')}</p></div></header>
+    {!loading && settings && <label className="assistant-settings-scope"><span><strong>{t('assistantSettings.scope')}</strong><SelectField value={businessLineId ?? ''} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineId(nextLineId || null); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('assistantSettings.organizationDefault')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField><small>{settings.inherited ? t('assistantSettings.inherited') : t('assistantSettings.scopeHint')}</small></span></label>}
+    <div className="assistant-settings-tabs" role="tablist" aria-label={t('assistantSettings.tabsLabel')} onKeyDown={handleTabListKeyDown}>
+      <Button type="button" role="tab" id="assistant-settings-tab-general" aria-selected={activeSettingsTab === 'general'} aria-controls="assistant-settings-panel-general" tabIndex={activeSettingsTab === 'general' ? 0 : -1} className={activeSettingsTab === 'general' ? 'is-active' : ''} onClick={() => setActiveSettingsTab('general')}>{t('assistantSettings.generalTab')}</Button>
+      <Button type="button" role="tab" id="assistant-settings-tab-profiles" aria-selected={activeSettingsTab === 'profiles'} aria-controls="assistant-settings-panel-profiles" tabIndex={activeSettingsTab === 'profiles' ? 0 : -1} className={activeSettingsTab === 'profiles' ? 'is-active' : ''} onClick={() => setActiveSettingsTab('profiles')}>{t('assistantSettings.profilesTab')}</Button>
+    </div>
+    <section id="assistant-settings-panel-general" role="tabpanel" aria-labelledby="assistant-settings-tab-general" className="assistant-settings-tab-panel" hidden={activeSettingsTab !== 'general'}>
     {loading ? <WorkspaceState kind="loading" message={t('common.loading')} /> : !settings ? <WorkspaceState kind="error" message={error || t('assistantSettings.loadFailed')} /> : <form className="assistant-settings-panel" onSubmit={save}>
-      <label className="assistant-settings-model"><span><strong>{t('assistantSettings.scope')}</strong><SelectField value={businessLineId ?? ''} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineId(nextLineId || null); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('assistantSettings.organizationDefault')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField><small>{settings.inherited ? t('assistantSettings.inherited') : t('assistantSettings.scopeHint')}</small></span></label>
       <label className="assistant-settings-model"><Bot size={20} /><span><strong>{t('assistantSettings.model')}</strong><SelectField value={model} onChange={(event) => setModel(event.target.value)}>{settings.availableModels.map((option) => <option key={option.id} value={option.id}>{option.name} · {option.provider}</option>)}</SelectField><small>{t('assistantSettings.modelHint')}</small></span></label>
       <label className="assistant-settings-toggle"><CheckboxField checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /><span><strong>{t('assistantSettings.enabled')}</strong><small>{t('assistantSettings.enabledHint')}</small></span></label>
       <label className="assistant-settings-toggle"><CheckboxField checked={transcribeAudio} onChange={(event) => setTranscribeAudio(event.target.checked)} /><span><strong>{t('assistantSettings.transcribeAudio')}</strong><small>{t('assistantSettings.transcribeAudioHint')}</small></span></label>
@@ -229,20 +239,21 @@ export function AssistantSettingsWorkspace() {
       <p className="assistant-settings-runtime">{t(settings?.runtimeAvailable ? 'assistantSettings.runtimeReady' : 'assistantSettings.runtimeMissing')}</p>
       {transcribeAudio && <p className="assistant-settings-runtime">{t(settings.transcriptionAvailable ? 'assistantSettings.transcriptionReady' : 'assistantSettings.transcriptionMissing')}</p>}
     </form>}
-    {businessLineId && <section className="assistant-profile-panel">
+    </section>
+    {businessLineId ? <section id="assistant-settings-panel-profiles" role="tabpanel" aria-labelledby="assistant-settings-tab-profiles" className="assistant-settings-tab-panel assistant-profile-panel" hidden={activeSettingsTab !== 'profiles'}>
       <header><div><h3>{t('assistantSettings.profilesTitle')}</h3><p>{t('assistantSettings.profilesDescription')}</p></div><Button type="button" className="primary" onClick={() => startProfile()}><Plus size={16} />{t('assistantSettings.newProfile')}</Button></header>
       <ol className="assistant-profile-steps" aria-label={t('assistantSettings.profileSetupSteps')}>
         <li><span className="assistant-profile-step-number">1</span><div><strong>{t('assistantSettings.profileStepCreateTitle')}</strong><p>{t('assistantSettings.profileStepCreateHint')}</p></div></li>
-        <li><span className="assistant-profile-step-number">2</span><div><strong>{t('assistantSettings.profileStepAssignTitle')}</strong><p>{t('assistantSettings.profileStepAssignHint')}</p><Button type="button" onClick={() => navigate(`/settings/channels?businessLineId=${encodeURIComponent(businessLineId)}`)}>{t('assistantSettings.openChannels')}<ArrowRight size={15} /></Button></div></li>
+        <li><span className="assistant-profile-step-number">2</span><div><strong>{t('assistantSettings.profileStepAssignTitle')}</strong><p>{t('assistantSettings.profileStepAssignHint')}</p></div></li>
         <li><span className="assistant-profile-step-number">3</span><div><strong>{t('assistantSettings.profileStepRunTitle')}</strong><p>{t('assistantSettings.profileStepRunHint')}</p></div></li>
       </ol>
       {profileError && <WorkspaceState kind="error" compact message={profileError} />}
       {profilesLoading && <WorkspaceState kind="loading" compact message={t('common.loading')} />}
-      {!profilesLoading && profiles.length === 0 && !profileDraft && <p className="assistant-profile-empty">{t('assistantSettings.profilesEmpty')}</p>}
+      {!profilesLoading && !profileError && profiles.length === 0 && !profileDraft && <p className="assistant-profile-empty">{t('assistantSettings.profilesEmpty')}</p>}
       {lineChannelsLoadFailed && <WorkspaceState kind="error" compact message={t('assistantSettings.profileAssignmentsLoadFailed')} />}
       <div className="assistant-profile-list">{profiles.map((profile) => {
         const assignedChannels = lineChannels.filter((channel) => profile.direction === 'inbound' ? channel.inboundAssistantProfileId === profile.id : channel.outboundAssistantProfileId === profile.id)
-        return <article className="assistant-profile-card" key={profile.id}><div className="assistant-profile-card-info"><div className="assistant-profile-card-heading"><strong>{profile.name}</strong><span className={`assistant-profile-status${profile.enabled ? ' is-enabled' : ''}`}>{profile.enabled ? t('assistantSettings.enabled') : t('assistantSettings.disabled')}</span></div><span>{t(`assistantSettings.${profile.direction}`)}</span><div className="assistant-profile-assigned"><strong>{t('assistantSettings.profileAssignedNumbers')}</strong><div className="assistant-profile-assigned-list">{lineChannelsLoadFailed ? <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileAssignmentsUnavailable')}</span> : assignedChannels.length ? assignedChannels.map((channel) => <span className="assistant-profile-assigned-number" key={channel.id}>{channel.displayName} · {channel.phoneNumber}</span>) : <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileNotAssigned')}</span>}</div></div></div><div className="assistant-profile-actions"><Button type="button" onClick={() => startProfileAssignment(profile)} disabled={lineChannelsLoadFailed}><Link2 size={15} />{t('assistantSettings.assignNumber')}</Button><IconButton label={t('assistantSettings.editProfile', { name: profile.name })} onClick={() => startProfile(profile)}><Pencil size={15} /></IconButton><IconButton label={t('assistantSettings.deleteProfile', { name: profile.name })} onClick={() => setProfileToDelete(profile)}><Trash2 size={15} /></IconButton></div></article>
+        return <article className="assistant-profile-card" key={profile.id}><div className="assistant-profile-card-info"><div className="assistant-profile-card-heading"><strong>{profile.name}</strong><span className={`assistant-profile-status${profile.enabled ? ' is-enabled' : ''}`}>{profile.enabled ? t('assistantSettings.enabled') : t('assistantSettings.disabled')}</span></div><span>{t(`assistantSettings.${profile.direction}`)}</span><div className="assistant-profile-assigned"><strong>{t('assistantSettings.profileAssignedNumbers')}</strong><div className="assistant-profile-assigned-list">{lineChannelsLoadFailed ? <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileAssignmentsUnavailable')}</span> : assignedChannels.length ? assignedChannels.map((channel) => <span className="assistant-profile-assigned-number" key={channel.id}>{channel.displayName} · {channel.phoneNumber}</span>) : <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileNotAssigned')}</span>}</div></div></div><div className="assistant-profile-actions"><Button type="button" onClick={() => startProfileAssignment(profile)} disabled={lineChannelsLoadFailed}><Link2 size={15} />{t(assignedChannels.length ? 'assistantSettings.assignAnotherNumber' : 'assistantSettings.assignNumber')}</Button><IconButton label={t('assistantSettings.editProfile', { name: profile.name })} onClick={() => startProfile(profile)}><Pencil size={15} /></IconButton><IconButton label={t('assistantSettings.deleteProfile', { name: profile.name })} onClick={() => setProfileToDelete(profile)}><Trash2 size={15} /></IconButton></div></article>
       })}</div>
       <Modal open={profileDraft !== null} onOpenChange={(open) => { if (!open) { setProfileDraft(null); setProfileEditingId(null) } }} title={t(profileEditingId ? 'assistantSettings.editProfileTitle' : 'assistantSettings.newProfile')} closeLabel={t('common.close')} className="assistant-profile-modal">
       {profileDraft && <form className="assistant-profile-editor" onSubmit={(event) => void saveProfile(event)}>
@@ -272,8 +283,7 @@ export function AssistantSettingsWorkspace() {
           <footer><Button type="button" onClick={() => void assignProfileToChannel()} className="primary" disabled={!assignmentChannelId || profileAssignmentSaving}>{profileAssignmentSaving ? t('assistantSettings.assigningNumber') : assignmentTargetProfile ? t('assistantSettings.replaceAndAssign') : t('assistantSettings.assignNumber')}</Button></footer>
         </div>}
       </Modal>
-    </section>}
-    {!businessLineId && <p className="assistant-profile-empty">{t('assistantSettings.profilesNeedLine')}</p>}
+    </section> : <section id="assistant-settings-panel-profiles" role="tabpanel" aria-labelledby="assistant-settings-tab-profiles" className="assistant-settings-tab-panel" hidden={activeSettingsTab !== 'profiles'}><WorkspaceState kind="empty" message={t('assistantSettings.profilesNeedLine')} /></section>}
     <ConfirmDialog open={profileToDelete !== null} onOpenChange={(open) => { if (!open) setProfileToDelete(null) }} title={t('common.confirmAction')} description={profileToDelete ? t('assistantSettings.deleteProfileConfirm', { name: profileToDelete.name }) : ''} confirmLabel={t('assistantSettings.deleteProfile', { name: profileToDelete?.name ?? '' })} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteProfile} />
   </section>
 }

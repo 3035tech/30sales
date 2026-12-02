@@ -56,7 +56,6 @@ export function ChannelsWorkspace() {
   const apiBaseUrl = (import.meta.env.VITE_API_URL || window.location.origin).replace(/\/+$/, '')
   const [channels, setChannels] = useState<ChannelDto[]>([])
   const [businessLines, setBusinessLines] = useState<Awaited<ReturnType<typeof api.businessLines.list>>['data']>([])
-  const [assistantProfiles, setAssistantProfiles] = useState<Record<string, Awaited<ReturnType<typeof api.agents.listAssistantProfiles>>>>({})
   const [form, setForm] = useState<CreateChannelInput>(emptyForm)
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<SortKey>('displayName')
@@ -156,14 +155,11 @@ export function ChannelsWorkspace() {
   useEffect(() => {
     let active = true
     setLoading(true); setError('')
-    Promise.all([api.channels.list(businessLineId), api.businessLines.list()]).then(async ([channelResult, lineResult]) => {
+    Promise.all([api.channels.list(businessLineId), api.businessLines.list()]).then(([channelResult, lineResult]) => {
       if (!active) return
       setChannels(channelResult)
       const activeLines = lineResult.data.filter((line) => line.status === 'active')
       setBusinessLines(activeLines)
-      const profileResults = await Promise.allSettled(activeLines.map(async (line) => [line.id, await api.agents.listAssistantProfiles(line.id)] as const))
-      if (!active) return
-      setAssistantProfiles(Object.fromEntries(profileResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])))
       setForm((current) => businessLineId && activeLines.some((line) => line.id === businessLineId)
         ? { ...current, businessLineId }
         : current.businessLineId && activeLines.some((line) => line.id === current.businessLineId)
@@ -267,14 +263,6 @@ export function ChannelsWorkspace() {
     setUpdatingId(channel.id); setError('')
     try { await api.channels.update(channel.id, { isActive: !channel.isActive }); setRefresh((version) => version + 1) }
     catch { setError(t('channels.updateFailed')) }
-    finally { setUpdatingId('') }
-  }
-  const updateChannelProfile = async (channel: ChannelDto, direction: 'inbound' | 'outbound', profileId: string) => {
-    setUpdatingId(channel.id); setError('')
-    try {
-      await api.channels.update(channel.id, direction === 'inbound' ? { inboundAssistantProfileId: profileId || null } : { outboundAssistantProfileId: profileId || null })
-      setChannels((current) => current.map((item) => item.id !== channel.id ? item : { ...item, [direction === 'inbound' ? 'inboundAssistantProfileId' : 'outboundAssistantProfileId']: profileId || null }))
-    } catch { setError(t('channels.profileAssignmentFailed')) }
     finally { setUpdatingId('') }
   }
   const deleteChannel = async () => {
@@ -499,16 +487,6 @@ export function ChannelsWorkspace() {
     return counts
   }, { connected: 0, connecting: 0, disconnected: 0, unknown: 0 })
 
-  const renderAssistantProfileAssignments = (channel: ChannelDto) => {
-    const profiles = channel.businessLineId ? assistantProfiles[channel.businessLineId] ?? [] : []
-    if (!channel.businessLineId || (profiles.length === 0 && !channel.inboundAssistantProfileId && !channel.outboundAssistantProfileId)) return null
-    const renderSelect = (direction: 'inbound' | 'outbound', assignedId: string | null) => {
-      const options = profiles.filter((profile) => profile.direction === direction)
-      return <label key={direction}>{t(`channels.${direction}Profile`)}<SelectField value={assignedId ?? ''} disabled={updatingId === channel.id} onChange={(event) => void updateChannelProfile(channel, direction, event.target.value)}><option value="">{t('channels.useLineProfile')}</option>{options.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}{profile.enabled ? '' : ` · ${t('channels.profileDisabled')}`}</option>)}</SelectField></label>
-    }
-    return <details className="channel-profile-assignment"><summary>{t('channels.assistantProfiles')}</summary>{channel.operationMode !== 'outbound' && renderSelect('inbound', channel.inboundAssistantProfileId)}{channel.operationMode !== 'inbound' && renderSelect('outbound', channel.outboundAssistantProfileId)}</details>
-  }
-
   const transferBusinessLine = async () => {
     if (!transferChannel || !transferTargetLineId) return
     setTransferring(true)
@@ -563,7 +541,6 @@ export function ChannelsWorkspace() {
             </DropdownMenuGroup>
             <DropdownMenuGroup className="channel-actions-group">
               <DropdownMenuLabel>{t('channels.channelSettings')}</DropdownMenuLabel>
-              {renderAssistantProfileAssignments(channel)}
               {channel.provider === 'evolution' && channel.isConfigured && <DropdownMenuItem onSelect={() => void discoverInstances(channel)}><Search size={15} aria-hidden="true" /><span>{t('channels.discoverInstances', { name: channel.displayName })}</span></DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => openPolicy(channel)}><Settings2 size={15} aria-hidden="true" /><span>{t('channels.policyConfigure', { name: channel.displayName })}</span></DropdownMenuItem>
               {channel.operationMode !== 'outbound' && <DropdownMenuItem onSelect={() => openScheduleExceptions(channel)}><CalendarClock size={15} aria-hidden="true" /><span>{t('channels.scheduleExceptionsManage', { name: channel.displayName, count: channel.scheduleExceptions.length })}</span></DropdownMenuItem>}

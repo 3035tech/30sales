@@ -44,7 +44,7 @@ export class OutboundAudioTranscriptionWorker implements OnModuleInit, OnModuleD
         return;
       }
       const result = await this.transcription.transcribe({ organizationId: event.organizationId, attachmentId: audio.attachmentId, storageKey: audio.storageKey, mimeType: audio.mimeType, fileName: audio.fileName });
-      await this.repository.completeWithTranscript(event, { organizationId: event.organizationId, conversationId: payload.data.conversationId, messageId: payload.data.messageId, transcriptText: result.text });
+      await this.repository.completeWithTranscript(event, { organizationId: event.organizationId, conversationId: payload.data.conversationId, messageId: payload.data.messageId, transcriptText: result.text, durationSeconds: result.durationSeconds });
     } catch (error) {
       if (!event) {
         this.logger.error(JSON.stringify({ event: 'outbound_audio_transcription', outcome: 'polling_failed', errorType: error instanceof Error ? error.name : 'UNKNOWN' }));

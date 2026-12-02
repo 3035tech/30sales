@@ -22,15 +22,15 @@ const displayValue = (value: string | null | undefined) => {
   return normalized && normalized.toLowerCase() !== 'null' && normalized.toLowerCase() !== 'undefined' ? normalized : null
 }
 
-function TodayActivityMetric({ label, value, goal, tone = 'daily', showGoalHint = true, emphasis = false }: { label: string; value: number; goal: number | null; tone?: 'daily' | 'monthly'; showGoalHint?: boolean; emphasis?: boolean }) {
+function TodayActivityMetric({ label, value, valueLabel, hint, goal, tone = 'daily', showGoalHint = true, emphasis = false }: { label: string; value: number; valueLabel?: string; hint?: string; goal: number | null; tone?: 'daily' | 'monthly'; showGoalHint?: boolean; emphasis?: boolean }) {
   const { t } = useTranslation()
   const progress = goal === null ? null : Math.min(100, value / goal * 100)
   return <div className={`today-activity-metric${tone === 'monthly' ? ' monthly' : ''}${emphasis ? ' emphasis' : ''}`}>
-    <div><span>{label}</span><strong>{value}{goal !== null ? ` / ${goal}` : ''}</strong></div>
+    <div><span>{label}</span><strong>{valueLabel ?? value}{goal !== null ? ` / ${goal}` : ''}</strong></div>
     {goal !== null ? <>
       <div className="today-activity-track" role="progressbar" aria-label={label} aria-valuenow={Math.min(value, goal)} aria-valuemin={0} aria-valuemax={goal}><i style={{ width: `${progress}%` }} /></div>
       <small>{t('dailyActivity.goalProgress', { percent: Math.round(progress ?? 0), remaining: Math.max(0, goal - value) })}</small>
-    </> : showGoalHint ? <small>{t('dailyActivity.goalMissing')}</small> : null}
+    </> : hint ? <small>{hint}</small> : showGoalHint ? <small>{t('dailyActivity.goalMissing')}</small> : null}
   </div>
 }
 
@@ -98,7 +98,7 @@ export function TodayWorkspace({ navigate, userId }: { navigate: Navigate; userI
       <header><div><Target size={18} /><div><h3 id="today-activity-title">{t('dailyActivity.title')}</h3><p>{t('dailyActivity.subtitle')}</p></div></div></header>
       {activityLoading && !activity ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : activityFailed ? <WorkspaceState kind="error" compact message={t('dailyActivity.loadFailed')} /> : activity && activity.points.length ? <div className="today-activity-list">{activity.points.map((point) => <article key={point.channelId}>
         <div className="today-activity-channel"><strong>{point.channelName}</strong><span>{point.phoneNumber}</span></div>
-        <div className="today-activity-metrics"><TodayActivityMetric label={t('dailyActivity.newConversationsToday')} value={point.newConversationsToday} goal={null} showGoalHint={false} emphasis /><TodayActivityMetric label={t('dailyActivity.outboundMessagesToday')} value={point.outboundMessagesToday} goal={null} showGoalHint={false} /><TodayActivityMetric label={t('dailyActivity.contactsToday')} value={point.contactsToday} goal={point.dailyContactGoal} /><TodayActivityMetric label={t('dailyActivity.contactsThisMonth')} value={point.contactsThisMonth} goal={point.monthlyContactGoal} tone="monthly" /></div>
+        <div className="today-activity-metrics"><TodayActivityMetric label={t('dailyActivity.newConversationsToday')} value={point.newConversationsToday} goal={null} showGoalHint={false} emphasis /><TodayActivityMetric label={t('dailyActivity.messagesExchangedToday')} value={point.messagesExchangedToday} goal={null} showGoalHint={false} /><TodayActivityMetric label={t('dailyActivity.outboundAudioToday')} value={point.outboundAudioDurationMsToday} valueLabel={`${new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(point.outboundAudioDurationMsToday / 60000)} ${t('dailyActivity.minutes')}`} hint={point.outboundAudioCountToday === 0 ? t('dailyActivity.noAudioSent') : t('dailyActivity.audioCoverage', { known: point.outboundAudioDurationCountToday, total: point.outboundAudioCountToday })} goal={null} showGoalHint={false} /><TodayActivityMetric label={t('dailyActivity.contactsToday')} value={point.contactsToday} goal={point.dailyContactGoal} /><TodayActivityMetric label={t('dailyActivity.contactsThisMonth')} value={point.contactsThisMonth} goal={point.monthlyContactGoal} tone="monthly" /></div>
       </article>)}</div> : <WorkspaceState kind="empty" compact message={t('dailyActivity.unassigned')} detail={t('dailyActivity.unassignedHint')} />}
       {activity?.points.length ? <p className="today-activity-definition">{t('dailyActivity.definition')}</p> : null}
     </section>

@@ -884,6 +884,7 @@ export const messageAttachments = pgTable('message_attachments', {
   mimeType: text('mime_type'),
   fileName: text('file_name'),
   sizeBytes: integer('size_bytes'),
+  audioDurationMs: integer('audio_duration_ms'),
   sha256: text('sha256'),
   storageKey: text('storage_key'),
   status: mediaAttachmentStatus('status').default('pending').notNull(),

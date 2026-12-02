@@ -27,8 +27,12 @@ export class OutboundAudioTranscriptionRepository {
     return audio ?? null;
   }
 
-  async completeWithTranscript(event: OutboundAudioTranscriptionQueueEvent, input: { organizationId: string; conversationId: string; messageId: string; transcriptText: string }): Promise<void> {
+  async completeWithTranscript(event: OutboundAudioTranscriptionQueueEvent, input: { organizationId: string; conversationId: string; messageId: string; transcriptText: string; durationSeconds: number | null }): Promise<void> {
     return database.transaction(async (transaction) => {
+      if (input.durationSeconds !== null) {
+        await transaction.update(messageAttachments).set({ audioDurationMs: Math.round(input.durationSeconds * 1000), updatedAt: new Date() })
+          .where(and(eq(messageAttachments.organizationId, input.organizationId), eq(messageAttachments.messageId, input.messageId), eq(messageAttachments.mediaType, 'audio')));
+      }
       const [updated] = await transaction.update(messages).set({ transcriptText: input.transcriptText })
         .where(and(eq(messages.id, input.messageId), eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId), eq(messages.direction, 'outbound'), eq(messages.isDeleted, false)))
         .returning({ id: messages.id, occurredAt: messages.occurredAt });

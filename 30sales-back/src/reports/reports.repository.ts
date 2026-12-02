@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, count, countDistinct, eq, exists, gte, inArray, isNotNull, isNull, lt, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { assistantRuns, businessLineMembers, businessLines, conversations, handoffs, leadStatusHistory, leads, messages, messagingChannels, opportunities, pipelines, pipelineStages } from '../db/schema';
+import { assistantRuns, businessLineMembers, businessLines, conversations, handoffs, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, pipelines, pipelineStages } from '../db/schema';
 import { member, user as authUser } from '../db/auth-schema';
 import { LEAD_STATUS } from '../leads/constants';
 import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
@@ -24,7 +24,8 @@ export class ReportsRepository {
   async dailyActivity(input: DailyActivityRepositoryQueryDto): Promise<DailyActivityReportDto> {
     const priorMessage = alias(messages, 'prior_activity_message');
     const priorConversationMessage = alias(messages, 'prior_conversation_message');
-    const eligibleActivity = (message: typeof messages | typeof priorMessage) => sql`(${message.deliveryState} in ('accepted', 'delivered', 'read') or ${message.providerMetadata}->'evolution'->>'source' = 'provider_echo')`;
+    const eligibleActivity = (message: typeof messages | typeof priorMessage) => sql`((${message.direction} = 'inbound' and ${message.deliveryState} = 'received') or (${message.direction} = 'outbound' and (${message.deliveryState} in ('accepted', 'delivered', 'read') or ${message.providerMetadata}->'evolution'->>'source' = 'provider_echo')))`;
+    const eligibleOutboundActivity = (message: typeof messages | typeof priorMessage) => sql`(${message.direction} = 'outbound' and (${message.deliveryState} in ('accepted', 'delivered', 'read') or ${message.providerMetadata}->'evolution'->>'source' = 'provider_echo'))`;
     const activityDate = (message: typeof messages | typeof priorMessage) => input.date
       ? sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = ${input.date}::date`
       : sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date`;
@@ -32,7 +33,7 @@ export class ReportsRepository {
       ? sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date >= date_trunc('month', ${input.date}::date)::date and (${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date <= ${input.date}::date`
       : sql`(${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date >= date_trunc('month', now() at time zone ${messagingChannels.dailyLimitTimeZone})::date and (${message.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date <= (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date`;
     const priorActivity = exists(database.select({ id: priorMessage.id }).from(priorMessage)
-      .where(and(eq(priorMessage.organizationId, input.organizationId), eq(priorMessage.conversationId, conversations.id), eq(priorMessage.direction, 'outbound'), eq(priorMessage.actorType, 'user'), eligibleActivity(priorMessage), sql`(${priorMessage.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date < (${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`)));
+      .where(and(eq(priorMessage.organizationId, input.organizationId), eq(priorMessage.conversationId, conversations.id), eq(priorMessage.actorType, 'user'), eligibleOutboundActivity(priorMessage), sql`(${priorMessage.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date < (${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`)));
     const priorConversationHistory = exists(database.select({ id: priorConversationMessage.id }).from(priorConversationMessage)
       .where(and(eq(priorConversationMessage.organizationId, input.organizationId), eq(priorConversationMessage.conversationId, conversations.id), inArray(priorConversationMessage.direction, ['inbound', 'outbound']), lt(priorConversationMessage.occurredAt, messages.occurredAt))));
     const rows = await database.select({
@@ -41,12 +42,15 @@ export class ReportsRepository {
       phoneNumber: messagingChannels.phoneNumber,
       ownerUserId: messagingChannels.activityOwnerUserId,
       ownerName: authUser.name,
-      newContacts: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and not ${priorActivity})::int`,
-      continuations: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and ${priorActivity})::int`,
-      contactsToday: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)})::int`,
+      newContacts: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${messages.direction} = 'outbound' and ${messages.actorType} = 'user' and ${eligibleOutboundActivity(messages)} and ${activityDate(messages)} and not ${priorActivity})::int`,
+      continuations: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${messages.direction} = 'outbound' and ${messages.actorType} = 'user' and ${eligibleOutboundActivity(messages)} and ${activityDate(messages)} and ${priorActivity})::int`,
+      contactsToday: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and ${eligibleActivity(messages)})::int`,
       contactsThisMonth: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null)::int`,
-      newConversationsToday: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and not ${priorConversationHistory})::int`,
-      outboundMessagesToday: sql<number>`count(${messages.id}) filter (where ${messages.id} is not null and ${activityDate(messages)})::int`,
+      newConversationsToday: sql<number>`count(distinct ${conversations.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and ${eligibleActivity(messages)} and not ${priorConversationHistory})::int`,
+      messagesExchangedToday: sql<number>`count(${messages.id}) filter (where ${messages.id} is not null and ${activityDate(messages)} and ${eligibleActivity(messages)})::int`,
+      outboundAudioCountToday: sql<number>`count(${messageAttachments.id}) filter (where ${messages.direction} = 'outbound' and ${messageAttachments.mediaType} = 'audio' and ${activityDate(messages)})::int`,
+      outboundAudioDurationCountToday: sql<number>`count(${messageAttachments.id}) filter (where ${messages.direction} = 'outbound' and ${messageAttachments.mediaType} = 'audio' and ${messageAttachments.audioDurationMs} is not null and ${activityDate(messages)})::int`,
+      outboundAudioDurationMsToday: sql<number>`coalesce(sum(${messageAttachments.audioDurationMs}) filter (where ${messages.direction} = 'outbound' and ${messageAttachments.mediaType} = 'audio' and ${activityDate(messages)}), 0)::int`,
       dailyNewContactGoal: messagingChannels.dailyNewContactGoal,
       dailyContinuationGoal: messagingChannels.dailyContinuationGoal,
       dailyContactGoal: messagingChannels.dailyContactGoal,
@@ -57,11 +61,12 @@ export class ReportsRepository {
     }).from(messagingChannels)
       .leftJoin(authUser, eq(authUser.id, messagingChannels.activityOwnerUserId))
       .leftJoin(conversations, and(eq(conversations.organizationId, messagingChannels.organizationId), eq(conversations.channelId, messagingChannels.id), eq(conversations.conversationType, 'direct')))
-      .leftJoin(messages, and(eq(messages.organizationId, conversations.organizationId), eq(messages.conversationId, conversations.id), eq(messages.direction, 'outbound'), eq(messages.actorType, 'user'), eligibleActivity(messages), monthActivityDate(messages)))
+      .leftJoin(messages, and(eq(messages.organizationId, conversations.organizationId), eq(messages.conversationId, conversations.id), inArray(messages.direction, ['inbound', 'outbound']), eligibleActivity(messages), monthActivityDate(messages)))
+      .leftJoin(messageAttachments, and(eq(messageAttachments.organizationId, messages.organizationId), eq(messageAttachments.messageId, messages.id)))
       .where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.userId ? eq(messagingChannels.activityOwnerUserId, input.userId) : undefined, input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds])))
       .groupBy(messagingChannels.id, authUser.name)
       .orderBy(authUser.name, messagingChannels.displayName);
-    return new DailyActivityReportDto(input.date ?? null, rows.map((row) => new DailyActivityPointDto(row.channelId, row.channelName, row.phoneNumber, row.ownerUserId, row.ownerName, Number(row.newContacts), Number(row.continuations), row.dailyNewContactGoal, row.dailyContinuationGoal, row.date, Number(row.contactsToday), Number(row.contactsThisMonth), row.dailyContactGoal, row.monthlyContactGoal, Number(row.newConversationsToday), Number(row.outboundMessagesToday))), new Date().toISOString());
+    return new DailyActivityReportDto(input.date ?? null, rows.map((row) => new DailyActivityPointDto(row.channelId, row.channelName, row.phoneNumber, row.ownerUserId, row.ownerName, Number(row.newContacts), Number(row.continuations), row.dailyNewContactGoal, row.dailyContinuationGoal, row.date, Number(row.contactsToday), Number(row.contactsThisMonth), row.dailyContactGoal, row.monthlyContactGoal, Number(row.newConversationsToday), Number(row.messagesExchangedToday), Number(row.outboundAudioDurationMsToday), Number(row.outboundAudioCountToday), Number(row.outboundAudioDurationCountToday))), new Date().toISOString());
   }
 
   async isActiveBusinessLine(organizationId: string, businessLineId: string): Promise<boolean> {

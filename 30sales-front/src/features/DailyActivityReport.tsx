@@ -15,12 +15,12 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
   const [members, setMembers] = useState<TeamMemberDto[]>([])
   const [lineMembers, setLineMembers] = useState<Record<string, Array<{ userId: string; name: string }>>>({})
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
-  const [savingId, setSavingId] = useState('')
+  const [savingIds, setSavingIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [settingsError, setSettingsError] = useState(false)
-  const [saveError, setSaveError] = useState('')
-  const [saved, setSaved] = useState(false)
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({})
+  const [savedIds, setSavedIds] = useState<string[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const filteredChannels = useMemo(() => channels.filter((channel) => !businessLineId || channel.businessLineId === businessLineId), [channels, businessLineId])
   const totals = useMemo(() => activity?.points.reduce((sum, point) => ({
@@ -63,6 +63,7 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
   const saveChannel = async (channel: ChannelDto) => {
     const draft = drafts[channel.id]
     if (!draft) return
+    const submittedDraft = { ...draft }
     const parseGoal = (value: string) => {
       if (!value.trim()) return null
       const parsed = Number(value)
@@ -70,17 +71,30 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
     }
     const dailyContactGoal = parseGoal(draft.dailyGoal)
     const monthlyContactGoal = parseGoal(draft.monthlyGoal)
-    if (Number.isNaN(dailyContactGoal) || Number.isNaN(monthlyContactGoal)) { setSaveError(t('dailyActivity.goalValidation')); return }
-    setSavingId(channel.id); setSaveError(''); setSaved(false)
+    if (Number.isNaN(dailyContactGoal) || Number.isNaN(monthlyContactGoal)) { setSaveErrors((current) => ({ ...current, [channel.id]: t('dailyActivity.goalValidation') })); return }
+    setSavingIds((current) => current.includes(channel.id) ? current : [...current, channel.id])
+    setSaveErrors((current) => { const next = { ...current }; delete next[channel.id]; return next })
+    setSavedIds((current) => current.filter((id) => id !== channel.id))
     try {
-      await api.channels.update(channel.id, { activityOwnerUserId: draft.ownerUserId || null, dailyContactGoal, monthlyContactGoal })
-      setSaved(true)
-      refresh()
-    } catch { setSaveError(t('dailyActivity.saveFailed')) }
-    finally { setSavingId('') }
+      const updated = await api.channels.update(channel.id, { activityOwnerUserId: submittedDraft.ownerUserId || null, dailyContactGoal, monthlyContactGoal })
+      setChannels((current) => current.map((item) => item.id === channel.id ? updated : item))
+      setDrafts((current) => {
+        const currentDraft = current[channel.id]
+        if (!currentDraft || currentDraft.ownerUserId !== submittedDraft.ownerUserId || currentDraft.dailyGoal !== submittedDraft.dailyGoal || currentDraft.monthlyGoal !== submittedDraft.monthlyGoal) return current
+        return { ...current, [channel.id]: { ownerUserId: updated.activityOwnerUserId ?? '', dailyGoal: updated.dailyContactGoal?.toString() ?? '', monthlyGoal: updated.monthlyContactGoal?.toString() ?? '' } }
+      })
+      setSavedIds((current) => current.includes(channel.id) ? current : [...current, channel.id])
+      try { setActivity(await api.reports.dailyActivity('team', date, businessLineId)); setError(false) }
+      catch { setError(true) }
+    } catch { setSaveErrors((current) => ({ ...current, [channel.id]: t('dailyActivity.saveFailed') })) }
+    finally { setSavingIds((current) => current.filter((id) => id !== channel.id)) }
   }
 
   const setDraft = (channelId: string, patch: Partial<Draft>) => setDrafts((current) => ({ ...current, [channelId]: { ...current[channelId], ...patch } }))
+  const markDraftEdited = (channelId: string) => {
+    setSaveErrors((current) => { const next = { ...current }; delete next[channelId]; return next })
+    setSavedIds((current) => current.filter((id) => id !== channelId))
+  }
 
   const progress = (value: number, goal: number | null, label: string) => <div className="daily-activity-progress"><div className="daily-activity-value"><strong>{value}</strong><span>{goal === null ? t('dailyActivity.goalMissing') : t('dailyActivity.ofGoal', { goal })}</span></div>{goal !== null && <><div className="daily-activity-track" role="progressbar" aria-label={label} aria-valuenow={Math.min(value, goal)} aria-valuemin={0} aria-valuemax={goal}><i style={{ width: `${Math.min(100, value / goal * 100)}%` }} /></div><small>{t('dailyActivity.goalProgress', { percent: Math.min(100, Math.round(value / goal * 100)), remaining: Math.max(0, goal - value) })}</small></>}</div>
 
@@ -100,10 +114,10 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
             <span className="daily-activity-settings-count">{t('dailyActivity.settingsChannelCount', { count: filteredChannels.length })}</span>
             <ChevronDown size={18} aria-hidden="true" className="daily-activity-settings-chevron" />
           </Button>
-          <div id="daily-activity-settings-panel" className="daily-activity-settings-panel" hidden={!settingsOpen}>{settingsError && <p role="alert" className="daily-activity-save-error">{t('dailyActivity.settingsLoadFailed')}</p>}{saveError && <p role="alert" className="daily-activity-save-error">{saveError}</p>}{saved && <p role="status" className="daily-activity-save-success">{t('dailyActivity.saved')}</p>}<div className="daily-activity-channel-settings">{filteredChannels.map((channel) => {
+          <div id="daily-activity-settings-panel" className="daily-activity-settings-panel" hidden={!settingsOpen}>{settingsError && <p role="alert" className="daily-activity-save-error">{t('dailyActivity.settingsLoadFailed')}</p>}<div className="daily-activity-channel-settings">{filteredChannels.map((channel) => {
         const draft = drafts[channel.id] ?? { ownerUserId: '', dailyGoal: '', monthlyGoal: '' }
         const people = channel.businessLineId ? lineMembers[channel.businessLineId] ?? [] : members.map((member) => ({ userId: member.user.id, name: member.user.name }))
-        return <div className="daily-activity-channel-setting" key={channel.id}><div className="daily-activity-channel-label"><strong>{channel.displayName}</strong><span>{channel.phoneNumber}</span></div><label>{t('dailyActivity.owner')}<SelectField value={draft.ownerUserId} onChange={(event) => { setSaved(false); setDraft(channel.id, { ownerUserId: event.target.value }) }}><option value="">{t('dailyActivity.unassignedOwner')}</option>{people.map((person) => <option key={person.userId} value={person.userId}>{person.name}</option>)}</SelectField></label><label>{t('dailyActivity.dailyContactGoal')}<TextField type="text" inputMode="numeric" value={draft.dailyGoal} aria-label={t('dailyActivity.dailyContactGoal')} onChange={(event) => { setSaved(false); setDraft(channel.id, { dailyGoal: event.target.value }) }} /></label><label>{t('dailyActivity.monthlyContactGoal')}<TextField type="text" inputMode="numeric" value={draft.monthlyGoal} aria-label={t('dailyActivity.monthlyContactGoal')} onChange={(event) => { setSaved(false); setDraft(channel.id, { monthlyGoal: event.target.value }) }} /></label><Button className="primary" type="button" disabled={savingId === channel.id || (!saveError && draft.ownerUserId === (channel.activityOwnerUserId ?? '') && draft.dailyGoal === (channel.dailyContactGoal?.toString() ?? '') && draft.monthlyGoal === (channel.monthlyContactGoal?.toString() ?? ''))} onClick={() => void saveChannel(channel)}>{savingId === channel.id ? t('common.saving') : t('dailyActivity.save')}</Button></div>
+        return <div className="daily-activity-channel-setting" key={channel.id}><div className="daily-activity-channel-label"><strong>{channel.displayName}</strong><span>{channel.phoneNumber}</span></div><label>{t('dailyActivity.owner')}<SelectField value={draft.ownerUserId} onChange={(event) => { markDraftEdited(channel.id); setDraft(channel.id, { ownerUserId: event.target.value }) }}><option value="">{t('dailyActivity.unassignedOwner')}</option>{people.map((person) => <option key={person.userId} value={person.userId}>{person.name}</option>)}</SelectField></label><label>{t('dailyActivity.dailyContactGoal')}<TextField type="text" inputMode="numeric" value={draft.dailyGoal} aria-label={t('dailyActivity.dailyContactGoal')} onChange={(event) => { markDraftEdited(channel.id); setDraft(channel.id, { dailyGoal: event.target.value }) }} /></label><label>{t('dailyActivity.monthlyContactGoal')}<TextField type="text" inputMode="numeric" value={draft.monthlyGoal} aria-label={t('dailyActivity.monthlyContactGoal')} onChange={(event) => { markDraftEdited(channel.id); setDraft(channel.id, { monthlyGoal: event.target.value }) }} /></label><div className="daily-activity-save-control"><Button className="primary" type="button" disabled={savingIds.includes(channel.id) || (!saveErrors[channel.id] && draft.ownerUserId === (channel.activityOwnerUserId ?? '') && draft.dailyGoal === (channel.dailyContactGoal?.toString() ?? '') && draft.monthlyGoal === (channel.monthlyContactGoal?.toString() ?? ''))} onClick={() => void saveChannel(channel)}>{savingIds.includes(channel.id) ? t('common.saving') : t('dailyActivity.save')}</Button><div className="daily-activity-save-feedback" aria-live="polite">{saveErrors[channel.id] ? <p role="alert" className="daily-activity-save-error">{saveErrors[channel.id]}</p> : savedIds.includes(channel.id) ? <p role="status" className="daily-activity-save-success">{t('dailyActivity.saved')}</p> : null}</div></div></div>
       })}{filteredChannels.length === 0 && <WorkspaceState kind="empty" compact message={t('dailyActivity.noChannels')} />}</div></div>
         </section>}
       <section className="daily-activity-definition" aria-labelledby="daily-activity-definition-title">

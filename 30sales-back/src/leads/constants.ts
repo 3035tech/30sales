@@ -2,7 +2,7 @@ export const LEAD_STATUSES = [
   'new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr',
   'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact',
 ] as const;
-export const LEAD_STATUS = { new: 'new', ready: 'ready', contacting: 'contacting', doNotContact: 'do_not_contact', responded: 'responded', convertedToSdr: 'converted_to_sdr' } as const;
+export const LEAD_STATUS = { new: 'new', ready: 'ready', queued: 'queued', contacting: 'contacting', doNotContact: 'do_not_contact', responded: 'responded', convertedToSdr: 'converted_to_sdr' } as const;
 export const LEAD_CREATE_RESULT = { businessLineUnavailable: 'business_line_unavailable' } as const;
 export const LEAD_EMPTY_CONTACT_COUNT = 0;
 export const SDR_AGENT_KEY = 'assistant' as const;
@@ -64,7 +64,7 @@ export const LEAD_TRANSITIONS: Record<LeadStatus, readonly LeadStatus[]> = {
   new: ['researching', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'paused', 'do_not_contact'],
   researching: ['ready', 'invalid_contact', 'out_of_profile', 'duplicate_review', 'paused', 'do_not_contact'],
   ready: ['queued', 'researching', 'paused', 'do_not_contact'],
-  queued: ['contacting', 'paused', 'do_not_contact', 'invalid_contact'],
+  queued: ['ready', 'contacting', 'paused', 'do_not_contact', 'invalid_contact'],
   contacting: ['responded', 'no_response', 'paused', 'do_not_contact', 'invalid_contact'],
   responded: ['converted_to_sdr', 'ready', 'paused', 'do_not_contact', 'out_of_profile'],
   converted_to_sdr: [], invalid_contact: [], no_channel: [], out_of_profile: [],

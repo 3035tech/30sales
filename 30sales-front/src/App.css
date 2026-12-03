@@ -118,16 +118,16 @@
 .team-page .team-invitation-retry{justify-self:start;margin-top:4px;padding:5px 8px;border:1px solid #f0caca;border-radius:6px;background:#fff;color:#9f3030;font-size:var(--font-size-xs)}
 .team-page .team-invitation-retry:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 .team-page .team-invitation-count{display:inline-grid;min-width:22px;height:22px;place-items:center;padding:0 6px;border-radius:11px;background:#edf5f0;color:#426b53;font-size:var(--font-size-xs);font-weight:700}
-.team-page .team-invitation-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;padding:14px 0}
+.team-page .team-invitation-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:12px;padding:14px 0}
 .team-page .team-invitation-row .member-person{min-width:0}
 .team-page .team-invitation-row .member-person strong{font-weight:650}
 .team-page .team-invitation-row .invitation-status{white-space:nowrap}
-.team-page .team-invitation-row .invitation-cancel,.team-page .team-invitation-row .invitation-cancel-confirm{min-height:34px;padding:6px 8px;border:1px solid #f2d7d7;border-radius:7px;background:#fff;color:#a33b3b;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:var(--font-size-xs)}
-.team-page .team-invitation-row .invitation-cancel:hover:not(:disabled),.team-page .team-invitation-row .invitation-cancel-confirm:hover:not(:disabled){background:#fff5f5}
+.team-page .team-invitation-row .invitation-cancel,.team-page .team-invitation-row .invitation-delete,.team-page .team-invitation-row .invitation-cancel-confirm{min-height:34px;padding:6px 8px;border:1px solid #f2d7d7;border-radius:7px;background:#fff;color:#a33b3b;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:var(--font-size-xs)}
+.team-page .team-invitation-row .invitation-cancel:hover:not(:disabled),.team-page .team-invitation-row .invitation-delete:hover:not(:disabled),.team-page .team-invitation-row .invitation-cancel-confirm:hover:not(:disabled){background:#fff5f5}
 .team-page .invite-panel{align-self:start;min-height:190px;background:linear-gradient(145deg,#fff 0%,#f7fbf8 100%)}
 .team-page .invite-panel .primary{margin-top:4px}
 .team-page .refresh:hover{background:#f5faf7;color:#177850}
-@media(max-width:640px){.team-page .team-panel{padding:16px}.team-page .team-member-row{grid-template-columns:auto minmax(0,1fr) auto;gap:8px}.team-page .team-member-row .role-badge{grid-column:2;justify-self:start}.team-page .team-member-row .member-remove{grid-column:3;grid-row:2}.team-page .team-invitation-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.team-page .team-invitation-row .invitation-resend{grid-column:1/-1;justify-content:center}.team-page .team-invitation-row .member-person small{font-size:11px}.team-page .invite-panel{min-height:0}}
+@media(max-width:640px){.team-page .team-panel{padding:16px}.team-page .team-member-row{grid-template-columns:auto minmax(0,1fr) auto;gap:8px}.team-page .team-member-row .role-badge{grid-column:2;justify-self:start}.team-page .team-member-row .member-remove{grid-column:3;grid-row:2}.team-page .team-invitation-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.team-page .team-invitation-row .invitation-resend,.team-page .team-invitation-row .invitation-cancel,.team-page .team-invitation-row .invitation-delete{grid-column:1/-1;justify-content:center}.team-page .team-invitation-row .member-person small{font-size:11px}.team-page .invite-panel{min-height:0}}
 .notification-message-preview{display:-webkit-box;overflow:hidden;color:#475569!important;text-overflow:ellipsis;white-space:normal;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .notification-toast{width:min(460px,calc(100vw - 32px))}
 .notification-toast>button:nth-child(2) small.notification-message-preview{display:-webkit-box;color:#475569;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal}
@@ -140,3 +140,7 @@
 [role="tabpanel"]:not([hidden]){animation:tab-panel-enter 120ms ease-out both}
 @keyframes tab-panel-enter{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){[role="tabpanel"]:not([hidden]){animation:none}}
+.team-page .team-invitation-search{display:grid;gap:6px;margin:12px 0;color:#52647d;font-size:var(--font-size-xs)}
+.team-page .team-invitation-search input{width:100%}
+.team-page .team-invitation-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;color:#64748b;font-size:var(--font-size-xs)}
+.team-page .team-invitation-pagination>div{display:flex;gap:8px}

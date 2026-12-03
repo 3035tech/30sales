@@ -14,12 +14,13 @@ import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants
 import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants';
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
+import { CONTACT_OUTREACH_DECISION, LEAD_STATUS } from '../leads/constants';
 
 const conversationAssigneeRoleValues = sql.join(ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES.map((role) => sql`${role}`), sql`, `);
 type InboxTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0];
 
-type PreparedMessageSend = { kind: 'prepared'; message: MessageRecordDto; channelId: string; recipientPhone: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; targetMessage: { externalMessageId: string; remoteJid: string | null; fromMe: boolean; participant: string | null; bodyText: string | null } | null; credentials: { ciphertext: string; iv: string; authTag: string } };
-type MessageSendResult = PreparedMessageSend | { kind: 'duplicate'; message: MessageRecordDto } | 'not_found' | 'not_owner' | 'automation_not_human' | 'channel_unavailable' | 'credentials_missing' | 'recipient_missing' | 'target_message_unavailable' | typeof CHANNEL_MESSAGE_QUOTA_ERROR.dailyLimitReached | typeof CHANNEL_CONNECTION_ERROR.unavailable;
+type PreparedMessageSend = { kind: 'prepared'; message: MessageRecordDto; channelId: string; recipientPhone: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; targetMessage: { externalMessageId: string; remoteJid: string | null; fromMe: boolean; participant: string | null; bodyText: string | null } | null; credentials: { ciphertext: string; iv: string; authTag: string }; firstOutreachLeadId: string | null };
+type MessageSendResult = PreparedMessageSend | { kind: 'duplicate'; message: MessageRecordDto } | 'not_found' | 'not_owner' | 'automation_not_human' | 'channel_unavailable' | 'credentials_missing' | 'recipient_missing' | 'target_message_unavailable' | 'lead_outreach_reserved' | 'lead_outreach_permission_required' | typeof CHANNEL_MESSAGE_QUOTA_ERROR.dailyLimitReached | typeof CHANNEL_CONNECTION_ERROR.unavailable;
 
 @Injectable()
 export class InboxRepository {
@@ -878,7 +879,7 @@ export class InboxRepository {
           : { evolution: { quotedMessage: { externalMessageId: target.externalMessageId, bodyText: target.bodyText } } };
       }
       if (input.mode === 'reaction' && !targetMessage) return 'target_message_unavailable';
-      const [channel] = await transaction.select({ provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, isActive: messagingChannels.isActive, lineStatus: businessLines.status, connectionStatus: messagingChannels.connectionStatus, dailyMessageLimit: messagingChannels.dailyMessageLimit, dailyLimitTimeZone: messagingChannels.dailyLimitTimeZone, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag }).from(messagingChannels)
+      const [channel] = await transaction.select({ provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, businessLineId: messagingChannels.businessLineId, isActive: messagingChannels.isActive, lineStatus: businessLines.status, connectionStatus: messagingChannels.connectionStatus, dailyMessageLimit: messagingChannels.dailyMessageLimit, dailyLimitTimeZone: messagingChannels.dailyLimitTimeZone, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag }).from(messagingChannels)
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(messagingChannels.id, conversation.channelId), eq(messagingChannels.organizationId, input.organizationId))).for('update', { of: messagingChannels }).limit(1);
       if (!channel?.isActive || (channel.lineStatus && channel.lineStatus !== 'active')) return 'channel_unavailable';
@@ -896,6 +897,31 @@ export class InboxRepository {
       const [quota] = await transaction.select({ used: count() }).from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
         .where(and(eq(messages.organizationId, input.organizationId), eq(conversations.channelId, conversation.channelId), eq(messages.direction, CHANNEL_QUOTA_COUNTED_DIRECTION), sql`${messages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE}`, sql`(${messages.occurredAt} at time zone ${channel.dailyLimitTimeZone})::date = (now() at time zone ${channel.dailyLimitTimeZone})::date`));
       if ((quota?.used ?? 0) >= channel.dailyMessageLimit) return CHANNEL_MESSAGE_QUOTA_ERROR.dailyLimitReached;
+      let firstOutreachLeadId: string | null = null;
+      const hasPriorConversationMessage = await transaction.select({ id: messages.id }).from(messages)
+        .where(and(eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId), inArray(messages.direction, ['inbound', 'outbound']))).limit(1);
+      if (conversation.conversationType === 'direct' && conversation.accountId && conversation.personId && channel.businessLineId && hasPriorConversationMessage.length === 0) {
+        const campaignReservation = await transaction.select({ id: leads.id }).from(leads)
+          .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, conversation.personId)))
+          .innerJoin(outboxEvents, and(eq(outboxEvents.organizationId, leads.organizationId), sql`${outboxEvents.payload}->>'leadId' = ${leads.id}::text`))
+          .where(and(eq(leads.organizationId, input.organizationId), eq(leads.accountId, conversation.accountId), eq(leads.businessLineId, channel.businessLineId), eq(outboxEvents.eventType, 'campaign.initial_outreach_requested'), inArray(outboxEvents.status, ['pending', 'processing']))).limit(1);
+        if (campaignReservation.length) return 'lead_outreach_reserved';
+        const matchingLeads = await transaction.select({ id: leads.id, status: leads.status, outreachDecision: leadContacts.outreachDecision }).from(leads)
+          .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, conversation.personId)))
+          .where(and(eq(leads.organizationId, input.organizationId), eq(leads.accountId, conversation.accountId), eq(leads.businessLineId, channel.businessLineId ?? ''), inArray(leads.status, [LEAD_STATUS.ready, LEAD_STATUS.queued])))
+          .orderBy(desc(leadContacts.isPrimary), leads.createdAt, leads.id).for('update', { of: leads }).limit(2);
+        if (matchingLeads.length > 1) return 'lead_outreach_permission_required';
+        const lead = matchingLeads[0];
+        if (lead?.status === LEAD_STATUS.queued) return 'lead_outreach_reserved';
+        if (lead?.status === LEAD_STATUS.ready) {
+          if (lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
+          const [claimedLead] = await transaction.update(leads).set({ status: LEAD_STATUS.queued, updatedAt: new Date() })
+            .where(and(eq(leads.id, lead.id), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.ready))).returning({ id: leads.id });
+          if (!claimedLead) return 'lead_outreach_reserved';
+          await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: lead.id, fromStatus: LEAD_STATUS.ready, toStatus: LEAD_STATUS.queued, changedByUserId: input.actorUserId });
+          firstOutreachLeadId = lead.id;
+        }
+      }
       const [message] = await transaction.insert(messages).values({ organizationId: input.organizationId, conversationId: input.conversationId, direction: 'outbound', actorType: 'user', actorUserId: input.actorUserId, bodyText: input.bodyText, providerMetadata, deliveryState: 'requested', idempotencyKey: input.idempotencyKey, occurredAt: new Date() }).returning({ id: messages.id, direction: messages.direction, actorType: messages.actorType, actorUserId: messages.actorUserId, bodyText: messages.bodyText, deliveryState: messages.deliveryState, occurredAt: messages.occurredAt });
       await transaction.update(conversations).set({
         lastMessageAt: sql`greatest(coalesce(${conversations.lastMessageAt}, ${message.occurredAt}), ${message.occurredAt})`,
@@ -907,7 +933,7 @@ export class InboxRepository {
       return {
         kind: 'prepared', message: new MessageRecordDto(message.id, message.direction, message.actorType, message.bodyText, message.deliveryState, message.occurredAt.toISOString(), message.actorUserId, null, attachments.map((attachment) => new MessageAttachmentDto(attachment.id, attachment.mediaType, attachment.mimeType, attachment.fileName, attachment.sizeBytes, OUTBOUND_MEDIA_ATTACHMENT_STATUS.pending)), null, false, providerMetadata), channelId: conversation.channelId, recipientPhone, targetMessage,
         provider: channelProvider.data, providerChannelId: channel.providerChannelId,
-        credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag },
+        credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag }, firstOutreachLeadId,
       };
     });
   }
@@ -917,6 +943,12 @@ export class InboxRepository {
       const [row] = await transaction.update(messages).set({ deliveryState: input.deliveryState, externalMessageId: input.externalMessageId })
         .where(and(eq(messages.id, input.messageId), eq(messages.organizationId, input.organizationId))).returning({ id: messages.id, conversationId: messages.conversationId, direction: messages.direction, actorType: messages.actorType, actorUserId: messages.actorUserId, bodyText: messages.bodyText, providerMetadata: messages.providerMetadata, externalMessageId: messages.externalMessageId, deliveryState: messages.deliveryState, occurredAt: messages.occurredAt });
       if (!row) return null;
+      if (input.firstOutreachLeadId && input.deliveryState !== 'unknown') {
+        const nextLeadStatus = input.deliveryState === 'accepted' ? LEAD_STATUS.contacting : LEAD_STATUS.ready;
+        const [updatedLead] = await transaction.update(leads).set({ status: nextLeadStatus, ...(input.deliveryState === 'accepted' ? { lastContactedAt: new Date() } : {}), updatedAt: new Date() })
+          .where(and(eq(leads.id, input.firstOutreachLeadId), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.queued))).returning({ id: leads.id });
+        if (updatedLead) await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: input.firstOutreachLeadId, fromStatus: LEAD_STATUS.queued, toStatus: nextLeadStatus, changedByUserId: input.actorUserId });
+      }
       let finalDeliveryState = row.deliveryState;
       if (row.direction === 'outbound' && input.externalMessageId) {
         const [conversation] = await transaction.select({ channelId: conversations.channelId, provider: conversations.provider }).from(conversations)

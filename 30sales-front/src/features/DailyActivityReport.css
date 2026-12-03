@@ -46,21 +46,28 @@
 .daily-activity-settings-chevron{flex:none;color:#60738e;transition:transform .18s ease}
 .daily-activity-settings.is-open .daily-activity-settings-chevron{transform:rotate(180deg)}
 .daily-activity-settings-panel{padding:0 18px 18px}
-.daily-activity-channel-settings{display:grid;gap:12px;padding-top:15px;border-top:1px solid #eef2f6}
-.daily-activity-channel-setting{display:grid;grid-template-columns:minmax(140px,1.3fr) minmax(160px,1.2fr) minmax(110px,.65fr) minmax(110px,.75fr) auto;align-items:end;gap:10px;padding:11px 0;border-bottom:1px solid #f1f5f9}
-.daily-activity-channel-setting label{display:grid;gap:5px;color:#64748b;font-size:var(--font-size-xs)}
+.daily-activity-channel-settings{display:grid;gap:8px;padding-top:15px;border-top:1px solid #eef2f6}
+.daily-activity-channel-setting{display:grid;grid-template-columns:minmax(180px,1.2fr) minmax(210px,1.4fr) minmax(140px,.72fr) minmax(160px,.9fr) minmax(145px,auto);align-items:center;gap:14px;padding:14px;border:1px solid #e4eaf2;border-radius:10px;background:#fff;transition:border-color .16s ease}
+.daily-activity-channel-setting:hover{border-color:#c7d8f1}
+.daily-activity-channel-setting label{display:grid;gap:7px;color:#64748b;font-size:var(--font-size-xs);line-height:1.35}
+.daily-activity-save-control{display:grid;align-content:center;justify-items:stretch;gap:5px}
+.daily-activity-save-control .ui-button{justify-content:center;white-space:nowrap}
+.daily-activity-save-feedback{display:flex;min-height:18px;align-items:center;color:#047857;font-size:var(--font-size-xs);line-height:1.35}
+.daily-activity-save-feedback:empty::after{content:' '}
+.daily-activity-save-feedback .daily-activity-save-error{color:#b91c1c}
+.daily-activity-save-feedback .daily-activity-save-success{color:#047857}
 .daily-activity-channel-label strong,.daily-activity-channel-label span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .daily-activity-channel-label strong{color:#334155;font-size:var(--font-size-sm)}
 .daily-activity-channel-label span{margin-top:4px;color:#64748b;font-size:var(--font-size-xs)}
 .daily-activity-save-error{margin:0;color:#b91c1c;font-size:var(--font-size-sm)}
-.daily-activity-save-success{margin:10px 0 0;color:#047857;font-size:var(--font-size-sm)}
+.daily-activity-save-success{margin:0;color:#047857;font-size:var(--font-size-sm)}
 .daily-activity-definition{display:grid;gap:10px;margin:0;padding:14px 17px;border-left:3px solid #7ca5ea;border-radius:0 9px 9px 0;background:#f7f9fc;color:#53667f}
 .daily-activity-definition-heading{display:flex;align-items:center;gap:8px;margin:0;color:#344d6c;font-size:var(--font-size-sm);font-weight:700}
 .daily-activity-definition-heading svg{flex:none;color:#386fd0}
 .daily-activity-definition ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 28px;margin:0;padding-left:19px}
 .daily-activity-definition li{padding-left:2px;font-size:var(--font-size-xs);line-height:1.55}
-@media(max-width:850px){.daily-activity-channel-setting{grid-template-columns:1fr 1fr}.daily-activity-channel-label{grid-column:1/-1}.daily-activity-channel-setting>button{justify-self:start}}
+@media(max-width:1000px){.daily-activity-channel-setting{grid-template-columns:1fr 1fr;gap:12px}.daily-activity-channel-label{grid-column:1/-1}.daily-activity-channel-setting .daily-activity-save-control{justify-self:start}}
 @media(max-width:1100px){.daily-activity-totals{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.daily-activity-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:520px){.daily-activity-report{gap:13px;margin:14px 0 18px;padding:14px}.daily-activity-report-heading{align-items:center}.daily-activity-report-heading button{padding-inline:9px}.daily-activity-totals{gap:8px}.daily-activity-totals article{padding:10px}.daily-activity-totals article strong{font-size:20px}.daily-activity-table-wrap th,.daily-activity-table-wrap td{padding:9px 8px;font-size:var(--font-size-xs)}.daily-activity-channel-setting{grid-template-columns:1fr}.daily-activity-channel-label{grid-column:auto}.daily-activity-settings-trigger.ui-button{min-height:72px;gap:10px;padding:12px}.daily-activity-settings-icon{width:36px;height:36px}.daily-activity-settings-count,.daily-activity-settings-action{display:none}.daily-activity-settings-panel{padding:0 12px 12px}.daily-activity-definition ul{grid-template-columns:1fr;gap:6px}.daily-activity-definition{padding:12px}}
+@media(max-width:520px){.daily-activity-report{gap:13px;margin:14px 0 18px;padding:14px}.daily-activity-report-heading{align-items:center}.daily-activity-report-heading button{padding-inline:9px}.daily-activity-totals{gap:8px}.daily-activity-totals article{padding:10px}.daily-activity-totals article strong{font-size:20px}.daily-activity-table-wrap th,.daily-activity-table-wrap td{padding:9px 8px;font-size:var(--font-size-xs)}.daily-activity-channel-setting{grid-template-columns:1fr;padding:12px}.daily-activity-channel-label{grid-column:auto}.daily-activity-channel-setting .daily-activity-save-control{width:100%}.daily-activity-settings-trigger.ui-button{min-height:72px;gap:10px;padding:12px}.daily-activity-settings-icon{width:36px;height:36px}.daily-activity-settings-count,.daily-activity-settings-action{display:none}.daily-activity-settings-panel{padding:0 12px 12px}.daily-activity-definition ul{grid-template-columns:1fr;gap:6px}.daily-activity-definition{padding:12px}}
 @media(prefers-reduced-motion:reduce){.daily-activity-track i,.daily-activity-settings,.daily-activity-settings-chevron{transition:none}}

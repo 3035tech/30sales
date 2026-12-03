@@ -6,12 +6,31 @@ import { invitation, member, organization, user } from '../db/auth-schema';
 import { AUDIT_ACTOR_TYPE, AUTH_INVITATION_STATUS, ORGANIZATION_INVITATION_VALIDITY_DAYS, ORGANIZATION_ROLE, PLATFORM_AUDIT_ACTION, PLATFORM_AUDIT_ENTITY_TYPE, PLATFORM_ORGANIZATION_SLUG_UNIQUE_VIOLATION, PLATFORM_ROLE } from '../auth/authorization.constants';
 import { PLATFORM_AI_USAGE_AUDIT_ACTIONS, PLATFORM_AI_USAGE_AUDIT_OPERATIONS, PLATFORM_AI_USAGE } from './platform.constants';
 import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
-import { PlatformAiUsagePointDto, PlatformAuditEventDto, PlatformEvolutionConfigurationDto, PlatformInvitationCancellationDto, PlatformOrganizationListDto, PlatformOrganizationMembersDto, PlatformOrganizationRecordDto, type CreatePlatformOrganizationDto, type CreatePlatformOrganizationInvitationDto, type ListPlatformOrganizationsQueryDto, type PlatformAiUsageQueryDto, type PlatformAuditQueryDto, type SavePlatformEvolutionConfigurationDto } from './platform.dto';
+import { PlatformAiUsagePointDto, PlatformAuditEventDto, PlatformEvolutionConfigurationDto, PlatformInvitationCancellationDto, PlatformInvitationDeletionDto, PlatformOrganizationInvitationsDto, PlatformOrganizationListDto, PlatformOrganizationMembersDto, PlatformOrganizationRecordDto, type CreatePlatformOrganizationDto, type CreatePlatformOrganizationInvitationDto, type ListPlatformOrganizationInvitationsDto, type ListPlatformOrganizationsQueryDto, type PlatformAiUsageQueryDto, type PlatformAuditQueryDto, type SavePlatformEvolutionConfigurationDto } from './platform.dto';
 
 type CreatedPlatformOrganization = { organization: PlatformOrganizationRecordDto; invitationId: string };
 
 @Injectable()
 export class PlatformRepository {
+  async listOrganizationInvitations(organizationId: string, query: ListPlatformOrganizationInvitationsDto): Promise<PlatformOrganizationInvitationsDto> {
+    const searchTerm = query.search?.replace(/[\\%_]/g, '\\$&');
+    const conditions = and(eq(invitation.organizationId, organizationId), searchTerm ? ilike(invitation.email, `%${searchTerm}%`) : undefined);
+    const [rows, [totalRow]] = await Promise.all([
+      database.select({ id: invitation.id, email: invitation.email, role: invitation.role, status: invitation.status, createdAt: invitation.createdAt, expiresAt: invitation.expiresAt, businessLineName: businessLines.name })
+        .from(invitation)
+        .leftJoin(platformInvitationBusinessLineAssignments, and(eq(platformInvitationBusinessLineAssignments.invitationId, invitation.id), eq(platformInvitationBusinessLineAssignments.organizationId, organizationId)))
+        .leftJoin(businessLines, and(eq(businessLines.id, platformInvitationBusinessLineAssignments.businessLineId), eq(businessLines.organizationId, organizationId)))
+        .where(conditions)
+        .orderBy(desc(invitation.createdAt), desc(invitation.id))
+        .limit(query.limit)
+        .offset(query.offset),
+      database.select({ total: count() }).from(invitation).where(conditions),
+    ]);
+    const data = rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString() }));
+    const total = totalRow?.total ?? 0;
+    return new PlatformOrganizationInvitationsDto(data, { limit: query.limit, offset: query.offset, total, hasNextPage: query.offset + data.length < total });
+  }
+
   async listOrganizationMembers(organizationId: string): Promise<PlatformOrganizationMembersDto | null> {
     const [selectedOrganization] = await database.select({ id: organization.id }).from(organization).where(eq(organization.id, organizationId)).limit(1);
     if (!selectedOrganization) return null;
@@ -50,6 +69,34 @@ export class PlatformRepository {
       await transaction.update(invitation).set({ status: 'canceled' }).where(and(eq(invitation.id, invitationId), eq(invitation.organizationId, organizationId)));
       await transaction.insert(auditEvents).values({ organizationId, actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: PLATFORM_AUDIT_ACTION.invitationCancelled, entityType: PLATFORM_AUDIT_ENTITY_TYPE.invitation, entityId: invitationId, correlationId, beforeState: { status: AUTH_INVITATION_STATUS.pending }, afterState: { status: 'canceled' } });
       return new PlatformInvitationCancellationDto(true);
+    });
+  }
+
+  async deleteOrganizationInvitation(organizationId: string, invitationId: string, actorUserId: string, correlationId: string | null): Promise<'not_found' | 'not_deletable' | PlatformInvitationDeletionDto> {
+    return database.transaction(async (transaction) => {
+      const [selectedInvitation] = await transaction.select({ id: invitation.id, role: invitation.role, status: invitation.status, expiresAt: invitation.expiresAt })
+        .from(invitation)
+        .where(and(eq(invitation.id, invitationId), eq(invitation.organizationId, organizationId)))
+        .for('update')
+        .limit(1);
+      if (!selectedInvitation) return 'not_found' as const;
+      const isExpiredPending = selectedInvitation.status === AUTH_INVITATION_STATUS.pending && selectedInvitation.expiresAt <= new Date();
+      const isRevoked = selectedInvitation.status === 'canceled' || selectedInvitation.status === 'rejected';
+      if (!isExpiredPending && !isRevoked) return 'not_deletable' as const;
+
+      await transaction.delete(invitation).where(and(eq(invitation.id, invitationId), eq(invitation.organizationId, organizationId)));
+      await transaction.insert(auditEvents).values({
+        organizationId,
+        actorUserId,
+        actorType: AUDIT_ACTOR_TYPE.user,
+        action: PLATFORM_AUDIT_ACTION.invitationDeleted,
+        entityType: PLATFORM_AUDIT_ENTITY_TYPE.invitation,
+        entityId: invitationId,
+        correlationId,
+        beforeState: { role: selectedInvitation.role, status: selectedInvitation.status, expiresAt: selectedInvitation.expiresAt.toISOString() },
+        afterState: { deleted: true },
+      });
+      return new PlatformInvitationDeletionDto(true);
     });
   }
 

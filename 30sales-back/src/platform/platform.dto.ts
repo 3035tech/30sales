@@ -17,7 +17,10 @@ export const createPlatformOrganizationInvitationSchema = z.object({ email: z.st
 });
 export type CreatePlatformOrganizationInvitationDto = z.infer<typeof createPlatformOrganizationInvitationSchema>;
 export const platformOrganizationInvitationIdSchema = z.string().uuid();
+export const listPlatformOrganizationInvitationsSchema = z.object({ search: z.string().trim().max(254).optional(), limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).default(0) }).strict();
+export type ListPlatformOrganizationInvitationsDto = z.infer<typeof listPlatformOrganizationInvitationsSchema>;
 export class PlatformInvitationCancellationDto { constructor(readonly success: true) {} }
+export class PlatformInvitationDeletionDto { constructor(readonly success: true) {} }
 export const platformAuditQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(50).default(10), offset: z.coerce.number().int().min(0).default(0) }).strict();
 export const platformAiUsageQuerySchema = z.object({ from: z.string().date(), to: z.string().date(), limit: z.coerce.number().int().min(1).max(PLATFORM_AI_USAGE.maximumPageSize).default(PLATFORM_AI_USAGE.defaultPageSize), offset: z.coerce.number().int().min(PLATFORM_AI_USAGE.defaultPageOffset).default(PLATFORM_AI_USAGE.defaultPageOffset) }).strict().refine((query) => new Date(`${query.from}T00:00:00.000Z`).getTime() <= new Date(`${query.to}T00:00:00.000Z`).getTime(), { message: 'The start date must be before or equal to the end date.', path: ['from'] }).refine((query) => {
   const from = new Date(`${query.from}T00:00:00.000Z`);
@@ -58,6 +61,9 @@ export class PlatformOrganizationAccessResultDto {
 }
 export class PlatformOrganizationMembersDto {
   constructor(readonly members: Array<{ id: string; role: string; user: { id: string; name: string; email: string } }>, readonly invitations: Array<{ id: string; email: string; role: string | null; status: string; createdAt: string; expiresAt: string; businessLineName: string | null }>) {}
+}
+export class PlatformOrganizationInvitationsDto {
+  constructor(readonly data: Array<{ id: string; email: string; role: string | null; status: string; createdAt: string; expiresAt: string; businessLineName: string | null }>, readonly pagination: { limit: number; offset: number; total: number; hasNextPage: boolean }) {}
 }
 export class PlatformOrganizationInvitationResultDto {
   constructor(readonly email: string, readonly emailSent: boolean) {}

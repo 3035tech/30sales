@@ -320,6 +320,8 @@ export class InboxService {
     if (prepared === 'credentials_missing') throw new ConflictException({ code: 'CHANNEL_CREDENTIALS_MISSING', message: 'Configure credentials for the WhatsApp channel before replying.' });
     if (prepared === 'recipient_missing') throw new BadRequestException({ code: 'RECIPIENT_PHONE_MISSING', message: 'The contact needs a valid phone number before sending.' });
     if (prepared === 'target_message_unavailable') throw new BadRequestException({ code: 'TARGET_MESSAGE_UNAVAILABLE', message: 'The selected message cannot be used as a reply or reaction.' });
+    if (prepared === 'lead_outreach_reserved') throw new ConflictException({ code: 'LEAD_OUTREACH_RESERVED', message: 'This lead is already reserved for an initial contact.' });
+    if (prepared === 'lead_outreach_permission_required') throw new ConflictException({ code: 'LEAD_OUTREACH_PERMISSION_REQUIRED', message: 'Review the lead contact permission before sending an initial message.' });
     if (prepared === CHANNEL_MESSAGE_QUOTA_ERROR.dailyLimitReached) throw new ConflictException({ code: CHANNEL_MESSAGE_QUOTA_ERROR.dailyLimitReached, message: 'The daily message limit for this WhatsApp number has been reached.' });
     if (prepared === CHANNEL_CONNECTION_ERROR.unavailable) throw new ConflictException({ code: CHANNEL_CONNECTION_ERROR.unavailable, message: 'The Evolution API instance is not connected. Restore its connection before sending.' });
     if (prepared.kind === 'duplicate') return prepared.message;
@@ -332,7 +334,7 @@ export class InboxService {
       } catch {
         if (storageKey) await this.storage.remove(storageKey).catch(() => undefined);
         await this.repository.markOutboundAttachmentFailed(organizationId, prepared.message.id, media.metadata.id);
-        const failed = await this.repository.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.message.id, userId, 'failed', null, correlationId));
+        const failed = await this.repository.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.message.id, userId, 'failed', null, correlationId, prepared.firstOutreachLeadId));
         if (!failed) throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'The outbound message could not be found.' });
         return failed;
       }
@@ -358,7 +360,7 @@ export class InboxService {
       }));
       delivery = { deliveryState: 'failed', externalMessageId: null };
     }
-    const updated = await this.repository.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.message.id, userId, delivery.deliveryState, delivery.externalMessageId, correlationId));
+    const updated = await this.repository.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.message.id, userId, delivery.deliveryState, delivery.externalMessageId, correlationId, prepared.firstOutreachLeadId));
     if (!updated) throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'The outbound message could not be found.' });
     return updated;
   }

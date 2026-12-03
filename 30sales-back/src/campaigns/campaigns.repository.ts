@@ -38,10 +38,10 @@ function campaignLineAccessCondition(access: LeadRepositoryAccessDto): SQL | und
 const attributableDeliveryStateSql = sql.join(CAMPAIGN_ATTRIBUTABLE_DELIVERY_STATES.map((state) => sql`${state}`), sql`, `);
 const deliveredStateSql = sql.join(CAMPAIGN_DELIVERED_STATES.map((state) => sql`${state}`), sql`, `);
 
-function audienceBlockers(candidate: { status: typeof leads.$inferSelect.status; primaryContactId: string | null; phone: string | null; hasConversation: boolean; outreachDecision: typeof leadContacts.$inferSelect.outreachDecision | null }, channelReady: boolean, agentReady: boolean): Array<(typeof SDR_READINESS_BLOCKERS)[number]> {
+function audienceBlockers(candidate: { status: typeof leads.$inferSelect.status; primaryContactId: string | null; phone: string | null; hasConversation: boolean; outreachDecision: typeof leadContacts.$inferSelect.outreachDecision | null }, channelReady: boolean, agentReady: boolean, expectedStatus: typeof leads.$inferSelect.status = LEAD_STATUS.ready): Array<(typeof SDR_READINESS_BLOCKERS)[number]> {
   const blockers: Array<(typeof SDR_READINESS_BLOCKERS)[number]> = [];
   if (candidate.status === LEAD_STATUS.doNotContact) blockers.push(SDR_READINESS_BLOCKER.doNotContact);
-  else if (candidate.status !== LEAD_STATUS.ready) blockers.push(SDR_READINESS_BLOCKER.leadNotReady);
+  else if (candidate.status !== expectedStatus) blockers.push(SDR_READINESS_BLOCKER.leadNotReady);
   if (!candidate.primaryContactId) blockers.push(SDR_READINESS_BLOCKER.primaryContactMissing);
   const digits = candidate.phone?.replace(/\D/g, '') ?? '';
   if (digits.length < 8 || digits.length > 15) blockers.push(SDR_READINESS_BLOCKER.phoneMissing);
@@ -275,8 +275,8 @@ export class CampaignsRepository {
       const confirmedDeliveryState = ['accepted', 'delivered', 'read'].includes(message.deliveryState) ? message.deliveryState : 'accepted';
       await transaction.update(messages).set({ deliveryState: confirmedDeliveryState }).where(and(eq(messages.id, message.id), eq(messages.organizationId, input.organizationId)));
       await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.published, publishedAt: now, lastErrorCode: null }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.failed)));
-      const [updatedLead] = await transaction.update(leads).set({ status: LEAD_STATUS.contacting, updatedAt: now }).where(and(eq(leads.id, payload.leadId), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.ready))).returning({ id: leads.id });
-      if (updatedLead) await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: updatedLead.id, fromStatus: LEAD_STATUS.ready, toStatus: LEAD_STATUS.contacting, changedByUserId: input.actorUserId });
+      const [updatedLead] = await transaction.update(leads).set({ status: LEAD_STATUS.contacting, lastContactedAt: now, updatedAt: now }).where(and(eq(leads.id, payload.leadId), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.queued))).returning({ id: leads.id });
+      if (updatedLead) await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: updatedLead.id, fromStatus: LEAD_STATUS.queued, toStatus: LEAD_STATUS.contacting, changedByUserId: input.actorUserId });
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: CAMPAIGN_AUDIT.deliveryConfirmedSent, entityType: CAMPAIGN_AUDIT.entity, entityId: event.aggregateId, correlationId: input.correlationId, beforeState: { deliveryState: message.deliveryState }, afterState: { outboxEventId: event.id, leadId: payload.leadId, messageId: message.id, conversationId: message.conversationId, deliveryState: confirmedDeliveryState } });
       const [remaining] = await transaction.select({ total: count() }).from(outboxEvents).where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.aggregateId, event.aggregateId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), inArray(outboxEvents.status, [CAMPAIGN_OUTBOX_STATUS.pending, CAMPAIGN_OUTBOX_STATUS.processing])));
       const [needsReview] = await transaction.select({ total: count() }).from(outboxEvents).where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.aggregateId, event.aggregateId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.failed)));
@@ -360,7 +360,7 @@ export class CampaignsRepository {
         .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
         .leftJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.isPrimary, true)))
         .leftJoin(people, and(eq(people.organizationId, leadContacts.organizationId), eq(people.id, leadContacts.personId)))
-        .where(and(eq(campaignDraftAudiences.organizationId, input.organizationId), eq(campaignDraftAudiences.campaignDraftId, draft.id), eq(leads.businessLineId, draft.businessLineId))).orderBy(leads.createdAt, leads.id);
+        .where(and(eq(campaignDraftAudiences.organizationId, input.organizationId), eq(campaignDraftAudiences.campaignDraftId, draft.id), eq(leads.businessLineId, draft.businessLineId))).orderBy(leads.createdAt, leads.id).for('update', { of: leads });
       if (candidates.length !== audienceCount.total || candidates.some((candidate) => audienceBlockers(candidate, true, true).length > 0)) return 'ineligible';
 
       const now = new Date();
@@ -408,6 +408,9 @@ export class CampaignsRepository {
         payload: { organizationId: input.organizationId, actorUserId: input.actorUserId, campaignDraftId: draft.id, channelId: assignment.channelId, channelDisplayName: assignment.channelDisplayName, channelPhoneNumber: assignment.channelPhoneNumber, leadId: assignment.leadId, reservedDate: assignment.reservedDate },
         availableAt: sendSchedule[index],
       }));
+      await transaction.update(leads).set({ status: LEAD_STATUS.queued, updatedAt: now })
+        .where(and(eq(leads.organizationId, input.organizationId), inArray(leads.id, assignments.map((assignment) => assignment.leadId)), eq(leads.status, LEAD_STATUS.ready)));
+      await transaction.insert(leadStatusHistory).values(assignments.map((assignment) => ({ organizationId: input.organizationId, leadId: assignment.leadId, fromStatus: LEAD_STATUS.ready, toStatus: LEAD_STATUS.queued, changedByUserId: input.actorUserId })));
       await transaction.insert(outboxEvents).values(outboxRows).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
       await transaction.update(campaignDrafts).set({ status: CAMPAIGN_DRAFT_STATUS.active, updatedAt: now }).where(and(eq(campaignDrafts.id, draft.id), eq(campaignDrafts.organizationId, input.organizationId), eq(campaignDrafts.status, CAMPAIGN_DRAFT_STATUS.draft)));
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: CAMPAIGN_AUDIT.started, entityType: CAMPAIGN_AUDIT.entity, entityId: draft.id, correlationId: input.correlationId, afterState: { audienceCount: candidates.length, channelIds: readyChannels.map((channel) => channel.id), assignedByChannel: assignments.reduce<Record<string, number>>((totals, assignment) => ({ ...totals, [assignment.channelId]: (totals[assignment.channelId] ?? 0) + 1 }), {}), openingMessageLength: draft.openingMessage.length } });
@@ -492,7 +495,7 @@ export class CampaignsRepository {
         .from(leads).leftJoin(opportunities, and(eq(opportunities.leadId, leads.id), eq(opportunities.organizationId, leads.organizationId))).leftJoin(leadContacts, and(eq(leadContacts.leadId, leads.id), eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.isPrimary, true)))
         .leftJoin(people, and(eq(people.id, leadContacts.personId), eq(people.organizationId, leads.organizationId)))
         .where(and(eq(leads.id, leadId), eq(leads.organizationId, event.organizationId), eq(leads.businessLineId, draft.businessLineId), exists(transaction.select({ leadId: campaignDraftAudiences.leadId }).from(campaignDraftAudiences).where(and(eq(campaignDraftAudiences.organizationId, event.organizationId), eq(campaignDraftAudiences.campaignDraftId, campaignDraftId), eq(campaignDraftAudiences.leadId, leads.id)))))).limit(1);
-      if (!draft || !channel?.isActive || channel.operationMode === 'inbound' || channel.businessLineId !== draft.businessLineId || !actorAuthorized || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || !assistantReady || !candidate || candidate.campaignConversationReplied || audienceBlockers(candidate, true, true).length > 0) {
+      if (!draft || !channel?.isActive || channel.operationMode === 'inbound' || channel.businessLineId !== draft.businessLineId || !actorAuthorized || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || !assistantReady || !candidate || candidate.campaignConversationReplied || audienceBlockers(candidate, true, true, LEAD_STATUS.queued).length > 0) {
         await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.failed, lastErrorCode: CAMPAIGN_OUTREACH_REVIEW_CODE }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId)));
         return null;
       }
@@ -571,9 +574,12 @@ export class CampaignsRepository {
         if (finalDeliveryState !== message.deliveryState) await transaction.update(messages).set({ deliveryState: finalDeliveryState })
           .where(and(eq(messages.id, message.id), eq(messages.organizationId, input.organizationId)));
       }
+      if (delivered || input.deliveryState === 'failed') {
+        const toStatus = delivered ? LEAD_STATUS.contacting : LEAD_STATUS.ready;
+        const [updatedLead] = await transaction.update(leads).set({ status: toStatus, ...(delivered ? { lastContactedAt: new Date() } : {}), updatedAt: new Date() }).where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.queued))).returning({ id: leads.id });
+        if (updatedLead) await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: input.leadId, fromStatus: LEAD_STATUS.queued, toStatus, changedByUserId: input.actorUserId });
+      }
       if (delivered) {
-        const [updatedLead] = await transaction.update(leads).set({ status: LEAD_STATUS.contacting, updatedAt: new Date() }).where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.ready))).returning({ id: leads.id });
-        if (updatedLead) await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: input.leadId, fromStatus: LEAD_STATUS.ready, toStatus: LEAD_STATUS.contacting, changedByUserId: input.actorUserId });
         await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorType: AUDIT_ACTOR_TYPE.system, action: 'campaign.initial_message_accepted', entityType: CAMPAIGN_AUDIT.entity, entityId: input.campaignDraftId, afterState: { leadId: input.leadId, conversationId: input.conversationId, messageId: input.messageId, channelId: input.channelId } });
         const [remaining] = await transaction.select({ total: count() }).from(outboxEvents).where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.aggregateId, input.campaignDraftId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), inArray(outboxEvents.status, [CAMPAIGN_OUTBOX_STATUS.pending, CAMPAIGN_OUTBOX_STATUS.processing])));
         const [needsReview] = await transaction.select({ total: count() }).from(outboxEvents).where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.aggregateId, input.campaignDraftId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.failed)));

@@ -47,12 +47,15 @@ export const PLATFORM_ERROR_CODE = {
   organizationNotFound: 'PLATFORM_ORGANIZATION_NOT_FOUND',
   invitationAlreadyPending: 'PLATFORM_INVITATION_ALREADY_PENDING',
   invitationNotPending: 'PLATFORM_INVITATION_NOT_PENDING',
+  invitationNotDeletable: 'PLATFORM_INVITATION_NOT_DELETABLE',
+  invitationNotFound: 'PLATFORM_INVITATION_NOT_FOUND',
 } as const;
 export const PLATFORM_AUDIT_ACTION = {
   organizationCreated: 'organization.created',
   invitationCreated: 'invitation.created',
   invitationResent: 'invitation.resent',
   invitationCancelled: 'invitation.cancelled',
+  invitationDeleted: 'invitation.deleted',
   organizationAccessed: 'organization.accessed',
   evolutionConfigurationUpdated: 'integration.evolution.configuration_updated',
 } as const;

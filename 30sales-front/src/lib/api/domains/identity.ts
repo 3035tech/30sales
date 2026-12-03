@@ -2,10 +2,10 @@ import { createAuthClient } from 'better-auth/react';
 import { organizationClient } from 'better-auth/client/plugins';
 import { z } from 'zod';
 import { access, roles, type OrganizationRole } from '../../permissions';
-import { memberSchema, invitationSchema, platformInvitationCancellationSchema, platformOrganizationInvitationResultSchema, platformOrganizationInvitationResendSchema, platformOrganizationMembersSchema, teamInvitationSchema, type TeamMemberDto, type InvitationDto } from '../contracts';
+import { memberSchema, invitationSchema, platformInvitationCancellationSchema, platformInvitationDeletionSchema, platformOrganizationInvitationResultSchema, platformOrganizationInvitationResendSchema, platformOrganizationInvitationsSchema, platformOrganizationMembersSchema, teamInvitationSchema, type TeamInvitationDto, type TeamMemberDto, type InvitationDto } from '../contracts';
 import { apiAuthFetch } from '../client';
 import { PLATFORM_ORGANIZATION_API_PATH, PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY } from '../../authorizationConstants';
-import { request } from '../request';
+import { ApiError, request } from '../request';
 
 const authClient = createAuthClient({ baseURL: import.meta.env.VITE_API_URL ?? '', fetchOptions: { customFetchImpl: apiAuthFetch }, plugins: [organizationClient({ ac: access, roles })] });
 
@@ -14,6 +14,16 @@ function authError(result: { error?: { message?: string } | null }): { message: 
 }
 
 export const teamApi = {
+    async listInvitationRecords(input: { organizationId: string; search?: string; limit: number; offset: number }): Promise<{ data: TeamInvitationDto[] | null; error: { message: string } | null; pagination: { limit: number; offset: number; total: number; hasNextPage: boolean } | null }> {
+      try {
+        const query = new URLSearchParams({ limit: String(input.limit), offset: String(input.offset) });
+        if (input.search) query.set('search', input.search);
+        const result = await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/invitations?${query.toString()}`, platformOrganizationInvitationsSchema);
+        return { data: result.data, error: null, pagination: result.pagination };
+      } catch (error) {
+        return { data: null, error: { message: error instanceof Error ? error.message : 'The invitations could not be loaded.' }, pagination: null };
+      }
+    },
     async listMembers(organizationId: string): Promise<{ data: TeamMemberDto[] | null; error: { message: string } | null }> {
       if (sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === organizationId) {
         try {
@@ -79,6 +89,14 @@ export const teamApi = {
       }
       const result = await authClient.organization.cancelInvitation({ invitationId: input.id });
       return { error: authError(result) };
+    },
+    async deleteInvitationRecord(input: { organizationId: string; id: string }): Promise<{ error: { message: string; code?: string } | null }> {
+      try {
+        await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/invitations/${encodeURIComponent(input.id)}/record`, platformInvitationDeletionSchema, { method: 'DELETE' });
+        return { error: null };
+      } catch (error) {
+        return { error: { message: error instanceof Error ? error.message : 'The invitation record could not be deleted.', ...(error instanceof ApiError ? { code: error.code } : {}) } };
+      }
     },
     async removeMember(input: { organizationId: string; id: string }): Promise<{ error: { message: string } | null }> {
       if (sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {

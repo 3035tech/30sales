@@ -8,6 +8,7 @@ import { ASSISTANT_TRANSCRIPTION_MODEL } from './assistant-runtime.constants';
 const transcriptionResponseSchema = z.object({
   text: z.string().trim().min(1).max(16000),
   usage: z.object({ type: z.literal('duration'), seconds: z.number().finite().positive() }).optional(),
+  duration: z.number().finite().positive().optional(),
 });
 const maximumAudioBytes = 25_000_000;
 const maximumProviderErrorBodyBytes = 4096;
@@ -124,6 +125,6 @@ export class AssistantAudioTranscriptionService {
     }
     const parsed = transcriptionResponseSchema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new AssistantRuntimeModelError('ASSISTANT_TRANSCRIPTION_RESPONSE_INVALID', false);
-    return { text: parsed.data.text, durationSeconds: parsed.data.usage?.seconds ?? null, audioSizeBytes: totalBytes, latencyMs: Math.max(0, Date.now() - startedAt) };
+    return { text: parsed.data.text, durationSeconds: parsed.data.usage?.seconds ?? parsed.data.duration ?? null, audioSizeBytes: totalBytes, latencyMs: Math.max(0, Date.now() - startedAt) };
   }
 }

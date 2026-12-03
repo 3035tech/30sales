@@ -15,6 +15,7 @@ import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
 import { CONTACT_OUTREACH_DECISION, LEAD_STATUS } from '../leads/constants';
+import { OUTBOUND_AUDIO_TRANSCRIPTION_EVENT, outboundAudioTranscriptionIdempotencyKey } from '../agents/outbound-audio-transcription.constants';
 
 const conversationAssigneeRoleValues = sql.join(ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES.map((role) => sql`${role}`), sql`, `);
 type InboxTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0];
@@ -834,7 +835,7 @@ export class InboxRepository {
 
   async prepareMessageSend(input: ConversationMessageSendDto): Promise<MessageSendResult> {
     return database.transaction(async (transaction) => {
-      const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, channelId: conversations.channelId, conversationType: conversations.conversationType, providerRecipientId: conversations.providerRecipientId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
+      const [conversation] = await transaction.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, channelId: conversations.channelId, conversationType: conversations.conversationType, providerRecipientId: conversations.providerRecipientId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!conversation) return 'not_found';
       const membership = input.isPlatformOrganizationContext ? null : (await transaction.select({ role: authMember.role }).from(authMember)
@@ -969,10 +970,10 @@ export class InboxRepository {
           .where(and(eq(messageAttachments.organizationId, input.organizationId), eq(messageAttachments.messageId, row.id), eq(messageAttachments.mediaType, 'audio'))).limit(1);
         if (audio?.status === 'available') await transaction.insert(outboxEvents).values({
           organizationId: input.organizationId,
-          eventType: 'message.outbound_audio_transcription_requested',
+          eventType: OUTBOUND_AUDIO_TRANSCRIPTION_EVENT,
           aggregateType: 'message',
           aggregateId: row.id,
-          idempotencyKey: `outbound-audio-transcription:${row.id}`,
+          idempotencyKey: outboundAudioTranscriptionIdempotencyKey(row.id),
           payload: { organizationId: input.organizationId, conversationId: row.conversationId, messageId: row.id },
         }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
       }

@@ -106,7 +106,13 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           });
           modelStartedAt = Date.now();
           processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.transcribeAudio;
-          const transcription = await this.transcription.transcribe({ organizationId: context.event.organizationId, attachmentId: context.audioAttachment.id, storageKey: context.audioAttachment.storageKey, mimeType: context.audioAttachment.mimeType, fileName: context.audioAttachment.fileName });
+          const transcription = await this.transcription.transcribe({
+            organizationId: context.event.organizationId,
+            attachmentId: context.audioAttachment.id,
+            storageKey: context.audioAttachment.storageKey,
+            mimeType: context.audioAttachment.mimeType,
+            fileName: context.audioAttachment.fileName,
+          });
           transcript = transcription.text;
           processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeTranscriptionRun;
           await this.repository.completeAssistantTranscriptionRun({
@@ -117,6 +123,19 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
             latencyMs: transcription.latencyMs,
             estimatedCostUsd: transcription.durationSeconds === null ? null : estimateAssistantTranscriptionCostUsd(transcription.durationSeconds),
           });
+          this.logger.log(JSON.stringify({
+            event: 'inbound_audio_transcription',
+            outcome: 'completed',
+            eventId: queueEvent.id,
+            organizationId: context.event.organizationId,
+            conversationId: context.event.conversationId,
+            messageId: context.event.messageId,
+            attachmentId: context.audioAttachment.id,
+            durationKnown: transcription.durationSeconds !== null,
+            ...(transcription.durationSeconds === null ? {} : { durationMs: Math.round(transcription.durationSeconds * 1000) }),
+            audioSizeBytes: transcription.audioSizeBytes,
+            latencyMs: transcription.latencyMs,
+          }));
           assistantRunId = null;
           modelStartedAt = null;
         }

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { messageAttachments, messages, outboxEvents } from '../db/schema';
+import { OUTBOUND_AUDIO_TRANSCRIPTION_EVENT } from './outbound-audio-transcription.constants';
 
 export type OutboundAudioTranscriptionQueueEvent = { id: string; organizationId: string; payload: unknown; attempts: number };
 
@@ -10,7 +11,7 @@ export class OutboundAudioTranscriptionRepository {
   async claimNext(): Promise<OutboundAudioTranscriptionQueueEvent | null> {
     return database.transaction(async (transaction) => {
       const [event] = await transaction.select({ id: outboxEvents.id, organizationId: outboxEvents.organizationId, payload: outboxEvents.payload, attempts: sql<number>`${outboxEvents.attempts}::int` })
-        .from(outboxEvents).where(and(eq(outboxEvents.eventType, 'message.outbound_audio_transcription_requested'), eq(outboxEvents.status, 'pending'), sql`${outboxEvents.availableAt} <= now()`))
+        .from(outboxEvents).where(and(eq(outboxEvents.eventType, OUTBOUND_AUDIO_TRANSCRIPTION_EVENT), eq(outboxEvents.status, 'pending'), sql`${outboxEvents.availableAt} <= now()`))
         .orderBy(asc(outboxEvents.createdAt), asc(outboxEvents.id)).for('update', { skipLocked: true }).limit(1);
       if (!event) return null;
       const [claimed] = await transaction.update(outboxEvents).set({ availableAt: sql`now() + interval '90 seconds'`, attempts: sql`${outboxEvents.attempts} + 1` })

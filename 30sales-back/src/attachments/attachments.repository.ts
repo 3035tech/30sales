@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { auditEvents, conversations, messageAttachments, messages, messagingChannels, userNotifications } from '../db/schema';
+import { auditEvents, conversations, messageAttachments, messages, messagingChannels, outboxEvents, userNotifications } from '../db/schema';
+import { OUTBOUND_AUDIO_TRANSCRIPTION_EVENT, outboundAudioTranscriptionIdempotencyKey } from '../agents/outbound-audio-transcription.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants.js';
 import { MediaAttachmentDownloadDto, MediaAttachmentWorkDto, RetryMediaAttachmentDto } from './attachments.dto';
 
@@ -37,9 +38,34 @@ export class AttachmentsRepository {
 
   async markAvailable(input: MediaAttachmentWorkDto, storageKey: string, mimeType: string | null, fileName: string | null, sizeBytes: number, sha256: string): Promise<void> {
     await database.transaction(async (transaction) => {
-      await transaction.update(messageAttachments).set({ status: 'available', storageKey, mimeType: mimeType ?? input.mimeType, fileName: fileName ?? input.fileName, sizeBytes, sha256,
+      const [attachment] = await transaction.update(messageAttachments).set({ status: 'available', storageKey, mimeType: mimeType ?? input.mimeType, fileName: fileName ?? input.fileName, sizeBytes, sha256,
         sourceCiphertext: null, sourceIv: null, sourceAuthTag: null, lockedUntil: null, lastErrorCode: null, lastErrorStage: null, updatedAt: new Date() })
-        .where(and(eq(messageAttachments.id, input.id), eq(messageAttachments.organizationId, input.organizationId), eq(messageAttachments.status, 'processing')));
+        .where(and(eq(messageAttachments.id, input.id), eq(messageAttachments.organizationId, input.organizationId), eq(messageAttachments.status, 'processing')))
+        .returning({ messageId: messageAttachments.messageId });
+      if (attachment && input.provider === 'evolution' && input.mediaType === 'audio') {
+        const [message] = await transaction.select({ id: messages.id, conversationId: messages.conversationId })
+          .from(messages)
+          .innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
+          .where(and(
+            eq(messages.id, attachment.messageId),
+            eq(messages.organizationId, input.organizationId),
+            eq(messages.direction, 'outbound'),
+            eq(messages.actorType, 'user'),
+            eq(messages.isDeleted, false),
+            inArray(messages.deliveryState, ['accepted', 'delivered', 'read']),
+            eq(conversations.conversationType, 'direct'),
+          )).limit(1);
+        if (message) {
+          await transaction.insert(outboxEvents).values({
+            organizationId: input.organizationId,
+            eventType: OUTBOUND_AUDIO_TRANSCRIPTION_EVENT,
+            aggregateType: 'message',
+            aggregateId: message.id,
+            idempotencyKey: outboundAudioTranscriptionIdempotencyKey(message.id),
+            payload: { organizationId: input.organizationId, conversationId: message.conversationId, messageId: message.id },
+          }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
+        }
+      }
       await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: input.conversationId, occurredAt: new Date().toISOString() })})`);
     });
   }

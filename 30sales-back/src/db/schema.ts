@@ -586,6 +586,9 @@ export const campaignDrafts = pgTable('campaign_drafts', {
   timeZone: text('time_zone').notNull(),
   dailyMessageLimit: integer('daily_message_limit').notNull(),
   minimumDelaySeconds: integer('minimum_delay_seconds').notNull(),
+  allowSaturday: boolean('allow_saturday').default(false).notNull(),
+  allowSunday: boolean('allow_sunday').default(false).notNull(),
+  respectHolidayCalendar: boolean('respect_holiday_calendar').default(true).notNull(),
   status: campaignDraftStatus('status').default(CAMPAIGN_DRAFT_STATUSES[0]).notNull(),
   createdByUserId: uuid('created_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -643,6 +646,19 @@ export const campaignNoSendDates = pgTable('campaign_no_send_dates', {
   unique('campaign_no_send_dates_id_org_unique').on(table.id, table.organizationId),
   check('campaign_no_send_dates_name_length_check', sql`length(${table.name}) between 2 and 100`),
   index('campaign_no_send_dates_org_date_idx').on(table.organizationId, table.date),
+]);
+
+export const campaignNationalHolidays = pgTable('campaign_national_holidays', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  countryCode: text('country_code').notNull(),
+  date: date('date', { mode: 'string' }).notNull(),
+  name: text('name').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('campaign_national_holidays_country_date_unique').on(table.countryCode, table.date),
+  check('campaign_national_holidays_country_code_check', sql`${table.countryCode} ~ '^[A-Z]{2}$'`),
+  check('campaign_national_holidays_name_length_check', sql`length(${table.name}) between 2 and 100`),
+  index('campaign_national_holidays_country_date_idx').on(table.countryCode, table.date),
 ]);
 
 export const agentSettings = pgTable('agent_settings', {

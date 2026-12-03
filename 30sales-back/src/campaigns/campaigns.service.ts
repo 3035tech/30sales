@@ -3,17 +3,55 @@ import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../leads/tenant-access.service';
 import { ORGANIZATION_CLOSER_ROLES, ORGANIZATION_MANAGEMENT_ROLES, hasOrganizationRole } from '../auth/authorization.constants';
 import { LeadRepositoryAccessDto } from '../leads/leads.dto';
-import { CampaignAudiencePreviewDto, CampaignAudiencePreviewQueryDto, CampaignAudiencePreviewRepositoryDto, CampaignAudienceSaveDto, CampaignAudienceSaveRepositoryDto, CampaignDeliveryConfirmDto, CampaignDeliveryConfirmRepositoryDto, CampaignDeliveryRetryDto, CampaignDeliveryRetryRepositoryDto, CampaignDeliveryReviewPageDto, CampaignDeliveryReviewRepositoryDto, CampaignDraftCreateRepositoryDto, CampaignDraftDto, CampaignDraftListRepositoryDto, CampaignDraftPageDto, CampaignLeadPerformancePageDto, CampaignLeadPerformanceRepositoryDto, CampaignNoSendDateDeleteRepositoryDto, CampaignNoSendDateDto, CampaignNoSendDateMutationRepositoryDto, CampaignPerformanceDto, CampaignPerformanceRepositoryDto, CampaignPendingRepliesPageDto, CampaignPendingRepliesRepositoryDto, CampaignStatusChangeRepositoryDto, CreateCampaignNoSendDateDto, CreateCampaignDraftDto, ListCampaignDraftsDto, SaveCampaignAudienceDto } from './campaigns.dto';
+import {
+  CampaignAudiencePreviewDto,
+  CampaignAudiencePreviewQueryDto,
+  CampaignAudiencePreviewRepositoryDto,
+  CampaignAudienceSaveDto,
+  CampaignAudienceSaveRepositoryDto,
+  CampaignDeliveryConfirmDto,
+  CampaignDeliveryConfirmRepositoryDto,
+  CampaignDeliveryRetryDto,
+  CampaignDeliveryRetryRepositoryDto,
+  CampaignDeliveryReviewPageDto,
+  CampaignDeliveryReviewRepositoryDto,
+  CampaignDraftCreateRepositoryDto,
+  CampaignDraftDto,
+  CampaignDraftListRepositoryDto,
+  CampaignDraftPageDto,
+  CampaignLeadPerformancePageDto,
+  CampaignLeadPerformanceRepositoryDto,
+  CampaignNoSendDateDeleteRepositoryDto,
+  CampaignNoSendDateDto,
+  CampaignNoSendDateMutationRepositoryDto,
+  CampaignOperationalReadinessDto,
+  CampaignOperationalSnapshotRepositoryDto,
+  CampaignPerformanceDto,
+  CampaignPerformanceRepositoryDto,
+  CampaignPendingRepliesPageDto,
+  CampaignPendingRepliesRepositoryDto,
+  CampaignSelectedChannelsRepositoryDto,
+  CampaignStartRepositoryDto,
+  CampaignStatusChangeRepositoryDto,
+  CreateCampaignNoSendDateDto,
+  CreateCampaignDraftDto,
+  ListCampaignDraftsDto,
+  SaveCampaignAudienceDto,
+} from './campaigns.dto';
 import { CampaignsRepository } from './campaigns.repository';
+import { CampaignHolidaysRepository } from './campaign-holidays.repository';
 import { CAMPAIGN_ERROR_CODE, CAMPAIGN_NO_SEND_DATE_ERROR } from './campaigns.constants';
 import { ChannelsService } from '../channels/channels.service';
 import { CHANNEL_HEALTH_STATUS } from '../channels/channels.dto';
-import { CampaignOperationalReadinessDto, CampaignOperationalSnapshotRepositoryDto, CampaignSelectedChannelsRepositoryDto } from './campaigns.dto';
-import { CampaignStartRepositoryDto } from './campaigns.dto';
 
 @Injectable()
 export class CampaignsService {
-  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: CampaignsRepository, private readonly channelsService: ChannelsService) {}
+  constructor(
+    private readonly tenantAccess: TenantAccessService,
+    private readonly repository: CampaignsRepository,
+    private readonly holidaysRepository: CampaignHolidaysRepository,
+    private readonly channelsService: ChannelsService,
+  ) {}
   private access(organizationId: string, userId: string, role: string): LeadRepositoryAccessDto {
     return new LeadRepositoryAccessDto(organizationId, userId, hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(role, ORGANIZATION_CLOSER_ROLES));
   }
@@ -69,10 +107,18 @@ export class CampaignsService {
     const readyChecks = healthChecks.filter(({ channel, result }) => channel.provider === 'evolution' ? result?.status === CHANNEL_HEALTH_STATUS.connected : result?.status === CHANNEL_HEALTH_STATUS.reachable);
     const health = readyChecks.find(({ channel }) => channel.id === snapshot.channelId)?.result ?? readyChecks[0]?.result ?? healthChecks[0]?.result ?? null;
     const localTime = new Intl.DateTimeFormat('en-GB', { timeZone: snapshot.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(checkedAt);
+    const localSecond = Number(new Intl.DateTimeFormat('en-GB', { timeZone: snapshot.timeZone, second: '2-digit' }).format(checkedAt));
     const localDateParts = new Intl.DateTimeFormat('en-CA', { timeZone: snapshot.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(checkedAt);
     const localDate = `${localDateParts.find((part) => part.type === 'year')?.value}-${localDateParts.find((part) => part.type === 'month')?.value}-${localDateParts.find((part) => part.type === 'day')?.value}`;
     const holidayToday = snapshot.noSendDates.find((holiday) => holiday.date === localDate) ?? null;
-    const windowOpen = snapshot.windowStart <= localTime && localTime < snapshot.windowEnd;
+    const weekday = new Intl.DateTimeFormat('en-US', { timeZone: snapshot.timeZone, weekday: 'short' }).format(checkedAt);
+    const businessDay = weekday === 'Sat' ? snapshot.allowSaturday : weekday === 'Sun' ? snapshot.allowSunday : true;
+    const windowOpen = businessDay && snapshot.windowStart <= localTime && localTime < snapshot.windowEnd;
+    const windowEndSeconds = Number(snapshot.windowEnd.slice(0, 2)) * 3600 + Number(snapshot.windowEnd.slice(3, 5)) * 60;
+    const currentLocalSeconds = Number(localTime.slice(0, 2)) * 3600 + Number(localTime.slice(3, 5)) * 60 + localSecond;
+    const remainingWindowSeconds = windowEndSeconds - currentLocalSeconds;
+    const averageGapSeconds = remainingWindowSeconds / snapshot.audienceCount;
+    const scheduleFitsWindow = snapshot.audienceCount <= 1 || (averageGapSeconds >= snapshot.minimumDelaySeconds && (snapshot.audienceCount <= 2 || averageGapSeconds > snapshot.minimumDelaySeconds));
     const readyChannelIds = new Set(readyChecks.map(({ channel }) => channel.id));
     const readyQuotas = snapshot.channelQuotas.filter((channel) => readyChannelIds.has(channel.channelId));
     const channelLimit = readyQuotas.reduce((total, channel) => total + channel.limit, 0);
@@ -80,12 +126,13 @@ export class CampaignsService {
     const channelReserved = readyQuotas.reduce((total, channel) => total + channel.reserved, 0);
     const channelRemaining = readyQuotas.reduce((total, channel) => total + Math.max(0, channel.limit - channel.used - channel.reserved), 0);
     const providerReady = readyQuotas.length > 0;
-    const canQueue = snapshot.channelActive && snapshot.channelConfigured && snapshot.agentReady && providerReady && windowOpen && holidayToday === null && snapshot.audienceCount > 0 && snapshot.audienceCount <= snapshot.campaignDailyMessageLimit && snapshot.audienceCount <= channelRemaining;
+    const holidayAllowed = !snapshot.respectHolidayCalendar || holidayToday === null;
+    const canQueue = snapshot.channelActive && snapshot.channelConfigured && snapshot.agentReady && providerReady && windowOpen && scheduleFitsWindow && holidayAllowed && snapshot.audienceCount > 0 && snapshot.audienceCount <= snapshot.campaignDailyMessageLimit && snapshot.audienceCount <= channelRemaining;
     return new CampaignOperationalReadinessDto(campaignDraftId, checkedAt.toISOString(), snapshot.audienceCount,
       { active: snapshot.channelActive, configured: snapshot.channelConfigured, health: health?.status ?? null },
       { openNow: windowOpen, startsAt: snapshot.windowStart, endsAt: snapshot.windowEnd, timeZone: snapshot.timeZone },
       { campaignLimit: snapshot.campaignDailyMessageLimit, channelLimit, channelUsed, channelReserved, channelRemaining },
-      { configured: snapshot.noSendDates.length > 0, datesCount: snapshot.noSendDates.length, noSendToday: holidayToday !== null, todayName: holidayToday?.name ?? null }, false, canQueue);
+      { configured: snapshot.noSendDates.length > 0, datesCount: snapshot.noSendDates.length, noSendToday: snapshot.respectHolidayCalendar && holidayToday !== null, todayName: holidayToday?.name ?? null }, false, canQueue);
   }
 
   async start(request: ApiRequestDto, campaignDraftId: string) {
@@ -148,24 +195,22 @@ export class CampaignsService {
 
   async listNoSendDates(request: ApiRequestDto): Promise<CampaignNoSendDateDto[]> {
     const context = await this.tenantAccess.require(request, 'read');
-    return this.repository.listNoSendDates(context.organizationId);
+    return this.holidaysRepository.listNoSendDates(context.organizationId);
   }
   async createNoSendDate(request: ApiRequestDto, input: CreateCampaignNoSendDateDto): Promise<CampaignNoSendDateDto> {
     const context = await this.tenantAccess.require(request, 'update');
-    const result = await this.repository.createNoSendDate(new CampaignNoSendDateMutationRepositoryDto(context.organizationId, context.userId, request.correlationId, input));
+    const result = await this.holidaysRepository.createNoSendDate(new CampaignNoSendDateMutationRepositoryDto(context.organizationId, context.userId, request.correlationId, input));
     if (result === 'duplicate') throw new ConflictException({ code: CAMPAIGN_NO_SEND_DATE_ERROR.duplicate, message: 'A no-send date is already configured for this organization.' });
     if (result === 'limit_reached') throw new ConflictException({ code: CAMPAIGN_NO_SEND_DATE_ERROR.limit, message: 'The organization has reached its no-send date limit.' });
     return result;
   }
   async importNationalHolidays(request: ApiRequestDto): Promise<CampaignNoSendDateDto[]> {
-    const context = await this.tenantAccess.require(request, 'update');
-    const result = await this.repository.importNationalHolidays(context.organizationId, context.userId, request.correlationId);
-    if (result === 'limit_reached') throw new ConflictException({ code: CAMPAIGN_NO_SEND_DATE_ERROR.limit, message: 'The organization has reached its no-send date limit.' });
-    return result;
+    await this.tenantAccess.require(request, 'read');
+    return this.holidaysRepository.importNationalHolidays();
   }
   async deleteNoSendDate(request: ApiRequestDto, id: string): Promise<{ readonly deleted: true }> {
     const context = await this.tenantAccess.require(request, 'update');
-    const deleted = await this.repository.deleteNoSendDate(new CampaignNoSendDateDeleteRepositoryDto(context.organizationId, context.userId, request.correlationId, id));
+    const deleted = await this.holidaysRepository.deleteNoSendDate(new CampaignNoSendDateDeleteRepositoryDto(context.organizationId, context.userId, request.correlationId, id));
     if (!deleted) throw new NotFoundException({ code: CAMPAIGN_NO_SEND_DATE_ERROR.notFound, message: 'The no-send date was not found in the active organization.' });
     return { deleted: true };
   }

@@ -16,3 +16,7 @@
 
 .ui-modal.assistant-profile-modal{width:min(1440px,calc(100vw - 48px));max-height:min(94dvh,1080px)}
 @media(max-width:640px){.ui-modal.assistant-profile-modal{width:calc(100vw - 20px);max-height:calc(100dvh - 20px)}}
+.ui-modal.assistant-profile-modal .assistant-profile-editor{grid-template-columns:minmax(220px,1.25fr) minmax(210px,1.15fr) minmax(210px,1.15fr) minmax(145px,.72fr) minmax(180px,.95fr)}
+.ui-modal.assistant-profile-modal .assistant-profile-check{align-self:center}
+@media(max-width:1100px){.ui-modal.assistant-profile-modal .assistant-profile-editor{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.ui-modal.assistant-profile-modal .assistant-profile-editor{grid-template-columns:1fr}}

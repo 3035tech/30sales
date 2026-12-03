@@ -18,6 +18,9 @@ export const createCampaignDraftSchema = z.object({
   timeZone: z.string().trim().min(1).max(80),
   dailyMessageLimit: z.number().int().min(CAMPAIGN_DRAFT_LIMITS.dailyMessagesMin).max(CAMPAIGN_DRAFT_LIMITS.dailyMessagesMax),
   minimumDelaySeconds: z.number().int().min(CAMPAIGN_DRAFT_LIMITS.delaySecondsMin).max(CAMPAIGN_DRAFT_LIMITS.delaySecondsMax),
+  allowSaturday: z.boolean().default(false),
+  allowSunday: z.boolean().default(false),
+  respectHolidayCalendar: z.boolean().default(true),
 }).strict().superRefine((input, context) => {
   const channelIds = input.channelIds ?? [input.channelId];
   if (!channelIds.includes(input.channelId)) context.addIssue({ code: 'custom', path: ['channelIds'], message: 'The primary channel must be selected.' });
@@ -60,7 +63,7 @@ export class CampaignDeliveryRetryDto { constructor(readonly outboxEventId: stri
 export class CampaignStatusChangeRepositoryDto { constructor(readonly organizationId: string, readonly actorUserId: string, readonly access: LeadRepositoryAccessDto, readonly campaignDraftId: string, readonly correlationId: string | null, readonly fromStatus: 'active' | 'paused', readonly toStatus: 'active' | 'paused') {} }
 export class CampaignStatusChangeDto { constructor(readonly campaignDraftId: string, readonly status: (typeof CAMPAIGN_DRAFT_STATUSES)[number]) {} }
 export class CampaignDraftDto {
-  constructor(readonly id: string, readonly name: string, readonly openingMessage: string, readonly channelId: string, readonly channelName: string, readonly channelPhoneNumber: string, readonly windowStart: string, readonly windowEnd: string, readonly timeZone: string, readonly dailyMessageLimit: number, readonly minimumDelaySeconds: number, readonly status: (typeof CAMPAIGN_DRAFT_STATUSES)[number], readonly audienceLeadCount: number, readonly createdAt: string, readonly channelIds: string[] = [channelId], readonly channelLabels: string[] = [channelName]) {}
+  constructor(readonly id: string, readonly name: string, readonly openingMessage: string, readonly channelId: string, readonly channelName: string, readonly channelPhoneNumber: string, readonly windowStart: string, readonly windowEnd: string, readonly timeZone: string, readonly dailyMessageLimit: number, readonly minimumDelaySeconds: number, readonly allowSaturday: boolean, readonly allowSunday: boolean, readonly respectHolidayCalendar: boolean, readonly status: (typeof CAMPAIGN_DRAFT_STATUSES)[number], readonly audienceLeadCount: number, readonly createdAt: string, readonly channelIds: string[] = [channelId], readonly channelLabels: string[] = [channelName]) {}
 }
 export class CampaignDraftPageDto {
   constructor(readonly data: CampaignDraftDto[], readonly pagination: { readonly limit: number; readonly offset: number; readonly total: number; readonly hasNextPage: boolean }) {}
@@ -77,7 +80,7 @@ export class CampaignOperationalReadinessDto {
 }
 export class CampaignChannelQuotaSnapshotDto { constructor(readonly channelId: string, readonly limit: number, readonly used: number, readonly reserved: number) {} }
 export class CampaignOperationalSnapshotDto {
-  constructor(readonly channelId: string, readonly provider: 'evolution' | 'whatsapp_cloud_api', readonly audienceCount: number, readonly channelActive: boolean, readonly channelConfigured: boolean, readonly agentReady: boolean, readonly windowStart: string, readonly windowEnd: string, readonly timeZone: string, readonly campaignDailyMessageLimit: number, readonly channelDailyMessageLimit: number, readonly channelDailyMessageCount: number, readonly openingMessage: string, readonly noSendDates: Array<{ readonly date: string; readonly name: string }>, readonly channelQuotas: CampaignChannelQuotaSnapshotDto[]) {}
+  constructor(readonly channelId: string, readonly provider: 'evolution' | 'whatsapp_cloud_api', readonly audienceCount: number, readonly channelActive: boolean, readonly channelConfigured: boolean, readonly agentReady: boolean, readonly windowStart: string, readonly windowEnd: string, readonly timeZone: string, readonly campaignDailyMessageLimit: number, readonly minimumDelaySeconds: number, readonly allowSaturday: boolean, readonly allowSunday: boolean, readonly respectHolidayCalendar: boolean, readonly channelDailyMessageLimit: number, readonly channelDailyMessageCount: number, readonly openingMessage: string, readonly noSendDates: Array<{ readonly date: string; readonly name: string }>, readonly channelQuotas: CampaignChannelQuotaSnapshotDto[]) {}
 }
 export class CampaignOperationalSnapshotRepositoryDto { constructor(readonly organizationId: string, readonly campaignDraftId: string, readonly access: LeadRepositoryAccessDto) {} }
 export class CampaignSelectedChannelsRepositoryDto { constructor(readonly organizationId: string, readonly campaignDraftId: string) {} }
@@ -87,6 +90,6 @@ export const createCampaignNoSendDateSchema = z.object({ date: z.string().regex(
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== input.date) context.addIssue({ code: 'custom', path: ['date'], message: 'Choose a valid calendar date.' });
 });
 export type CreateCampaignNoSendDateDto = z.infer<typeof createCampaignNoSendDateSchema>;
-export class CampaignNoSendDateDto { constructor(readonly id: string, readonly date: string, readonly name: string) {} }
+export class CampaignNoSendDateDto { constructor(readonly id: string, readonly date: string, readonly name: string, readonly scope: 'national' | 'organization' = 'organization') {} }
 export class CampaignNoSendDateMutationRepositoryDto { constructor(readonly organizationId: string, readonly actorUserId: string, readonly correlationId: string | null, readonly input: CreateCampaignNoSendDateDto) {} }
 export class CampaignNoSendDateDeleteRepositoryDto { constructor(readonly organizationId: string, readonly actorUserId: string, readonly correlationId: string | null, readonly id: string) {} }

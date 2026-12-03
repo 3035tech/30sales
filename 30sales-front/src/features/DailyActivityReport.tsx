@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, SelectField, TextField } from '../components/ui/FormControls'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
+import { ChartNoAxesCombined, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { api, type ChannelDto, type DailyActivityReportDto, type TeamMemberDto } from '../lib/api'
 import './DailyActivityReport.css'
 
@@ -20,6 +21,7 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
   const [settingsError, setSettingsError] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const filteredChannels = useMemo(() => channels.filter((channel) => !businessLineId || channel.businessLineId === businessLineId), [channels, businessLineId])
   const totals = useMemo(() => activity?.points.reduce((sum, point) => ({
     newConversationsToday: sum.newConversationsToday + point.newConversationsToday,
@@ -90,12 +92,24 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
         <div className="daily-activity-totals" role="group" aria-label={t('dailyActivity.teamTotals')}><article><span>{t('dailyActivity.newConversationsToday')}</span><strong>{totals.newConversationsToday}</strong><small>{t('dailyActivity.newConversationsHint')}</small></article><article><span>{t('dailyActivity.messagesExchangedToday')}</span><strong>{totals.messagesExchangedToday}</strong><small>{t('dailyActivity.messagesExchangedHint')}</small></article><article className="daily-activity-audio-total"><span>{t('dailyActivity.outboundAudioToday')}</span><strong>{audioMinutesFormatter.format(totals.outboundAudioDurationMsToday / 60000)} {t('dailyActivity.minutes')}</strong><small>{totals.outboundAudioCountToday === 0 ? t('dailyActivity.noAudioSent') : t('dailyActivity.audioCoverage', { known: totals.outboundAudioDurationCountToday, total: totals.outboundAudioCountToday })}</small></article><article><span>{t('dailyActivity.contactsToday')}</span><strong>{totals.contactsToday}</strong><small>{t('dailyActivity.contactsTodayHint')}</small></article><article><span>{t('dailyActivity.contactsThisMonth')}</span><strong>{totals.contactsThisMonth}</strong><small>{t('dailyActivity.contactsThisMonthHint')}</small></article></div>
         <div className="daily-activity-table-wrap"><table><thead><tr><th scope="col">{t('dailyActivity.sellerOrChannel')}</th><th scope="col">{t('dailyActivity.number')}</th><th scope="col">{t('dailyActivity.newConversationsToday')}</th><th scope="col">{t('dailyActivity.messagesExchangedToday')}</th><th scope="col">{t('dailyActivity.outboundAudioToday')}</th><th scope="col">{t('dailyActivity.contactsToday')}</th><th scope="col">{t('dailyActivity.contactsThisMonth')}</th></tr></thead><tbody>{activity.points.map((point) => <tr key={point.channelId}><th scope="row">{point.ownerName ?? t('dailyActivity.channelOnly')}</th><td>{point.channelName}<small>{point.phoneNumber}</small></td><td className="daily-activity-count">{point.newConversationsToday}</td><td className="daily-activity-count">{point.messagesExchangedToday}</td><td className="daily-activity-count">{audioMinutesFormatter.format(point.outboundAudioDurationMsToday / 60000)} {t('dailyActivity.minutes')}<small>{point.outboundAudioCountToday === 0 ? t('dailyActivity.noAudioSent') : t('dailyActivity.audioCoverage', { known: point.outboundAudioDurationCountToday, total: point.outboundAudioCountToday })}</small></td><td>{progress(point.contactsToday, point.dailyContactGoal, t('dailyActivity.contactsToday'))}</td><td>{progress(point.contactsThisMonth, point.monthlyContactGoal, t('dailyActivity.contactsThisMonth'))}</td></tr>)}</tbody></table></div>
       </> : <WorkspaceState kind="empty" compact message={t('dailyActivity.noTeamData')} detail={t('dailyActivity.noTeamDataHint')} />}
-        {canManage && <details className="daily-activity-settings"><summary>{t('dailyActivity.settingsTitle')}<span>{t('dailyActivity.settingsHint')}</span></summary>{settingsError && <p role="alert" className="daily-activity-save-error">{t('dailyActivity.settingsLoadFailed')}</p>}{saveError && <p role="alert" className="daily-activity-save-error">{saveError}</p>}{saved && <p role="status" className="daily-activity-save-success">{t('dailyActivity.saved')}</p>}<div className="daily-activity-channel-settings">{filteredChannels.map((channel) => {
+        {canManage && <section className={`daily-activity-settings${settingsOpen ? ' is-open' : ''}`}>
+          <Button type="button" variant="quiet" className="daily-activity-settings-trigger" aria-expanded={settingsOpen} aria-controls="daily-activity-settings-panel" onClick={() => setSettingsOpen((open) => !open)}>
+            <span className="daily-activity-settings-icon"><SlidersHorizontal size={19} aria-hidden="true" /></span>
+            <span className="daily-activity-settings-copy"><strong>{t('dailyActivity.settingsTitle')}</strong><small>{t('dailyActivity.settingsHint')}</small></span>
+            <span className="daily-activity-settings-action">{t('dailyActivity.settingsAction')}</span>
+            <span className="daily-activity-settings-count">{t('dailyActivity.settingsChannelCount', { count: filteredChannels.length })}</span>
+            <ChevronDown size={18} aria-hidden="true" className="daily-activity-settings-chevron" />
+          </Button>
+          <div id="daily-activity-settings-panel" className="daily-activity-settings-panel" hidden={!settingsOpen}>{settingsError && <p role="alert" className="daily-activity-save-error">{t('dailyActivity.settingsLoadFailed')}</p>}{saveError && <p role="alert" className="daily-activity-save-error">{saveError}</p>}{saved && <p role="status" className="daily-activity-save-success">{t('dailyActivity.saved')}</p>}<div className="daily-activity-channel-settings">{filteredChannels.map((channel) => {
         const draft = drafts[channel.id] ?? { ownerUserId: '', dailyGoal: '', monthlyGoal: '' }
         const people = channel.businessLineId ? lineMembers[channel.businessLineId] ?? [] : members.map((member) => ({ userId: member.user.id, name: member.user.name }))
         return <div className="daily-activity-channel-setting" key={channel.id}><div className="daily-activity-channel-label"><strong>{channel.displayName}</strong><span>{channel.phoneNumber}</span></div><label>{t('dailyActivity.owner')}<SelectField value={draft.ownerUserId} onChange={(event) => { setSaved(false); setDraft(channel.id, { ownerUserId: event.target.value }) }}><option value="">{t('dailyActivity.unassignedOwner')}</option>{people.map((person) => <option key={person.userId} value={person.userId}>{person.name}</option>)}</SelectField></label><label>{t('dailyActivity.dailyContactGoal')}<TextField type="text" inputMode="numeric" value={draft.dailyGoal} aria-label={t('dailyActivity.dailyContactGoal')} onChange={(event) => { setSaved(false); setDraft(channel.id, { dailyGoal: event.target.value }) }} /></label><label>{t('dailyActivity.monthlyContactGoal')}<TextField type="text" inputMode="numeric" value={draft.monthlyGoal} aria-label={t('dailyActivity.monthlyContactGoal')} onChange={(event) => { setSaved(false); setDraft(channel.id, { monthlyGoal: event.target.value }) }} /></label><Button className="primary" type="button" disabled={savingId === channel.id || (!saveError && draft.ownerUserId === (channel.activityOwnerUserId ?? '') && draft.dailyGoal === (channel.dailyContactGoal?.toString() ?? '') && draft.monthlyGoal === (channel.monthlyContactGoal?.toString() ?? ''))} onClick={() => void saveChannel(channel)}>{savingId === channel.id ? t('common.saving') : t('dailyActivity.save')}</Button></div>
-      })}{filteredChannels.length === 0 && <WorkspaceState kind="empty" compact message={t('dailyActivity.noChannels')} />}</div></details>}
-      <p className="daily-activity-definition">{t('dailyActivity.definition')}</p>
+      })}{filteredChannels.length === 0 && <WorkspaceState kind="empty" compact message={t('dailyActivity.noChannels')} />}</div></div>
+        </section>}
+      <section className="daily-activity-definition" aria-labelledby="daily-activity-definition-title">
+        <h4 className="daily-activity-definition-heading" id="daily-activity-definition-title"><ChartNoAxesCombined size={17} aria-hidden="true" />{t('dailyActivity.definitionTitle')}</h4>
+        <ul><li>{t('dailyActivity.definitionConversations')}</li><li>{t('dailyActivity.definitionMessages')}</li><li>{t('dailyActivity.definitionContacts')}</li><li>{t('dailyActivity.definitionAudio')}</li></ul>
+      </section>
     </>}
   </section>
 }

@@ -1,0 +1,134 @@
+import { Button, CalendarField, CheckboxField, IconButton, TextField } from '../../components/ui/FormControls'
+import { Modal } from '../../components/ui/Modal'
+import { WorkspaceState } from '../../components/ui/WorkspaceState'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { CalendarDays, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { CAMPAIGN_AUDIENCE_MAX_LEADS, CAMPAIGN_AUDIENCE_PAGE_SIZE, CAMPAIGN_NO_SEND_DATE_MAX, api as campaignsApi, type CampaignAudiencePreviewDto, type CampaignDraftDto, type CampaignNoSendDateDto, type CampaignOperationalReadinessDto } from '../../lib/api'
+import { PAGINATION_MINIMUM_PAGE_COUNT, PAGINATION_OFFSET_START } from '../../lib/paginationConstants'
+import i18n from '../../lib/i18n'
+import './CampaignManagement.css'
+
+export function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: CampaignDraftDto; onClose: () => void; onSaved: () => void }) {
+  const { t } = useTranslation()
+  const [preview, setPreview] = useState<CampaignAudiencePreviewDto | null>(null)
+  const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set())
+  const [offset, setOffset] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  const load = useCallback(async (nextOffset = 0, initialize = false) => {
+    setLoading(true); setError('')
+    try {
+      const result = await campaignsApi.campaigns.previewAudience(draft.id, { limit: CAMPAIGN_AUDIENCE_PAGE_SIZE, offset: nextOffset })
+      setPreview(result); setOffset(nextOffset)
+      if (initialize) setSelectedLeadIds(new Set(result.selectedLeadIds))
+    } catch { setError(t('campaignAudience.loadFailed')) }
+    finally { setLoading(false) }
+  }, [draft.id, t])
+  useEffect(() => { void load(0, true) }, [load])
+  const toggleLead = (leadId: string, checked: boolean) => {
+    setSelectedLeadIds((current) => {
+      const next = new Set(current)
+      if (checked) { if (next.size < CAMPAIGN_AUDIENCE_MAX_LEADS) next.add(leadId) }
+      else next.delete(leadId)
+      return next
+    })
+    setSaved(false)
+  }
+  const save = async () => {
+    setSaving(true); setError(''); setSaved(false)
+    try {
+      await campaignsApi.campaigns.saveAudience(draft.id, [...selectedLeadIds])
+      setSaved(true); onSaved(); await load(offset, true)
+    } catch { await load(offset); setError(t('campaignAudience.saveFailed')) }
+    finally { setSaving(false) }
+  }
+  const pageCount = Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil((preview?.pagination.total ?? 0) / CAMPAIGN_AUDIENCE_PAGE_SIZE))
+  return <Modal open onOpenChange={(open) => { if (!open) onClose() }} title={t('campaignAudience.title', { campaign: draft.name })} description={t('campaignAudience.description')} closeLabel={t('common.close')} className="campaign-audience-modal">
+    {error && <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void load(offset)}>{t('sdrPreview.retry')}</Button></WorkspaceState>}
+    {saved && <p className="campaign-audience-saved" role="status">{t('campaignAudience.saved')}</p>}
+    {preview && <div className="campaign-audience-summary"><strong>{t('campaignAudience.selectionCount', { count: selectedLeadIds.size + preview.restrictedSelectedCount, max: CAMPAIGN_AUDIENCE_MAX_LEADS })}</strong><span>{t('campaignAudience.totalLeads', { count: preview.pagination.total })}</span><span>{t('campaignAudience.eligibleOnPage', { count: preview.pageSummary.eligible })}</span><span>{t('campaignAudience.excludedOnPage', { count: preview.pageSummary.excluded })}</span>{preview.restrictedSelectedCount > 0 && <span>{t('campaignAudience.restrictedSelectedCount', { count: preview.restrictedSelectedCount })}</span>}</div>}
+    {loading && !preview ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : preview && <>
+      {preview.leads.length === 0 ? <WorkspaceState kind="empty" message={t('campaignAudience.empty')} /> : <ul className="campaign-audience-list">{preview.leads.map((lead) => {
+        const checked = selectedLeadIds.has(lead.leadId)
+        const unavailableAtLimit = !checked && selectedLeadIds.size + (preview.restrictedSelectedCount ?? 0) >= CAMPAIGN_AUDIENCE_MAX_LEADS
+        return <li key={lead.leadId} className={lead.blockers.length ? 'is-excluded' : 'is-eligible'}>
+          <label><CheckboxField checked={checked} disabled={saving || (lead.blockers.length > 0 && !checked) || unavailableAtLimit} onChange={(event) => toggleLead(lead.leadId, event.target.checked)} /><span className="campaign-audience-lead"><strong>{lead.accountName}</strong><span>{lead.contactName ?? t('leadContacts.noPrimary')} · {lead.phone ?? t('leadContacts.noChannel')}</span><small>{t(`leadStatuses.${lead.status}`)} · {t(`leads.sources.${lead.source}`)}</small></span></label>
+          {lead.blockers.length === 0 ? <span className="campaign-audience-eligible">{t('campaignAudience.eligible')}</span> : <ul>{lead.blockers.map((blocker) => <li key={blocker}>{t(`sdrReadiness.blockers.${blocker}`)}</li>)}</ul>}
+        </li>
+      })}</ul>}
+      <div className="sdr-preview-pagination"><Button type="button" aria-label={t('table.previous')} disabled={offset === PAGINATION_OFFSET_START || loading} onClick={() => void load(Math.max(PAGINATION_OFFSET_START, offset - CAMPAIGN_AUDIENCE_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><span>{t('table.page', { page: Math.floor(offset / CAMPAIGN_AUDIENCE_PAGE_SIZE) + 1, pages: pageCount })}</span><Button type="button" aria-label={t('table.next')} disabled={!preview.pagination.hasNextPage || loading} onClick={() => void load(offset + CAMPAIGN_AUDIENCE_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
+      <div className="campaign-audience-actions"><p className="form-hint">{t('campaignAudience.noSend')}</p><Button type="button" variant="primary" disabled={saving || loading} onClick={() => void save()}>{saving ? t('common.saving') : t('campaignAudience.save')}</Button></div>
+    </>}
+  </Modal>
+}
+
+export function CampaignOperationalReadinessModal({ draft, onClose }: { draft: CampaignDraftDto; onClose: () => void }) {
+  const { t } = useTranslation()
+  const [readiness, setReadiness] = useState<CampaignOperationalReadinessDto | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const load = useCallback(async () => {
+    setLoading(true); setError(false)
+    try { setReadiness(await campaignsApi.campaigns.operationalReadiness(draft.id)) }
+    catch { setError(true) }
+    finally { setLoading(false) }
+  }, [draft.id])
+  useEffect(() => { void load() }, [load])
+  return <Modal open onOpenChange={(open) => { if (!open) onClose() }} title={t('campaignDrafts.readinessTitle', { campaign: draft.name })} description={t('campaignDrafts.readinessDescription')} closeLabel={t('common.close')} className="campaign-readiness-modal">
+    {loading && !readiness ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : error ? <WorkspaceState kind="error" compact message={t('campaignDrafts.readinessFailed')}><Button onClick={() => void load()}>{t('campaignDrafts.retryReadiness')}</Button></WorkspaceState> : readiness && <>
+      <p className="campaign-readiness-checked">{t('campaignDrafts.checkedAt', { date: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(readiness.checkedAt)) })}</p>
+      <dl className="campaign-readiness-list">
+        <div><dt>{t('campaignDrafts.audience')}</dt><dd>{t('campaignAudience.savedCount', { count: readiness.audienceCount })}</dd></div>
+        <div><dt>{t('campaignDrafts.channelActive')}</dt><dd>{t(readiness.channel.active ? 'campaignDrafts.enabled' : 'campaignDrafts.disabled')}</dd></div>
+        <div><dt>{t('campaignDrafts.channelConfigured')}</dt><dd>{t(readiness.channel.configured ? 'campaignDrafts.configured' : 'campaignDrafts.notConfigured')}</dd></div>
+        <div><dt>{t('campaignDrafts.channelHealth')}</dt><dd>{readiness.channel.health ? t(`channels.health.${readiness.channel.health}`) : t('campaignDrafts.healthNotChecked')}</dd></div>
+        <div><dt>{t('campaignDrafts.sendingWindow')}</dt><dd>{t(readiness.sendingWindow.openNow ? 'campaignDrafts.windowOpen' : 'campaignDrafts.windowClosed', { start: readiness.sendingWindow.startsAt, end: readiness.sendingWindow.endsAt, timeZone: readiness.sendingWindow.timeZone })}</dd></div>
+        <div><dt>{t('campaignDrafts.holidayCalendar')}</dt><dd>{readiness.holidayCalendar.noSendToday ? t('campaignDrafts.noSendToday', { name: readiness.holidayCalendar.todayName }) : t(readiness.holidayCalendar.configured ? 'campaignDrafts.calendarConfigured' : 'campaignDrafts.calendarPending', { count: readiness.holidayCalendar.datesCount })}</dd></div>
+        <div><dt>{t('campaignDrafts.quota')}</dt><dd>{t('campaignDrafts.quotaStatus', { used: readiness.quota.channelUsed, reserved: readiness.quota.channelReserved, channelLimit: readiness.quota.channelLimit, remaining: readiness.quota.channelRemaining, campaignLimit: readiness.quota.campaignLimit })}</dd></div>
+      </dl>
+      <WorkspaceState kind="partial" compact message={t(readiness.canQueue ? 'campaignDrafts.queueReady' : 'campaignDrafts.queueBlocked')} detail={t(readiness.canQueue ? 'campaignDrafts.queueReadyHint' : 'campaignDrafts.noQueue')} />
+    </>}
+  </Modal>
+}
+
+export function CampaignHolidayCalendar() {
+  const { t, i18n } = useTranslation()
+  const [dates, setDates] = useState<CampaignNoSendDateDto[]>([])
+  const [date, setDate] = useState('')
+  const [name, setName] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const refresh = useCallback(async () => {
+    setLoading(true); setError('')
+    try { setDates(await campaignsApi.campaigns.listNoSendDates()) }
+    catch { setError(t('campaignDrafts.calendarLoadFailed')) }
+    finally { setLoading(false) }
+  }, [t])
+  useEffect(() => { void refresh() }, [refresh])
+  const addDate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setSaving(true); setError('')
+    try { const created = await campaignsApi.campaigns.addNoSendDate({ date, name }); setDates((current) => [...current, created].sort((left, right) => left.date.localeCompare(right.date))); setDate(''); setName('') }
+    catch { setError(t('campaignDrafts.calendarSaveFailed')) }
+    finally { setSaving(false) }
+  }
+  const removeDate = async (id: string) => {
+    setSaving(true); setError('')
+    try { await campaignsApi.campaigns.deleteNoSendDate(id); setDates((current) => current.filter((item) => item.id !== id)) }
+    catch { setError(t('campaignDrafts.calendarSaveFailed')) }
+    finally { setSaving(false) }
+  }
+  return <section className="campaign-holiday-calendar" aria-labelledby="campaign-holiday-calendar-title">
+    <div className="campaign-holiday-calendar-heading"><div><CalendarDays size={18} /><div><strong id="campaign-holiday-calendar-title">{t('campaignDrafts.calendarTitle')}</strong><p>{t('campaignDrafts.calendarDescription')}</p></div></div></div>
+    {error && <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void refresh()}>{t('sdrPreview.retry')}</Button></WorkspaceState>}
+    <form className="campaign-holiday-calendar-form" onSubmit={(event) => void addDate(event)}>
+      <label>{t('campaignDrafts.calendarDate')}<CalendarField mode="date" value={date} onValueChange={setDate} required /></label>
+      <label>{t('campaignDrafts.calendarName')}<TextField value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={100} required /></label>
+      <Button type="submit" variant="primary" disabled={saving || loading || dates.filter((item) => item.scope === 'organization').length >= CAMPAIGN_NO_SEND_DATE_MAX}>{t('campaignDrafts.addCalendarDate')}</Button>
+    </form>
+    {loading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : dates.length === 0 ? <WorkspaceState kind="empty" compact message={t('campaignDrafts.calendarEmpty')} /> : <ul className="campaign-holiday-calendar-list">{dates.map((item) => <li key={item.id}><time dateTime={item.date}>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${item.date}T00:00:00.000Z`))}</time><strong>{item.name}</strong><span>{t(item.scope === 'national' ? 'campaignDrafts.nationalHoliday' : 'campaignDrafts.organizationDate')}</span>{item.scope === 'organization' && <IconButton label={t('campaignDrafts.removeCalendarDate', { name: item.name })} disabled={saving} onClick={() => void removeDate(item.id)}><Trash2 size={15} /></IconButton>}</li>)}</ul>}
+  </section>
+}

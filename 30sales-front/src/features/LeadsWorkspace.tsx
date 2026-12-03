@@ -1,8 +1,10 @@
+import { CampaignsWorkspace } from './campaigns/CampaignsWorkspace'
 import { Tabs } from '../components/ui/TabList'
-import { Button, CalendarField, CheckboxField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
+
+import { Button, CheckboxField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { PhoneField } from '../components/ui/PhoneField'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Bot, CalendarDays, Check, ChevronLeft, ChevronRight, Megaphone, Plus, RefreshCw, Search, Sparkles, Star, Trash2, Users, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Bot, Check, ChevronLeft, ChevronRight, Plus, RefreshCw, Search, Sparkles, Star, Trash2, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
@@ -14,11 +16,10 @@ import { handleTabListKeyDown } from '../components/ui/tabs'
 import { ACCOUNT_SEGMENT_FILTER, api, ApiError, CONTACT_OUTREACH_BASIS, CONTACT_OUTREACH_BASIS_VALUES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISION_VALUES, LEAD_SOURCE_VALUES, SDR_PREVIEW_PAGE_SIZE, parseLeadStatus, type AccountSegmentDto, type BusinessLineDto, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type LeadAssigneeDto, type LeadContactDto, type LeadDto, type LeadDuplicateCandidateDto, type LeadSortBy, type LeadStatus, type QualificationFactDto, type QualificationFactPageDto, type QualificationSuggestionDto, type SdrPreviewChannelDto, type SdrPreviewDto, type SdrReadinessDto } from '../lib/api'
 import { ACCOUNT_MARKET_FILTER, ACCOUNT_MARKET_SEGMENTS } from '../lib/accountConstants'
 import { LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_KEYS, LEAD_QUALIFICATION_FACT_LIMITS, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE, LEAD_QUALIFICATION_FACT_STATES, LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE } from '../lib/leadQualificationConstants'
-import { CAMPAIGN_QUEUE_PAGE_SIZE, CAMPAIGN_WORKSPACE_TAB, CAMPAIGN_WORKSPACE_TABS } from '../lib/campaignConstants'
 import { PAGINATION_MINIMUM_PAGE_COUNT, PAGINATION_OFFSET_START } from '../lib/paginationConstants'
-import { CAMPAIGN_DELIVERY_REVIEW_ALREADY_SENT_STATES, CAMPAIGN_DELIVERY_REVIEW_PAGE_SIZE, EMPTY_IDENTIFIER } from '../lib/inboxConstants'
+import { EMPTY_IDENTIFIER } from '../lib/inboxConstants'
 import { ASYNC_RESULT_STATUS, LEAD_ACCOUNT_CONTACT_LIMITS, LEAD_CONTACT_ERROR_CODE, LEAD_CONTACT_MODAL_TAB, LEAD_CONTACT_MODAL_TAB_ID, LEAD_CONTACT_PRIMARY_SORT_ORDER } from '../lib/leadContactConstants'
-import { CAMPAIGN_AUDIENCE_MAX_LEADS, CAMPAIGN_AUDIENCE_PAGE_SIZE, CAMPAIGN_DRAFT_STATUS, CAMPAIGN_NO_SEND_DATE_MAX, CAMPAIGN_TIME_ZONE_DEFAULT, api as campaignsApi, type CampaignAudiencePreviewDto, type CampaignDraftDto, type CampaignDraftPageDto, type CampaignNoSendDateDto, type CampaignOperationalReadinessDto, type CreateCampaignDraftInput } from '../lib/api'
+
 import i18n from '../lib/i18n'
 import './LeadsWorkspace.css'
 import './LeadDuplicateReview.css'
@@ -27,144 +28,12 @@ import './LeadProfile.css'
 const statusOrder: LeadStatus[] = ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']
 const sourceOrder: NonNullable<CreateLeadInput['source']>[] = [...LEAD_SOURCE_VALUES]
 const qualificationSuggestionKey = (suggestion: QualificationSuggestionDto) => `${suggestion.factKey}:${suggestion.sourceMessageId}:${suggestion.evidence}`
-const formatCampaignCount = (value: number) => new Intl.NumberFormat(i18n.language).format(value)
 type SortDirection = 'asc' | 'desc'
 type OutreachDecision = (typeof CONTACT_OUTREACH_DECISION)[keyof typeof CONTACT_OUTREACH_DECISION]
 type OutreachBasis = (typeof CONTACT_OUTREACH_BASIS)[keyof typeof CONTACT_OUTREACH_BASIS]
 type OutreachDraft = { decision: OutreachDecision; basis: OutreachBasis | ''; evidence: string }
-type CampaignTab = (typeof CAMPAIGN_WORKSPACE_TABS)[number]
 type AccountContactPage = Awaited<ReturnType<typeof api.leads.accountContacts>>
 const defaultQualificationFactForm: CreateQualificationFactInput = { factKey: LEAD_QUALIFICATION_FACT_KEY.need, value: '', state: LEAD_QUALIFICATION_FACT_STATE.confirmed, source: LEAD_QUALIFICATION_FACT_SOURCE.manual, evidence: '' }
-
-function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: CampaignDraftDto; onClose: () => void; onSaved: () => void }) {
-  const { t } = useTranslation()
-  const [preview, setPreview] = useState<CampaignAudiencePreviewDto | null>(null)
-  const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set())
-  const [offset, setOffset] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
-  const load = useCallback(async (nextOffset = 0, initialize = false) => {
-    setLoading(true); setError('')
-    try {
-      const result = await campaignsApi.campaigns.previewAudience(draft.id, { limit: CAMPAIGN_AUDIENCE_PAGE_SIZE, offset: nextOffset })
-      setPreview(result); setOffset(nextOffset)
-      if (initialize) setSelectedLeadIds(new Set(result.selectedLeadIds))
-    } catch { setError(t('campaignAudience.loadFailed')) }
-    finally { setLoading(false) }
-  }, [draft.id, t])
-  useEffect(() => { void load(0, true) }, [load])
-  const toggleLead = (leadId: string, checked: boolean) => {
-    setSelectedLeadIds((current) => {
-      const next = new Set(current)
-      if (checked) { if (next.size < CAMPAIGN_AUDIENCE_MAX_LEADS) next.add(leadId) }
-      else next.delete(leadId)
-      return next
-    })
-    setSaved(false)
-  }
-  const save = async () => {
-    setSaving(true); setError(''); setSaved(false)
-    try {
-      await campaignsApi.campaigns.saveAudience(draft.id, [...selectedLeadIds])
-      setSaved(true); onSaved(); await load(offset, true)
-    } catch { await load(offset); setError(t('campaignAudience.saveFailed')) }
-    finally { setSaving(false) }
-  }
-  const pageCount = Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil((preview?.pagination.total ?? 0) / CAMPAIGN_AUDIENCE_PAGE_SIZE))
-  return <Modal open onOpenChange={(open) => { if (!open) onClose() }} title={t('campaignAudience.title', { campaign: draft.name })} description={t('campaignAudience.description')} closeLabel={t('common.close')} className="campaign-audience-modal">
-    {error && <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void load(offset)}>{t('sdrPreview.retry')}</Button></WorkspaceState>}
-    {saved && <p className="campaign-audience-saved" role="status">{t('campaignAudience.saved')}</p>}
-    {preview && <div className="campaign-audience-summary"><strong>{t('campaignAudience.selectionCount', { count: selectedLeadIds.size + preview.restrictedSelectedCount, max: CAMPAIGN_AUDIENCE_MAX_LEADS })}</strong><span>{t('campaignAudience.totalLeads', { count: preview.pagination.total })}</span><span>{t('campaignAudience.eligibleOnPage', { count: preview.pageSummary.eligible })}</span><span>{t('campaignAudience.excludedOnPage', { count: preview.pageSummary.excluded })}</span>{preview.restrictedSelectedCount > 0 && <span>{t('campaignAudience.restrictedSelectedCount', { count: preview.restrictedSelectedCount })}</span>}</div>}
-    {loading && !preview ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : preview && <>
-      {preview.leads.length === 0 ? <WorkspaceState kind="empty" message={t('campaignAudience.empty')} /> : <ul className="campaign-audience-list">{preview.leads.map((lead) => {
-        const checked = selectedLeadIds.has(lead.leadId)
-        const unavailableAtLimit = !checked && selectedLeadIds.size + (preview.restrictedSelectedCount ?? 0) >= CAMPAIGN_AUDIENCE_MAX_LEADS
-        return <li key={lead.leadId} className={lead.blockers.length ? 'is-excluded' : 'is-eligible'}>
-          <label><CheckboxField checked={checked} disabled={saving || (lead.blockers.length > 0 && !checked) || unavailableAtLimit} onChange={(event) => toggleLead(lead.leadId, event.target.checked)} /><span className="campaign-audience-lead"><strong>{lead.accountName}</strong><span>{lead.contactName ?? t('leadContacts.noPrimary')} · {lead.phone ?? t('leadContacts.noChannel')}</span><small>{t(`leadStatuses.${lead.status}`)} · {t(`leads.sources.${lead.source}`)}</small></span></label>
-          {lead.blockers.length === 0 ? <span className="campaign-audience-eligible">{t('campaignAudience.eligible')}</span> : <ul>{lead.blockers.map((blocker) => <li key={blocker}>{t(`sdrReadiness.blockers.${blocker}`)}</li>)}</ul>}
-        </li>
-      })}</ul>}
-      <div className="sdr-preview-pagination"><Button type="button" aria-label={t('table.previous')} disabled={offset === PAGINATION_OFFSET_START || loading} onClick={() => void load(Math.max(PAGINATION_OFFSET_START, offset - CAMPAIGN_AUDIENCE_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><span>{t('table.page', { page: Math.floor(offset / CAMPAIGN_AUDIENCE_PAGE_SIZE) + 1, pages: pageCount })}</span><Button type="button" aria-label={t('table.next')} disabled={!preview.pagination.hasNextPage || loading} onClick={() => void load(offset + CAMPAIGN_AUDIENCE_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
-      <div className="campaign-audience-actions"><p className="form-hint">{t('campaignAudience.noSend')}</p><Button type="button" variant="primary" disabled={saving || loading} onClick={() => void save()}>{saving ? t('common.saving') : t('campaignAudience.save')}</Button></div>
-    </>}
-  </Modal>
-}
-
-function CampaignOperationalReadinessModal({ draft, onClose }: { draft: CampaignDraftDto; onClose: () => void }) {
-  const { t } = useTranslation()
-  const [readiness, setReadiness] = useState<CampaignOperationalReadinessDto | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
-  const load = useCallback(async () => {
-    setLoading(true); setError(false)
-    try { setReadiness(await campaignsApi.campaigns.operationalReadiness(draft.id)) }
-    catch { setError(true) }
-    finally { setLoading(false) }
-  }, [draft.id])
-  useEffect(() => { void load() }, [load])
-  return <Modal open onOpenChange={(open) => { if (!open) onClose() }} title={t('campaignDrafts.readinessTitle', { campaign: draft.name })} description={t('campaignDrafts.readinessDescription')} closeLabel={t('common.close')} className="campaign-readiness-modal">
-    {loading && !readiness ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : error ? <WorkspaceState kind="error" compact message={t('campaignDrafts.readinessFailed')}><Button onClick={() => void load()}>{t('campaignDrafts.retryReadiness')}</Button></WorkspaceState> : readiness && <>
-      <p className="campaign-readiness-checked">{t('campaignDrafts.checkedAt', { date: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(readiness.checkedAt)) })}</p>
-      <dl className="campaign-readiness-list">
-        <div><dt>{t('campaignDrafts.audience')}</dt><dd>{t('campaignAudience.savedCount', { count: readiness.audienceCount })}</dd></div>
-        <div><dt>{t('campaignDrafts.channelActive')}</dt><dd>{t(readiness.channel.active ? 'campaignDrafts.enabled' : 'campaignDrafts.disabled')}</dd></div>
-        <div><dt>{t('campaignDrafts.channelConfigured')}</dt><dd>{t(readiness.channel.configured ? 'campaignDrafts.configured' : 'campaignDrafts.notConfigured')}</dd></div>
-        <div><dt>{t('campaignDrafts.channelHealth')}</dt><dd>{readiness.channel.health ? t(`channels.health.${readiness.channel.health}`) : t('campaignDrafts.healthNotChecked')}</dd></div>
-        <div><dt>{t('campaignDrafts.sendingWindow')}</dt><dd>{t(readiness.sendingWindow.openNow ? 'campaignDrafts.windowOpen' : 'campaignDrafts.windowClosed', { start: readiness.sendingWindow.startsAt, end: readiness.sendingWindow.endsAt, timeZone: readiness.sendingWindow.timeZone })}</dd></div>
-        <div><dt>{t('campaignDrafts.holidayCalendar')}</dt><dd>{readiness.holidayCalendar.noSendToday ? t('campaignDrafts.noSendToday', { name: readiness.holidayCalendar.todayName }) : t(readiness.holidayCalendar.configured ? 'campaignDrafts.calendarConfigured' : 'campaignDrafts.calendarPending', { count: readiness.holidayCalendar.datesCount })}</dd></div>
-        <div><dt>{t('campaignDrafts.quota')}</dt><dd>{t('campaignDrafts.quotaStatus', { used: readiness.quota.channelUsed, reserved: readiness.quota.channelReserved, channelLimit: readiness.quota.channelLimit, remaining: readiness.quota.channelRemaining, campaignLimit: readiness.quota.campaignLimit })}</dd></div>
-      </dl>
-      <WorkspaceState kind="partial" compact message={t(readiness.canQueue ? 'campaignDrafts.queueReady' : 'campaignDrafts.queueBlocked')} detail={t(readiness.canQueue ? 'campaignDrafts.queueReadyHint' : 'campaignDrafts.noQueue')} />
-    </>}
-  </Modal>
-}
-
-function CampaignHolidayCalendar() {
-  const { t, i18n } = useTranslation()
-  const [dates, setDates] = useState<CampaignNoSendDateDto[]>([])
-  const [date, setDate] = useState('')
-  const [name, setName] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const refresh = useCallback(async () => {
-    setLoading(true); setError('')
-    try { setDates(await campaignsApi.campaigns.listNoSendDates()) }
-    catch { setError(t('campaignDrafts.calendarLoadFailed')) }
-    finally { setLoading(false) }
-  }, [t])
-  useEffect(() => { void refresh() }, [refresh])
-  const importNational = async () => {
-    setSaving(true); setError('')
-    try { setDates(await campaignsApi.campaigns.importNationalHolidays()) }
-    catch { setError(t('campaignDrafts.calendarSaveFailed')) }
-    finally { setSaving(false) }
-  }
-  const addDate = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setSaving(true); setError('')
-    try { const created = await campaignsApi.campaigns.addNoSendDate({ date, name }); setDates((current) => [...current, created].sort((left, right) => left.date.localeCompare(right.date))); setDate(''); setName('') }
-    catch { setError(t('campaignDrafts.calendarSaveFailed')) }
-    finally { setSaving(false) }
-  }
-  const removeDate = async (id: string) => {
-    setSaving(true); setError('')
-    try { await campaignsApi.campaigns.deleteNoSendDate(id); setDates((current) => current.filter((item) => item.id !== id)) }
-    catch { setError(t('campaignDrafts.calendarSaveFailed')) }
-    finally { setSaving(false) }
-  }
-  return <section className="campaign-holiday-calendar" aria-labelledby="campaign-holiday-calendar-title">
-    <div className="campaign-holiday-calendar-heading"><div><CalendarDays size={18} /><div><strong id="campaign-holiday-calendar-title">{t('campaignDrafts.calendarTitle')}</strong><p>{t('campaignDrafts.calendarDescription')}</p></div></div><Button type="button" disabled={saving || loading} onClick={() => void importNational()}>{saving ? t('common.saving') : t('campaignDrafts.importNational')}</Button></div>
-    {error && <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void refresh()}>{t('sdrPreview.retry')}</Button></WorkspaceState>}
-    <form className="campaign-holiday-calendar-form" onSubmit={(event) => void addDate(event)}>
-      <label>{t('campaignDrafts.calendarDate')}<CalendarField mode="date" value={date} onValueChange={setDate} required /></label>
-      <label>{t('campaignDrafts.calendarName')}<TextField value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={100} required /></label>
-      <Button type="submit" variant="primary" disabled={saving || loading || dates.length >= CAMPAIGN_NO_SEND_DATE_MAX}>{t('campaignDrafts.addCalendarDate')}</Button>
-    </form>
-    {loading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : dates.length === 0 ? <WorkspaceState kind="empty" compact message={t('campaignDrafts.calendarEmpty')} /> : <ul className="campaign-holiday-calendar-list">{dates.map((item) => <li key={item.id}><time dateTime={item.date}>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${item.date}T00:00:00.000Z`))}</time><strong>{item.name}</strong><IconButton label={t('campaignDrafts.removeCalendarDate', { name: item.name })} disabled={saving} onClick={() => void removeDate(item.id)}><Trash2 size={15} /></IconButton></li>)}</ul>}
-  </section>
-}
 
 export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmin = false }: { initialSearch?: string; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean }) {
   const { t } = useTranslation()
@@ -237,38 +106,6 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
   const [sdrPreviewChannelId, setSdrPreviewChannelId] = useState('')
   const [sdrPreviewLoading, setSdrPreviewLoading] = useState(false)
   const [sdrPreviewError, setSdrPreviewError] = useState(false)
-  const [campaignDraftsOpen, setCampaignDraftsOpen] = useState(false)
-  const [campaignTab, setCampaignTab] = useState<CampaignTab>(() => {
-    const savedTab = window.sessionStorage.getItem('30sales-campaign-workspace-tab')
-    return CAMPAIGN_WORKSPACE_TABS.includes(savedTab as CampaignTab) ? savedTab as CampaignTab : CAMPAIGN_WORKSPACE_TAB.campaigns
-  })
-  const [campaignAudienceDraft, setCampaignAudienceDraft] = useState<CampaignDraftDto | null>(null)
-  const [campaignReadinessDraft, setCampaignReadinessDraft] = useState<CampaignDraftDto | null>(null)
-  const [campaignDrafts, setCampaignDrafts] = useState<CampaignDraftPageDto | null>(null)
-  const [campaignPerformance, setCampaignPerformance] = useState<Awaited<ReturnType<typeof campaignsApi.campaigns.performance>> | null>(null)
-  const [campaignLeadPerformance, setCampaignLeadPerformance] = useState<Awaited<ReturnType<typeof campaignsApi.campaigns.performanceLeads>> | null>(null)
-  const [campaignPerformanceDraftId, setCampaignPerformanceDraftId] = useState('')
-  const [campaignPerformanceLoadingId, setCampaignPerformanceLoadingId] = useState('')
-  const [campaignPerformanceError, setCampaignPerformanceError] = useState(false)
-  const [campaignLeadPerformanceLoading, setCampaignLeadPerformanceLoading] = useState(false)
-  const [campaignLeadPerformanceError, setCampaignLeadPerformanceError] = useState(false)
-  const [campaignDeliveryReview, setCampaignDeliveryReview] = useState<Awaited<ReturnType<typeof campaignsApi.campaigns.listDeliveryReview>> | null>(null)
-  const [campaignReviewLoading, setCampaignReviewLoading] = useState(false)
-  const [campaignReviewError, setCampaignReviewError] = useState('')
-  const [campaignReviewSavingId, setCampaignReviewSavingId] = useState('')
-  const [campaignDeliveryToRetry, setCampaignDeliveryToRetry] = useState('')
-  const [campaignReviewOffset, setCampaignReviewOffset] = useState(0)
-  const [campaignPendingReplies, setCampaignPendingReplies] = useState<Awaited<ReturnType<typeof campaignsApi.campaigns.pendingReplies>> | null>(null)
-  const [campaignPendingRepliesLoading, setCampaignPendingRepliesLoading] = useState(false)
-  const [campaignPendingRepliesError, setCampaignPendingRepliesError] = useState(false)
-  const [campaignPendingRepliesOffset, setCampaignPendingRepliesOffset] = useState(0)
-  const [campaignChannels, setCampaignChannels] = useState<SdrPreviewChannelDto[]>([])
-  const [campaignDraftsLoading, setCampaignDraftsLoading] = useState(false)
-  const [campaignDraftSaving, setCampaignDraftSaving] = useState(false)
-  const [campaignStartingId, setCampaignStartingId] = useState('')
-  const [campaignStartedCount, setCampaignStartedCount] = useState<number | null>(null)
-  const [campaignDraftError, setCampaignDraftError] = useState('')
-  const [campaignDraftForm, setCampaignDraftForm] = useState<CreateCampaignDraftInput>({ name: '', openingMessage: '', channelId: '', channelIds: [], windowStart: '09:00', windowEnd: '17:00', timeZone: CAMPAIGN_TIME_ZONE_DEFAULT, dailyMessageLimit: 50, minimumDelaySeconds: 30 })
   const [contactForm, setContactForm] = useState<CreateLeadContactInput>({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' })
   const studentRangeInvalid = studentCountMin !== null && studentCountMax !== null && studentCountMin > studentCountMax
 
@@ -295,121 +132,6 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
     } catch { setSdrPreviewError(true) }
     finally { setSdrPreviewLoading(false) }
   }
-  const loadCampaignDrafts = async (offset = 0) => {
-    setCampaignDraftsLoading(true); setCampaignDraftError('')
-    try { setCampaignDrafts(await api.campaigns.listDrafts({ limit: 25, offset })) }
-    catch { setCampaignDraftError(t('campaignDrafts.loadFailed')) }
-    finally { setCampaignDraftsLoading(false) }
-  }
-  const openCampaignDrafts = async () => {
-    setCampaignDraftsOpen(true); setCampaignDraftsLoading(true); setCampaignDraftError('')
-    try {
-      const [channels, drafts] = await Promise.all([api.leads.sdrPreviewChannels(), api.campaigns.listDrafts({ limit: 25, offset: 0 })])
-      const firstConfigured = channels.find((channel) => channel.isActive && channel.isConfigured)
-      setCampaignChannels(channels); setCampaignDrafts(drafts)
-      setCampaignDraftForm((current) => current.channelIds.length ? current : { ...current, channelId: firstConfigured?.id ?? '', channelIds: firstConfigured ? [firstConfigured.id] : [] })
-    } catch { setCampaignDraftError(t('campaignDrafts.loadFailed')) }
-    finally { setCampaignDraftsLoading(false) }
-  }
-  const createCampaignDraft = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setCampaignDraftSaving(true); setCampaignDraftError('')
-    try {
-      await api.campaigns.createDraft({ ...campaignDraftForm, channelId: campaignDraftForm.channelIds[0] ?? '', channelIds: campaignDraftForm.channelIds })
-      setCampaignDraftForm((current) => ({ ...current, name: '' }))
-      await loadCampaignDrafts(0)
-    } catch (error) { setCampaignDraftError(error instanceof ApiError && error.code === 'CAMPAIGN_CHANNELS_MUST_SHARE_BUSINESS_LINE' ? t('campaignDrafts.crossLineChannels') : t('campaignDrafts.saveFailed')) }
-    finally { setCampaignDraftSaving(false) }
-  }
-  const startCampaign = async (draft: CampaignDraftDto) => {
-    setCampaignStartingId(draft.id); setCampaignDraftError(''); setCampaignStartedCount(null)
-    try {
-      const result = await api.campaigns.startDraft(draft.id)
-      setCampaignStartedCount(result.queuedCount)
-      await loadCampaignDrafts(campaignDrafts?.pagination.offset ?? 0)
-    } catch (error) {
-      setCampaignDraftError(error instanceof ApiError && error.code === 'CAMPAIGN_AUDIENCE_LEAD_INELIGIBLE' ? t('campaignDrafts.ineligible') : error instanceof ApiError && error.code === 'CAMPAIGN_NOT_READY' ? t('campaignDrafts.notReady') : t('campaignDrafts.startFailed'))
-    } finally { setCampaignStartingId('') }
-  }
-  const changeCampaignStatus = async (draft: CampaignDraftDto, action: 'pause' | 'resume') => {
-    setCampaignStartingId(draft.id); setCampaignDraftError('')
-    try {
-      if (action === 'pause') await api.campaigns.pauseDraft(draft.id)
-      else await api.campaigns.resumeDraft(draft.id)
-      await loadCampaignDrafts(campaignDrafts?.pagination.offset ?? 0)
-    } catch { setCampaignDraftError(t('campaignDrafts.statusChangeFailed')) }
-    finally { setCampaignStartingId('') }
-  }
-
-  const loadCampaignPerformance = async (campaignDraftId: string) => {
-    setCampaignPerformanceDraftId(campaignDraftId); setCampaignPerformanceLoadingId(campaignDraftId); setCampaignPerformanceError(false); setCampaignLeadPerformance(null); setCampaignLeadPerformanceError(false)
-    void loadCampaignPerformanceLeads(campaignDraftId, 0)
-    try { setCampaignPerformance(await campaignsApi.campaigns.performance(campaignDraftId)) }
-    catch { setCampaignPerformance(null); setCampaignPerformanceError(true) }
-    finally { setCampaignPerformanceLoadingId('') }
-  }
-
-  const loadCampaignPerformanceLeads = async (campaignDraftId: string, offset: number) => {
-    setCampaignLeadPerformanceLoading(true); setCampaignLeadPerformanceError(false)
-    try { setCampaignLeadPerformance(await campaignsApi.campaigns.performanceLeads(campaignDraftId, { limit: 25, offset })) }
-    catch { setCampaignLeadPerformance(null); setCampaignLeadPerformanceError(true) }
-    finally { setCampaignLeadPerformanceLoading(false) }
-  }
-
-  const loadCampaignDeliveryReview = async (offset = 0) => {
-    setCampaignReviewOffset(offset)
-    setCampaignReviewError('')
-    setCampaignReviewLoading(true)
-    try { setCampaignDeliveryReview(await campaignsApi.campaigns.listDeliveryReview({ limit: 25, offset })) }
-    catch { setCampaignReviewError(t('campaignDrafts.reviewLoadFailed')) }
-    finally { setCampaignReviewLoading(false) }
-  }
-
-  const loadCampaignPendingReplies = async (offset = 0) => {
-    setCampaignPendingRepliesOffset(offset); setCampaignPendingRepliesLoading(true); setCampaignPendingRepliesError(false)
-    try { setCampaignPendingReplies(await campaignsApi.campaigns.pendingReplies({ limit: CAMPAIGN_QUEUE_PAGE_SIZE, offset })) }
-    catch { setCampaignPendingReplies(null); setCampaignPendingRepliesError(true) }
-    finally { setCampaignPendingRepliesLoading(false) }
-  }
-
-  const confirmCampaignDelivery = async (outboxEventId: string) => {
-    setCampaignReviewSavingId(outboxEventId)
-    try {
-      await campaignsApi.campaigns.confirmDeliverySent(outboxEventId)
-      await loadCampaignDeliveryReview(campaignReviewOffset)
-    } catch { setCampaignReviewError(t('campaignDrafts.reviewConfirmFailed')) }
-    finally { setCampaignReviewSavingId('') }
-  }
-
-  const retryCampaignDelivery = async () => {
-    const outboxEventId = campaignDeliveryToRetry
-    if (!outboxEventId) return
-    setCampaignDeliveryToRetry('')
-    setCampaignReviewSavingId(outboxEventId)
-    try {
-      await campaignsApi.campaigns.confirmDeliveryNotSent(outboxEventId)
-      await loadCampaignDeliveryReview(campaignReviewOffset)
-    } catch { setCampaignReviewError(t('campaignDrafts.retryNotSentFailed')) }
-    finally { setCampaignReviewSavingId('') }
-  }
-
-  const selectCampaignTab = (tab: CampaignTab) => {
-    setCampaignTab(tab)
-    window.sessionStorage.setItem('30sales-campaign-workspace-tab', tab)
-    if (tab === CAMPAIGN_WORKSPACE_TAB.deliveryReview && !campaignDeliveryReview && !campaignReviewLoading) void loadCampaignDeliveryReview()
-    if (tab === CAMPAIGN_WORKSPACE_TAB.pendingReplies && !campaignPendingReplies && !campaignPendingRepliesLoading) void loadCampaignPendingReplies()
-  }
-
-  const handleCampaignTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-    event.preventDefault()
-    const tabs = CAMPAIGN_WORKSPACE_TABS
-    const index = tabs.indexOf(campaignTab)
-    const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length
-    const nextTab = tabs[nextIndex]
-    selectCampaignTab(nextTab)
-    document.getElementById(`campaign-tab-${nextTab}`)?.focus()
-  }
-
   useEffect(() => { if (initialSearch) { setQuery(initialSearch); setSearch(initialSearch); setOffset(0) } }, [initialSearch])
 
   useEffect(() => {
@@ -675,102 +397,8 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
 
   return <section className="leads-page">
     <header className="leads-heading"><div><p className="eyebrow">{t('leads.eyebrow')}</p><h2>{t('leads.title')}</h2><p className="muted">{t('leads.description')}</p></div>
-      <div className="lead-actions"><Button type="button" className="primary add-lead" disabled={businessLines.length === 0} onClick={() => setShowForm(true)}><Plus size={16} />{t('leads.addLead')}</Button><Button type="button" onClick={() => void openCampaignDrafts()}><Megaphone size={16} />{t('campaignDrafts.open')}</Button><Button type="button" onClick={openSdrPreview}><Bot size={16} />{t('sdrPreview.open')}</Button><Button type="button" className="refresh" onClick={() => setRefreshVersion((version) => version + 1)} aria-label={t('leads.refresh')}><RefreshCw size={16} /></Button></div>
+      <div className="lead-actions"><Button type="button" className="primary add-lead" disabled={businessLines.length === 0} onClick={() => setShowForm(true)}><Plus size={16} />{t('leads.addLead')}</Button><CampaignsWorkspace businessLineFilter={businessLineFilter} onOpenInbox={onOpenInbox} /><Button type="button" onClick={openSdrPreview}><Bot size={16} />{t('sdrPreview.open')}</Button><Button type="button" className="refresh" onClick={() => setRefreshVersion((version) => version + 1)} aria-label={t('leads.refresh')}><RefreshCw size={16} /></Button></div>
     </header>
-    <Modal open={campaignDraftsOpen} onOpenChange={(open) => { setCampaignDraftsOpen(open); if (!open) { setCampaignDraftError(''); setCampaignDrafts(null); setCampaignChannels([]) } }} title={t('campaignDrafts.title')} description={t('campaignDrafts.description')} closeLabel={t('common.close')} className="campaign-drafts-modal">
-      {campaignDraftError && <WorkspaceState kind="error" compact message={campaignDraftError}><Button type="button" onClick={() => void loadCampaignDrafts(campaignDrafts?.pagination.offset ?? 0)}>{t('sdrPreview.retry')}</Button></WorkspaceState>}
-      {campaignDraftsLoading && !campaignDrafts ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : <>
-      <Tabs className="campaign-workspace-tabs" role="tablist" aria-label={t('campaignDrafts.sections')}>
-        <Button type="button" role="tab" id={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.campaigns}`} aria-controls={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.campaigns}`} aria-selected={campaignTab === CAMPAIGN_WORKSPACE_TAB.campaigns} tabIndex={campaignTab === CAMPAIGN_WORKSPACE_TAB.campaigns ? 0 : -1} className={campaignTab === CAMPAIGN_WORKSPACE_TAB.campaigns ? 'selected' : ''} onKeyDown={handleCampaignTabKeyDown} onClick={() => selectCampaignTab(CAMPAIGN_WORKSPACE_TAB.campaigns)}>{t('campaignDrafts.campaignsTab')}</Button>
-        <Button type="button" role="tab" id={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.calendar}`} aria-controls={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.calendar}`} aria-selected={campaignTab === CAMPAIGN_WORKSPACE_TAB.calendar} tabIndex={campaignTab === CAMPAIGN_WORKSPACE_TAB.calendar ? 0 : -1} className={campaignTab === CAMPAIGN_WORKSPACE_TAB.calendar ? 'selected' : ''} onKeyDown={handleCampaignTabKeyDown} onClick={() => selectCampaignTab(CAMPAIGN_WORKSPACE_TAB.calendar)}>{t('campaignDrafts.calendarTab')}</Button>
-        <Button type="button" role="tab" id={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.deliveryReview}`} aria-controls={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.deliveryReview}`} aria-selected={campaignTab === CAMPAIGN_WORKSPACE_TAB.deliveryReview} tabIndex={campaignTab === CAMPAIGN_WORKSPACE_TAB.deliveryReview ? 0 : -1} className={campaignTab === CAMPAIGN_WORKSPACE_TAB.deliveryReview ? 'selected' : ''} onKeyDown={handleCampaignTabKeyDown} onClick={() => selectCampaignTab(CAMPAIGN_WORKSPACE_TAB.deliveryReview)}>{t('campaignDrafts.deliveryReview')}</Button>
-        <Button type="button" role="tab" id={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.pendingReplies}`} aria-controls={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.pendingReplies}`} aria-selected={campaignTab === CAMPAIGN_WORKSPACE_TAB.pendingReplies} tabIndex={campaignTab === CAMPAIGN_WORKSPACE_TAB.pendingReplies ? 0 : -1} className={campaignTab === CAMPAIGN_WORKSPACE_TAB.pendingReplies ? 'selected' : ''} onKeyDown={handleCampaignTabKeyDown} onClick={() => selectCampaignTab(CAMPAIGN_WORKSPACE_TAB.pendingReplies)}>{t('campaignPendingReplies.title')}</Button>
-      </Tabs>
-      <div role="tabpanel" id={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.campaigns}`} aria-labelledby={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.campaigns}`} hidden={campaignTab !== CAMPAIGN_WORKSPACE_TAB.campaigns}>
-        <form className="campaign-draft-form" onSubmit={(event) => void createCampaignDraft(event)}>
-          <div className="campaign-draft-form-heading"><strong>{t('campaignDrafts.newDraft')}</strong><p>{t('campaignDrafts.formHint')}</p></div>
-          <label>{t('campaignDrafts.name')}<TextField value={campaignDraftForm.name} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, name: event.target.value }))} minLength={2} maxLength={120} required /></label>
-          <fieldset className="campaign-channel-options"><legend>{t('campaignDrafts.channels')}</legend><p className="form-hint">{t('campaignDrafts.channelsHint')}</p>{campaignChannels.map((channel) => { const selectedLineId = campaignChannels.find((candidate) => candidate.id === campaignDraftForm.channelIds[0])?.businessLineId; const belongsToAnotherLine = campaignDraftForm.channelIds.length > 0 && selectedLineId !== channel.businessLineId; return <label key={channel.id}><CheckboxField checked={campaignDraftForm.channelIds.includes(channel.id)} disabled={!channel.isActive || !channel.isConfigured || belongsToAnotherLine} onChange={(event) => setCampaignDraftForm((current) => { const nextIds = event.target.checked ? [...current.channelIds, channel.id] : current.channelIds.filter((id) => id !== channel.id); return { ...current, channelIds: nextIds, channelId: nextIds[0] ?? '' } })} /><span>{channel.displayName} · {channel.phoneNumber}{channel.businessLineName ? ` · ${t('campaignDrafts.channelBusinessLine', { name: channel.businessLineName })}` : ''}{!channel.isActive ? ` · ${t('sdrPreview.channelInactive')}` : !channel.isConfigured ? ` · ${t('sdrPreview.channelUnconfigured')}` : ''}</span></label> })}</fieldset>
-          {campaignChannels.length === 0 && <p className="form-hint">{t('sdrPreview.noChannels')}</p>}
-          <label>{t('campaignDrafts.openingMessage')}<TextareaField value={campaignDraftForm.openingMessage} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, openingMessage: event.target.value }))} minLength={1} maxLength={4096} rows={4} required /></label>
-          <div className="campaign-draft-fields">
-            <label>{t('campaignDrafts.windowStart')}<TextField type="time" value={campaignDraftForm.windowStart} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, windowStart: event.target.value }))} required /></label>
-            <label>{t('campaignDrafts.windowEnd')}<TextField type="time" value={campaignDraftForm.windowEnd} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, windowEnd: event.target.value }))} required /></label>
-            <label>{t('campaignDrafts.dailyLimit')}<NumericField mode="integer" min={1} max={500} value={campaignDraftForm.dailyMessageLimit} onValueChange={(value) => setCampaignDraftForm((current) => ({ ...current, dailyMessageLimit: value ?? 0 }))} required /></label>
-            <label>{t('campaignDrafts.minimumDelay')}<NumericField mode="integer" min={5} max={300} value={campaignDraftForm.minimumDelaySeconds} onValueChange={(value) => setCampaignDraftForm((current) => ({ ...current, minimumDelaySeconds: value ?? 0 }))} required /></label>
-          </div>
-          <label>{t('campaignDrafts.timeZone')}<TextField value={campaignDraftForm.timeZone} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, timeZone: event.target.value }))} maxLength={80} required /></label>
-          <Button type="submit" variant="primary" disabled={campaignDraftSaving || campaignDraftForm.channelIds.length === 0}>{campaignDraftSaving ? t('common.saving') : t('campaignDrafts.saveDraft')}</Button>
-          <p className="form-hint">{t('campaignDrafts.draftOnly')}</p>
-        </form>
-        <section className="campaign-draft-list" aria-label={t('campaignDrafts.savedDrafts')}>
-          <div className="campaign-draft-list-heading"><div><strong>{t('campaignDrafts.savedDrafts')}</strong><span>{t('campaignDrafts.count', { count: campaignDrafts?.pagination.total ?? 0 })}</span></div></div>
-          <p className="form-hint">{t('campaignDrafts.pauseHint')}</p>
-          {campaignStartedCount !== null && <p className="success-message" role="status">{t('campaignDrafts.started', { count: campaignStartedCount })}</p>}
-          {!campaignDraftsLoading && campaignDrafts?.data.length === 0 ? <WorkspaceState kind="empty" message={t('campaignDrafts.empty')} /> : <ul>{campaignDrafts?.data.map((draft) => <li key={draft.id}>
-            <div><strong>{draft.name}</strong><span>{draft.channelLabels.join(', ')}</span><small>{t('campaignDrafts.schedule', { start: draft.windowStart, end: draft.windowEnd, timeZone: draft.timeZone })}</small></div>
-            <div><span>{t('campaignDrafts.dailyLimitValue', { count: draft.dailyMessageLimit })}</span><span>{t('campaignDrafts.delayValue', { count: draft.minimumDelaySeconds })}</span><span>{t('campaignAudience.savedCount', { count: draft.audienceLeadCount })}</span><b>{t(`campaignDrafts.status.${draft.status}`)}</b>
-              <Button type="button" onClick={() => setCampaignReadinessDraft(draft)}>{t('campaignDrafts.checkReadiness')}</Button>
-              {draft.status !== CAMPAIGN_DRAFT_STATUS.draft && <Button type="button" onClick={() => { if (campaignPerformanceDraftId === draft.id) { setCampaignPerformance(null); setCampaignLeadPerformance(null); setCampaignPerformanceDraftId('') } else void loadCampaignPerformance(draft.id) }}>{campaignPerformanceLoadingId === draft.id ? t('common.loading') : t('campaignPerformanceReport.performance')}</Button>}
-              <Button type="button" onClick={() => setCampaignAudienceDraft(draft)} disabled={draft.status !== CAMPAIGN_DRAFT_STATUS.draft}>{t('campaignAudience.select')}</Button>
-              {draft.status === CAMPAIGN_DRAFT_STATUS.active && <Button type="button" disabled={campaignStartingId !== ''} onClick={() => void changeCampaignStatus(draft, 'pause')}>{campaignStartingId === draft.id ? t('common.saving') : t('campaignDrafts.pause')}</Button>}
-              {draft.status === CAMPAIGN_DRAFT_STATUS.paused && <Button type="button" variant="primary" disabled={campaignStartingId !== ''} onClick={() => void changeCampaignStatus(draft, 'resume')}>{campaignStartingId === draft.id ? t('common.saving') : t('campaignDrafts.resume')}</Button>}
-              {draft.status === CAMPAIGN_DRAFT_STATUS.draft && <Button type="button" variant="primary" disabled={draft.audienceLeadCount === 0 || campaignStartingId !== ''} onClick={() => void startCampaign(draft)}>{campaignStartingId === draft.id ? t('common.saving') : t('campaignDrafts.start')}</Button>}
-            </div>
-            {campaignPerformanceDraftId === draft.id && <div className="campaign-performance" role="region" aria-label={t('campaignPerformanceReport.performance')}>
-              {campaignPerformanceLoadingId === draft.id ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : campaignPerformanceError ? <WorkspaceState kind="error" compact message={t('campaignPerformanceReport.performanceFailed')}><Button type="button" onClick={() => void loadCampaignPerformance(draft.id)}>{t('campaignPerformanceReport.retry')}</Button></WorkspaceState> : campaignPerformance && <>
-                <header className="campaign-performance-heading"><strong>{t('campaignPerformanceReport.performanceTotal', { count: formatCampaignCount(campaignPerformance.total) })}</strong><p>{t('campaignPerformanceReport.attributionHint')}</p></header>
-                <div className="campaign-performance-channels">{campaignPerformance.channels.map((channel) => <section className="campaign-channel-results" key={channel.channelId} aria-label={channel.channelLabel}>
-                  <h4>{channel.channelLabel}</h4>
-                  <dl className="campaign-metric-grid">
-                    <div><dt>{t('campaignPerformanceReport.queuedLabel')}</dt><dd>{formatCampaignCount(channel.queued)}</dd></div>
-                    <div><dt>{t('campaignPerformanceReport.processingLabel')}</dt><dd>{formatCampaignCount(channel.processing)}</dd></div>
-                    <div><dt>{t('campaignPerformanceReport.sentLabel')}</dt><dd>{formatCampaignCount(channel.sent)}</dd></div>
-                    <div><dt>{t('campaignPerformanceReport.deliveredLabel')}</dt><dd>{formatCampaignCount(channel.delivered)}</dd></div>
-                    <div className="campaign-metric-outcome"><dt>{t('campaignPerformanceReport.respondedLabel')}</dt><dd>{formatCampaignCount(channel.replied)}</dd></div>
-                    <div className="campaign-metric-outcome"><dt>{t('campaignPerformanceReport.meetingsLabel')}</dt><dd>{formatCampaignCount(channel.meetings)}</dd></div>
-                    <div className="campaign-metric-outcome"><dt>{t('campaignPerformanceReport.opportunitiesCreatedLabel')}</dt><dd>{formatCampaignCount(channel.opportunitiesCreated)}</dd></div>
-                    <div className="campaign-metric-outcome"><dt>{t('campaignPerformanceReport.wonCountLabel')}</dt><dd>{formatCampaignCount(channel.won)}</dd></div>
-                    <div><dt>{t('campaignPerformanceReport.reviewLabel')}</dt><dd>{formatCampaignCount(channel.needsReview)}</dd></div>
-                  </dl>
-                </section>)}</div>
-                <section className="campaign-performance-leads" aria-label={t('campaignPerformanceReport.leadAssignments')}>
-                  <h4>{t('campaignPerformanceReport.leadAssignments')}</h4>
-                  {campaignLeadPerformanceLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : campaignLeadPerformanceError ? <WorkspaceState kind="error" compact message={t('campaignPerformanceReport.leadsFailed')}><Button type="button" onClick={() => void loadCampaignPerformanceLeads(draft.id, 0)}>{t('campaignPerformanceReport.retry')}</Button></WorkspaceState> : campaignLeadPerformance && (campaignLeadPerformance.data.length === 0 ? <WorkspaceState kind="empty" compact message={t('campaignPerformanceReport.leadsEmpty')} /> : <>
-                    <ul>{campaignLeadPerformance.data.map((item) => <li key={item.leadId}>
-                      <div className="campaign-lead-identity"><strong>{item.accountName}</strong><span>{item.contactName ?? t('campaignPerformanceReport.unknownContact')}{item.phone ? ` · ${item.phone}` : ''}</span>{item.opportunityStage && <small>{t('campaignPerformanceReport.currentOpportunity', { stage: item.opportunityStage === 'custom' ? item.opportunityStageLabel ?? t('opportunityStages.custom') : t(`opportunityStages.${item.opportunityStage}`) })}</small>}{item.opportunityStage && !item.opportunityCreatedAfterCampaign && <small className="campaign-preexisting-opportunity">{t('campaignPerformanceReport.preexistingOpportunity')}</small>}</div>
-                      <div className="campaign-lead-outcomes"><span className="campaign-lead-delivery">{item.inProgress ? t('campaignPerformanceReport.outbox.processing') : t(`campaignPerformanceReport.outbox.${item.outboxStatus}`)}<small>{item.deliveryState ? t(`campaignPerformanceReport.delivery.${item.deliveryState}`) : t('campaignPerformanceReport.noMessage')}</small></span><div className="campaign-outcome-badges">{item.replied && <span>{t('campaignPerformanceReport.repliedLabel')}</span>}{item.meetingAfterCampaign && <span>{t('campaignPerformanceReport.meetingLabel')}</span>}{item.opportunityCreatedAfterCampaign && <span>{t('campaignPerformanceReport.opportunityCreatedLabel')}</span>}{item.wonAfterCampaign && <span className="is-won">{t('campaignPerformanceReport.wonLabel')}</span>}</div>{item.replied && item.conversationId && <Button type="button" onClick={() => item.conversationId && onOpenInbox(item.conversationId)}>{t('campaignPerformanceReport.openConversation')}</Button>}</div>
-                    </li>)}</ul>
-                    <div className="campaign-performance-pagination"><Button type="button" aria-label={t('table.previous')} disabled={campaignLeadPerformanceLoading || campaignLeadPerformance.pagination.offset === PAGINATION_OFFSET_START} onClick={() => void loadCampaignPerformanceLeads(draft.id, Math.max(PAGINATION_OFFSET_START, campaignLeadPerformance.pagination.offset - campaignLeadPerformance.pagination.limit))}><ChevronLeft size={16} aria-hidden="true" /></Button><span>{t('table.page', { page: Math.floor(campaignLeadPerformance.pagination.offset / campaignLeadPerformance.pagination.limit) + 1, pages: Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil(campaignLeadPerformance.pagination.total / campaignLeadPerformance.pagination.limit)) })}</span><Button type="button" aria-label={t('table.next')} disabled={campaignLeadPerformanceLoading || !campaignLeadPerformance.pagination.hasNextPage} onClick={() => void loadCampaignPerformanceLeads(draft.id, campaignLeadPerformance.pagination.offset + campaignLeadPerformance.pagination.limit)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
-                  </>)}
-                </section>
-              </>}
-            </div>}
-          </li>)}</ul>}
-          {campaignDrafts && <div className="sdr-preview-pagination"><Button type="button" aria-label={t('table.previous')} disabled={campaignDrafts.pagination.offset === PAGINATION_OFFSET_START || campaignDraftsLoading} onClick={() => void loadCampaignDrafts(Math.max(PAGINATION_OFFSET_START, campaignDrafts.pagination.offset - campaignDrafts.pagination.limit))}><ChevronLeft size={16} aria-hidden="true" /></Button><span>{t('table.page', { page: Math.floor(campaignDrafts.pagination.offset / campaignDrafts.pagination.limit) + 1, pages: Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil(campaignDrafts.pagination.total / campaignDrafts.pagination.limit)) })}</span><Button type="button" aria-label={t('table.next')} disabled={!campaignDrafts.pagination.hasNextPage || campaignDraftsLoading} onClick={() => void loadCampaignDrafts(campaignDrafts.pagination.offset + campaignDrafts.pagination.limit)}><ChevronRight size={16} aria-hidden="true" /></Button></div>}
-        </section>
-      </div>
-      <div role="tabpanel" id={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.calendar}`} aria-labelledby={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.calendar}`} hidden={campaignTab !== CAMPAIGN_WORKSPACE_TAB.calendar}><CampaignHolidayCalendar /></div>
-      <div role="tabpanel" id={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.pendingReplies}`} aria-labelledby={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.pendingReplies}`} hidden={campaignTab !== CAMPAIGN_WORKSPACE_TAB.pendingReplies}>
-        <section className="campaign-delivery-review" aria-label={t('campaignPendingReplies.title')}>
-          <div className="campaign-draft-form-heading"><strong>{t('campaignPendingReplies.title')}</strong><Button type="button" disabled={campaignPendingRepliesLoading} onClick={() => void loadCampaignPendingReplies(campaignPendingRepliesOffset)}><RefreshCw size={15} aria-hidden="true" />{t('campaignPendingReplies.refresh')}</Button></div>
-          {campaignPendingRepliesError ? <WorkspaceState kind="error" compact message={t('campaignPendingReplies.loadFailed')}><Button type="button" disabled={campaignPendingRepliesLoading} onClick={() => void loadCampaignPendingReplies(campaignPendingRepliesOffset)}>{t('sdrPreview.retry')}</Button></WorkspaceState> : campaignPendingRepliesLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : !campaignPendingReplies || campaignPendingReplies.data.length === PAGINATION_OFFSET_START ? <WorkspaceState kind="empty" message={t('campaignPendingReplies.empty')} /> : <>
-            <ul>{campaignPendingReplies.data.map((item) => <li key={`${item.campaignDraftId}:${item.conversationId}`}><div><strong>{item.accountName} · {item.contactName ?? t('campaignPerformanceReport.unknownContact')}</strong><span>{item.campaignName} · {item.channelLabel}</span>{item.replyPreview && <small>{item.replyPreview}</small>}<small>{t('campaignPendingReplies.owner', { name: item.ownerName ?? t('leadAssignment.unassigned') })} · {t(item.hasOpenTask ? 'campaignPendingReplies.taskExists' : 'campaignPendingReplies.noTask')} · {new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(item.repliedAt))}</small></div><Button type="button" onClick={() => onOpenInbox(item.conversationId)}>{t('campaignPerformanceReport.openConversation')}</Button></li>)}</ul>
-            <div className="sdr-preview-pagination"><Button type="button" aria-label={t('table.previous')} disabled={campaignPendingRepliesLoading || campaignPendingRepliesOffset === PAGINATION_OFFSET_START} onClick={() => void loadCampaignPendingReplies(Math.max(PAGINATION_OFFSET_START, campaignPendingRepliesOffset - CAMPAIGN_QUEUE_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><span>{t('table.page', { page: Math.floor(campaignPendingRepliesOffset / CAMPAIGN_QUEUE_PAGE_SIZE) + 1, pages: Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil(campaignPendingReplies.pagination.total / CAMPAIGN_QUEUE_PAGE_SIZE)) })}</span><Button type="button" aria-label={t('table.next')} disabled={campaignPendingRepliesLoading || !campaignPendingReplies.pagination.hasNextPage} onClick={() => void loadCampaignPendingReplies(campaignPendingRepliesOffset + CAMPAIGN_QUEUE_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
-          </>}
-        </section>
-      </div>
-      <div role="tabpanel" id={`campaign-panel-${CAMPAIGN_WORKSPACE_TAB.deliveryReview}`} aria-labelledby={`campaign-tab-${CAMPAIGN_WORKSPACE_TAB.deliveryReview}`} hidden={campaignTab !== CAMPAIGN_WORKSPACE_TAB.deliveryReview}>
-        <section className="campaign-delivery-review" aria-label={t('campaignDrafts.deliveryReview')}>
-          <p className="form-hint">{t('campaignDrafts.reviewSafety')}</p>
-          {campaignReviewError && <WorkspaceState kind="error" compact message={campaignReviewError}><Button type="button" disabled={campaignReviewLoading} onClick={() => void loadCampaignDeliveryReview(campaignReviewOffset)}>{t('sdrPreview.retry')}</Button></WorkspaceState>}
-          {!campaignReviewError && (campaignReviewLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : !campaignDeliveryReview || campaignDeliveryReview.data.length === PAGINATION_OFFSET_START ? <WorkspaceState kind="empty" message={t('campaignDrafts.reviewEmpty')} /> : <><ul>{campaignDeliveryReview.data.map((item) => <li key={item.outboxEventId}><div><strong>{item.campaignName} · {item.accountName || t('campaignDrafts.unknownLead')}</strong><span>{item.contactName ?? '—'} · {item.phone ?? '—'}</span><small>{t('campaignDrafts.reviewState', { state: item.deliveryState ?? t('campaignDrafts.noMessage'), attempts: item.attempts })}</small></div><div className="campaign-review-actions"><Button type="button" variant="primary" disabled={!item.leadId || !item.deliveryState || campaignReviewSavingId !== EMPTY_IDENTIFIER} onClick={() => void confirmCampaignDelivery(item.outboxEventId)}>{campaignReviewSavingId === item.outboxEventId ? t('common.saving') : t('campaignDrafts.confirmSent')}</Button><Button type="button" disabled={!item.leadId || CAMPAIGN_DELIVERY_REVIEW_ALREADY_SENT_STATES.includes(item.deliveryState ?? '') || campaignReviewSavingId !== EMPTY_IDENTIFIER} onClick={() => setCampaignDeliveryToRetry(item.outboxEventId)}>{campaignReviewSavingId === item.outboxEventId ? t('common.saving') : t('campaignDrafts.confirmNotSent')}</Button></div></li>)}</ul><div className="sdr-preview-pagination"><Button type="button" aria-label={t('table.previous')} disabled={campaignReviewLoading || campaignReviewOffset === PAGINATION_OFFSET_START} onClick={() => void loadCampaignDeliveryReview(Math.max(PAGINATION_OFFSET_START, campaignReviewOffset - CAMPAIGN_DELIVERY_REVIEW_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><span>{t('table.page', { page: Math.floor(campaignReviewOffset / CAMPAIGN_DELIVERY_REVIEW_PAGE_SIZE) + 1, pages: Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil(campaignDeliveryReview.pagination.total / CAMPAIGN_DELIVERY_REVIEW_PAGE_SIZE)) })}</span><Button type="button" aria-label={t('table.next')} disabled={campaignReviewLoading || !campaignDeliveryReview.pagination.hasNextPage} onClick={() => void loadCampaignDeliveryReview(campaignReviewOffset + CAMPAIGN_DELIVERY_REVIEW_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div></>)}
-        </section>
-      </div>
-      </>}
-    </Modal>
-    {campaignAudienceDraft && <CampaignAudienceEditor draft={campaignAudienceDraft} onClose={() => setCampaignAudienceDraft(null)} onSaved={() => void loadCampaignDrafts(campaignDrafts?.pagination.offset ?? 0)} />}
-    {campaignReadinessDraft && <CampaignOperationalReadinessModal draft={campaignReadinessDraft} onClose={() => setCampaignReadinessDraft(null)} />}
     <Modal open={sdrPreviewOpen} onOpenChange={(open) => { setSdrPreviewOpen(open); if (!open) { setSdrPreview(null); setSdrPreviewError(false); setSdrPreviewChannels([]); setSdrPreviewChannelId('') } }} title={t('sdrPreview.title')} description={t('sdrPreview.description')} closeLabel={t('common.close')} className="sdr-preview-modal">
       {sdrPreviewError ? <WorkspaceState kind="error" compact message={t('sdrPreview.loadFailed')}><Button onClick={() => void loadSdrPreview(sdrPreview?.pagination.offset ?? 0)}>{t('sdrPreview.retry')}</Button></WorkspaceState> : sdrPreviewLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : sdrPreview && <>
         <label className="sdr-preview-channel">{t('sdrPreview.channel')}<SelectField value={sdrPreviewChannelId} onChange={(event) => { const channelId = event.target.value; setSdrPreviewChannelId(channelId); void loadSdrPreview(0, channelId) }}><option value="">{t('sdrPreview.chooseChannel')}</option>{sdrPreviewChannels.map((channel) => <option key={channel.id} value={channel.id} disabled={!channel.isActive || !channel.isConfigured}>{channel.displayName}{channel.businessLineName ? ` · ${channel.businessLineName}` : ''} · {channel.phoneNumber} · {t(channel.isActive ? channel.isConfigured ? 'sdrPreview.channelReady' : 'sdrPreview.channelUnconfigured' : 'sdrPreview.channelInactive')}</option>)}</SelectField></label>
@@ -897,7 +525,6 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
       <div className="lead-list-toolbar"><div><h3>{t('leads.queue')}</h3><p>{t('leads.count', { count: total })}</p></div></div>
       <DataTable rows={leads} columns={columns} getRowId={(lead) => lead.id} sort={{ key: sortBy, direction: sortDirection }} onSortChange={(key, direction) => { setSortBy(key); setSortDirection(direction); setOffset(0) }} pagination={{ limit: pageSize, offset, total, hasNextPage }} onPageChange={setOffset} onPageSizeChange={(value) => { setPageSize(value); setOffset(0) }} filters={filters} loading={loading} emptyState={emptyState} emptyStateKind={error ? 'error' : 'empty'} />
     </div>
-    <ConfirmDialog open={campaignDeliveryToRetry !== ''} onOpenChange={(open) => { if (!open) setCampaignDeliveryToRetry('') }} title={t('common.confirmAction')} description={t('campaignDrafts.retryNotSentConfirm')} confirmLabel={t('campaignDrafts.confirmNotSent')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={retryCampaignDelivery} />
     <ConfirmDialog open={leadToDelete !== null} onOpenChange={(open) => { if (!open) setLeadToDelete(null) }} title={t('leads.deleteTitle')} description={t('leads.deleteConfirm', { company: leadToDelete?.accountName ?? '' })} confirmLabel={t('leads.deleteConfirmAction')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={async () => {
       if (!leadToDelete || !isPlatformAdmin) return false
       setError('')

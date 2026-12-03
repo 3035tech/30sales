@@ -9,9 +9,11 @@ import { Breadcrumbs } from './components/ui/Breadcrumbs'
 import { api } from './lib/api/api'
 import type { BusinessLineDto, SessionDto, UserNotificationDto } from './lib/api/contracts'
 import { USER_NOTIFICATION_TYPE } from './lib/api/notificationConstants'
+import { breadcrumbGroupKeys, navigationGroupForPage, navigationPageGroups, pagePaths, pagesByPath, pageTranslationKeys, roleDefaultPages, rolePages, type NavigationGroup, type Page } from './app/navigation'
+import { isErrorNotification, notificationTitleKeys } from './app/notifications'
 import { setPlatformOrganizationContext } from './lib/api/client'
 import i18n from './lib/i18n'
-import { getOrganizationRoles, ORGANIZATION_PROFILE_UPDATE_ROLES, ORGANIZATION_ROLE, ORGANIZATION_SEGMENT_MANAGEMENT_ROLES, PLATFORM_ROLE } from './lib/authorizationConstants'
+import { getOrganizationRoles, ORGANIZATION_PROFILE_UPDATE_ROLES, ORGANIZATION_SEGMENT_MANAGEMENT_ROLES, PLATFORM_ROLE } from './lib/authorizationConstants'
 import './App.css'
 import './polish.css'
 
@@ -20,7 +22,7 @@ const LeadsWorkspace = lazy(() => import('./features/LeadsWorkspace').then((modu
 const TasksWorkspace = lazy(() => import('./features/TasksWorkspace').then((module) => ({ default: module.TasksWorkspace })))
 const HandoffsWorkspace = lazy(() => import('./features/HandoffsWorkspace').then((module) => ({ default: module.HandoffsWorkspace })))
 const PipelineWorkspace = lazy(() => import('./features/PipelineWorkspace').then((module) => ({ default: module.PipelineWorkspace })))
-const InboxWorkspace = lazy(() => import('./features/InboxWorkspace').then((module) => ({ default: module.InboxWorkspace })))
+const InboxWorkspace = lazy(() => import('./features/inbox/InboxWorkspace').then((module) => ({ default: module.InboxWorkspace })))
 const AuditWorkspace = lazy(() => import('./features/AuditWorkspace').then((module) => ({ default: module.AuditWorkspace })))
 const ImportsWorkspace = lazy(() => import('./features/ImportsWorkspace').then((module) => ({ default: module.ImportsWorkspace })))
 const TodayWorkspace = lazy(() => import('./features/TodayWorkspace').then((module) => ({ default: module.TodayWorkspace })))
@@ -36,80 +38,7 @@ const BusinessLinesWorkspace = lazy(() => import('./features/BusinessLinesWorksp
 const PlatformOrganizationPicker = lazy(() => import('./features/PlatformOrganizationPicker').then((module) => ({ default: module.PlatformOrganizationPicker })))
 const LoginWorkspace = lazy(() => import('./features/LoginWorkspace').then((module) => ({ default: module.LoginWorkspace })))
 
-type Page = 'home' | 'closerQueue' | 'closerSla' | 'pipelineStages' | 'inbox' | 'leads' | 'accounts' | 'channels' | 'assistant' | 'tasks' | 'handoffs' | 'pipeline' | 'reports' | 'audit' | 'imports' | 'team' | 'businessLines'
-const pagePaths: Record<Page, string> = {
-  home: '/today', closerQueue: '/closer', closerSla: '/settings/closer-sla', pipelineStages: '/settings/pipeline',
-  inbox: '/inbox', leads: '/leads', accounts: '/accounts', channels: '/settings/channels',
-  assistant: '/settings/assistant', tasks: '/tasks', handoffs: '/handoffs', pipeline: '/pipeline',
-  reports: '/reports/funnel', audit: '/settings/audit', imports: '/settings/imports', team: '/settings/team', businessLines: '/settings/business-lines',
-}
-const pagesByPath: Record<string, Page> = {
-  '/today': 'home', '/closer': 'closerQueue', '/settings/closer-sla': 'closerSla', '/settings/pipeline': 'pipelineStages',
-  '/inbox': 'inbox', '/leads': 'leads', '/accounts': 'accounts', '/settings/channels': 'channels',
-  '/settings/assistant': 'assistant', '/tasks': 'tasks', '/handoffs': 'handoffs', '/pipeline': 'pipeline',
-  '/reports/funnel': 'reports', '/settings/audit': 'audit', '/settings/imports': 'imports', '/settings/team': 'team', '/settings/business-lines': 'businessLines',
-}
 const EMPTY_BUSINESS_LINES: BusinessLineDto[] = []
-const navigationPageGroups = {
-  daily: ['home', 'tasks'], customers: ['inbox', 'leads', 'accounts'], sales: ['closerQueue', 'handoffs', 'pipeline'],
-  configuration: ['channels', 'assistant', 'closerSla', 'pipelineStages', 'businessLines'],
-  management: ['reports', 'audit', 'imports', 'team'],
-} as const satisfies Record<'daily' | 'customers' | 'sales' | 'configuration' | 'management', readonly Page[]>
-type NavigationGroup = keyof typeof navigationPageGroups
-function navigationGroupForPage(page: Page): NavigationGroup | null {
-  return (Object.keys(navigationPageGroups) as NavigationGroup[]).find((group) => navigationPageGroups[group].some((candidate) => candidate === page)) ?? null
-}
-const rolePages: Record<string, readonly Page[]> = {
-  [ORGANIZATION_ROLE.owner]: ['home', 'closerQueue', 'closerSla', 'pipelineStages', 'inbox', 'leads', 'accounts', 'channels', 'assistant', 'tasks', 'handoffs', 'pipeline', 'reports', 'audit', 'imports', 'team', 'businessLines'],
-  [ORGANIZATION_ROLE.admin]: ['home', 'closerQueue', 'closerSla', 'pipelineStages', 'inbox', 'leads', 'accounts', 'channels', 'assistant', 'tasks', 'handoffs', 'pipeline', 'reports', 'audit', 'imports', 'team', 'businessLines'],
-  [ORGANIZATION_ROLE.manager]: ['home', 'closerQueue', 'closerSla', 'pipelineStages', 'inbox', 'leads', 'accounts', 'channels', 'assistant', 'tasks', 'handoffs', 'pipeline', 'reports', 'audit', 'imports', 'team', 'businessLines'],
-  [ORGANIZATION_ROLE.closer]: ['home', 'closerQueue', 'tasks', 'inbox', 'handoffs', 'pipeline'],
-  [ORGANIZATION_ROLE.bdr]: ['home', 'tasks', 'leads', 'accounts'],
-  [ORGANIZATION_ROLE.sdr]: ['home', 'tasks', 'inbox', 'leads', 'handoffs'],
-  [ORGANIZATION_ROLE.operations]: ['home', 'channels', 'assistant', 'closerSla', 'audit', 'imports'],
-  [ORGANIZATION_ROLE.analyst]: ['home', 'reports'],
-}
-const roleDefaultPages: Record<string, Page> = {
-  [ORGANIZATION_ROLE.owner]: 'home', [ORGANIZATION_ROLE.admin]: 'home', [ORGANIZATION_ROLE.manager]: 'home',
-  [ORGANIZATION_ROLE.closer]: 'closerQueue', [ORGANIZATION_ROLE.bdr]: 'leads', [ORGANIZATION_ROLE.sdr]: 'inbox',
-  [ORGANIZATION_ROLE.operations]: 'channels', [ORGANIZATION_ROLE.analyst]: 'reports',
-}
-const pageTranslationKeys: Record<Page, string> = {
-  home: 'today', closerQueue: 'closerQueue', closerSla: 'closerSlaSettings', pipelineStages: 'pipelineStageSettings', inbox: 'inbox', leads: 'leads',
-  accounts: 'accounts', channels: 'channels', assistant: 'assistantSettings', tasks: 'tasks', handoffs: 'handoffs',
-  pipeline: 'pipeline', reports: 'funnelReport', audit: 'audit', imports: 'imports', team: 'team', businessLines: 'businessLines',
-}
-const notificationTitleKeys: Record<UserNotificationDto['notificationType'], string> = {
-  closer_event_sla_overdue: 'closerSlaSettings.notifications.overdue',
-  closer_event_sla_escalated: 'closerSlaSettings.notifications.escalated',
-  inbox_new_message: 'systemNotifications.newMessage',
-  handoff_requested: 'systemNotifications.handoffRequested',
-  message_delivery_failed: 'systemNotifications.messageDeliveryFailed',
-  task_overdue: 'systemNotifications.taskOverdue',
-  handoff_accepted: 'systemNotifications.handoffAccepted',
-  handoff_returned: 'systemNotifications.handoffReturned',
-  conversation_assigned: 'systemNotifications.conversationAssigned',
-  opportunity_assigned: 'systemNotifications.opportunityAssigned',
-  channel_disconnected: 'systemNotifications.channelDisconnected',
-  media_download_failed: 'systemNotifications.mediaDownloadFailed',
-  assistant_openai_quota_exhausted: 'systemNotifications.assistantOpenAiQuotaExhausted',
-  assistant_anthropic_quota_exhausted: 'systemNotifications.assistantAnthropicQuotaExhausted',
-}
-const errorNotificationTypes = new Set<UserNotificationDto['notificationType']>([
-  USER_NOTIFICATION_TYPE.messageDeliveryFailed,
-  USER_NOTIFICATION_TYPE.mediaDownloadFailed,
-  USER_NOTIFICATION_TYPE.channelDisconnected,
-  USER_NOTIFICATION_TYPE.assistantOpenAiQuotaExhausted,
-  USER_NOTIFICATION_TYPE.assistantAnthropicQuotaExhausted,
-])
-const isErrorNotification = (type: UserNotificationDto['notificationType']) => errorNotificationTypes.has(type)
-const breadcrumbGroupKeys: Partial<Record<Page, string>> = {
-  home: 'common.navGroups.daily', tasks: 'common.navGroups.daily', inbox: 'common.navGroups.customers', leads: 'common.navGroups.customers', accounts: 'common.navGroups.customers',
-  closerQueue: 'common.navGroups.sales', handoffs: 'common.navGroups.sales', pipeline: 'common.navGroups.sales',
-  pipelineStages: 'common.navGroups.configuration', channels: 'common.navGroups.configuration', assistant: 'common.navGroups.configuration', closerSla: 'common.navGroups.configuration', businessLines: 'common.navGroups.configuration',
-  reports: 'common.navGroups.management', audit: 'common.navGroups.management', imports: 'common.navGroups.management', team: 'common.navGroups.management',
-}
-
 export default function App() {
   const { t } = useTranslation()
   const location = useLocation()

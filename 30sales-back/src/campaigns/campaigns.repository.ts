@@ -2,7 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, activities, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, campaignDraftAudiences, campaignDraftChannels, campaignDrafts, channelBusinessHours, conversations, leadContacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, people, pipelineStages, outboxEvents, tasks } from '../db/schema';
+import { accounts, activities, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, campaignDraftAudiences, campaignDraftChannels, campaignDrafts, campaignNationalHolidays, campaignNoSendDates, channelBusinessHours, conversations, leadContacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, people, pipelineStages, outboxEvents, tasks } from '../db/schema';
 import { AUDIT_ACTOR_TYPE } from '../auth/authorization.constants';
 import { CONTACT_OUTREACH_DECISION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES, SDR_AGENT_KEY, SDR_READINESS_BLOCKER, SDR_READINESS_BLOCKERS } from '../leads/constants';
 import { CAMPAIGN_ATTRIBUTABLE_DELIVERY_STATES, CAMPAIGN_AUDIENCE_AUDIT_ACTION, CAMPAIGN_AUDIENCE_MAX_LEADS, CAMPAIGN_AUDIT, CAMPAIGN_DELIVERED_STATES, CAMPAIGN_DRAFT_STATUS, CAMPAIGN_ERROR_CODE, CAMPAIGN_MEETING_ACTIVITY_TYPE, CAMPAIGN_OUTBOX_STATUS, CAMPAIGN_OUTREACH_EVENT, CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX, CAMPAIGN_OUTREACH_LEASE_SECONDS, CAMPAIGN_OUTREACH_REVIEW_CODE, CAMPAIGN_PENDING_REPLY_CONVERSATION_STATUSES, CAMPAIGN_WON_OPPORTUNITY_STAGE, DATABASE_FOREIGN_KEY_VIOLATION_CODE } from './campaigns.constants';
@@ -11,10 +11,6 @@ import type { LeadRepositoryAccessDto } from '../leads/leads.dto';
 import type { SQL } from 'drizzle-orm';
 import { CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE } from '../channels/channels.constants';
 import { isWithinBusinessHours } from '../channels/channel-assistant-schedule';
-import { organization as authOrganization } from '../db/auth-schema';
-import { CAMPAIGN_NATIONAL_HOLIDAY_PRESETS, CAMPAIGN_NO_SEND_DATE_AUDIT, CAMPAIGN_NO_SEND_DATE_LIMITS, CAMPAIGN_NO_SEND_DATE_SOURCE } from './campaigns.constants';
-import { CampaignNoSendDateDeleteRepositoryDto, CampaignNoSendDateDto, CampaignNoSendDateMutationRepositoryDto } from './campaigns.dto';
-import { campaignNoSendDates } from '../db/schema';
 import { z } from 'zod';
 import { channelOperationModeSchema, channelProviderSchema } from '../channels/channels.dto';
 import { member as authMember, user as authUser } from '../db/auth-schema';
@@ -57,10 +53,39 @@ function audienceBlockers(candidate: { status: typeof leads.$inferSelect.status;
   return blockers;
 }
 
-function getLocalCampaignDateTime(date: Date, timeZone: string): { date: string; time: string } {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+function getLocalCampaignDateTime(date: Date, timeZone: string): { date: string; time: string; second: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(date);
   const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
-  return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}` };
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}`, second: Number(get('second')) };
+}
+
+function isCampaignBusinessDay(date: Date, timeZone: string, allowSaturday: boolean, allowSunday: boolean): boolean {
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(date);
+  return weekday === 'Sat' ? allowSaturday : weekday === 'Sun' ? allowSunday : true;
+}
+
+function scheduleCampaignOutreach(input: { count: number; now: Date; localTime: string; localSecond: number; windowEnd: string; minimumDelaySeconds: number }): Date[] | null {
+  if (input.count <= 0) return [];
+  if (input.count === 1) return [input.now];
+
+  const hour = Number(input.localTime.slice(0, 2));
+  const minute = Number(input.localTime.slice(3, 5));
+  const endHour = Number(input.windowEnd.slice(0, 2));
+  const endMinute = Number(input.windowEnd.slice(3, 5));
+  const nowSeconds = hour * 3600 + minute * 60 + input.localSecond;
+  const endSeconds = endHour * 3600 + endMinute * 60;
+  const remainingSeconds = endSeconds - nowSeconds;
+  const baseGapSeconds = remainingSeconds / input.count;
+  if (baseGapSeconds < input.minimumDelaySeconds || (input.count > 2 && baseGapSeconds === input.minimumDelaySeconds)) return null;
+
+  // Jitter slot positions while preserving order, the configured minimum gap,
+  // and the campaign's exclusive end time. Persisted outbox times make retries stable.
+  const jitterSeconds = Math.min(baseGapSeconds * 0.2, (baseGapSeconds - input.minimumDelaySeconds) / 2);
+  return Array.from({ length: input.count }, (_, index) => {
+    const jitter = index === 0 ? 0 : (Math.random() * 2 - 1) * jitterSeconds;
+    const offsetSeconds = index * baseGapSeconds + jitter;
+    return new Date(input.now.getTime() + offsetSeconds * 1000);
+  });
 }
 
 @Injectable()
@@ -297,7 +322,7 @@ export class CampaignsRepository {
 
   async start(input: CampaignStartRepositoryDto): Promise<CampaignStartResultDto | 'not_found' | 'already_started' | 'not_ready' | 'ineligible' | 'quota_exceeded'> {
     return database.transaction(async (transaction) => {
-      const [draft] = await transaction.select({ id: campaignDrafts.id, channelId: campaignDrafts.channelId, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, name: campaignDrafts.name, openingMessage: campaignDrafts.openingMessage, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, dailyMessageLimit: campaignDrafts.dailyMessageLimit, minimumDelaySeconds: campaignDrafts.minimumDelaySeconds, status: campaignDrafts.status })
+      const [draft] = await transaction.select({ id: campaignDrafts.id, channelId: campaignDrafts.channelId, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, name: campaignDrafts.name, openingMessage: campaignDrafts.openingMessage, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, dailyMessageLimit: campaignDrafts.dailyMessageLimit, minimumDelaySeconds: campaignDrafts.minimumDelaySeconds, allowSaturday: campaignDrafts.allowSaturday, allowSunday: campaignDrafts.allowSunday, respectHolidayCalendar: campaignDrafts.respectHolidayCalendar, status: campaignDrafts.status })
         .from(campaignDrafts).innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId))).leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId))).where(and(eq(campaignDrafts.id, input.campaignDraftId), eq(campaignDrafts.organizationId, input.organizationId), campaignLineAccessCondition(input.access))).for('update', { of: campaignDrafts }).limit(1);
       if (!draft) return 'not_found';
       if (!draft.businessLineId) return 'not_ready';
@@ -340,8 +365,9 @@ export class CampaignsRepository {
 
       const now = new Date();
       const local = getLocalCampaignDateTime(now, draft.timeZone);
-      const [holiday] = await transaction.select({ id: campaignNoSendDates.id }).from(campaignNoSendDates).where(and(eq(campaignNoSendDates.organizationId, input.organizationId), eq(campaignNoSendDates.date, local.date))).limit(1);
-      if (local.time < draft.windowStart || local.time >= draft.windowEnd || holiday) return 'not_ready';
+      const [nationalHoliday] = await transaction.select({ id: campaignNationalHolidays.id }).from(campaignNationalHolidays).where(and(eq(campaignNationalHolidays.countryCode, 'BR'), eq(campaignNationalHolidays.date, local.date))).limit(1);
+      const [organizationNoSendDate] = await transaction.select({ id: campaignNoSendDates.id }).from(campaignNoSendDates).where(and(eq(campaignNoSendDates.organizationId, input.organizationId), eq(campaignNoSendDates.date, local.date))).limit(1);
+      if (!isCampaignBusinessDay(now, draft.timeZone, draft.allowSaturday, draft.allowSunday) || local.time < draft.windowStart || local.time >= draft.windowEnd || (draft.respectHolidayCalendar && (nationalHoliday || organizationNoSendDate))) return 'not_ready';
       const readyChannels: Array<{ id: string; displayName: string; phoneNumber: string; reservedDate: string; remaining: number }> = [];
       let openChannelCount = 0;
       for (const channel of channels) {
@@ -371,6 +397,8 @@ export class CampaignsRepository {
         channelCursor += 1;
       }
 
+      const sendSchedule = scheduleCampaignOutreach({ count: assignments.length, now, localTime: local.time, localSecond: local.second, windowEnd: draft.windowEnd, minimumDelaySeconds: draft.minimumDelaySeconds });
+      if (!sendSchedule) return 'not_ready';
       const outboxRows = assignments.map((assignment, index) => ({
         organizationId: input.organizationId,
         eventType: CAMPAIGN_OUTREACH_EVENT,
@@ -378,7 +406,7 @@ export class CampaignsRepository {
         aggregateId: draft.id,
         idempotencyKey: `${CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX}${draft.id}:${assignment.leadId}`,
         payload: { organizationId: input.organizationId, actorUserId: input.actorUserId, campaignDraftId: draft.id, channelId: assignment.channelId, channelDisplayName: assignment.channelDisplayName, channelPhoneNumber: assignment.channelPhoneNumber, leadId: assignment.leadId, reservedDate: assignment.reservedDate },
-        availableAt: new Date(now.getTime() + index * draft.minimumDelaySeconds * 1000),
+        availableAt: sendSchedule[index],
       }));
       await transaction.insert(outboxEvents).values(outboxRows).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
       await transaction.update(campaignDrafts).set({ status: CAMPAIGN_DRAFT_STATUS.active, updatedAt: now }).where(and(eq(campaignDrafts.id, draft.id), eq(campaignDrafts.organizationId, input.organizationId), eq(campaignDrafts.status, CAMPAIGN_DRAFT_STATUS.draft)));
@@ -421,7 +449,7 @@ export class CampaignsRepository {
         return null;
       }
       const { actorUserId, campaignDraftId, channelId, leadId } = parsedPayload.data;
-      const [draft] = await transaction.select({ openingMessage: campaignDrafts.openingMessage, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, status: campaignDrafts.status, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status })
+      const [draft] = await transaction.select({ openingMessage: campaignDrafts.openingMessage, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, allowSaturday: campaignDrafts.allowSaturday, allowSunday: campaignDrafts.allowSunday, respectHolidayCalendar: campaignDrafts.respectHolidayCalendar, status: campaignDrafts.status, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status })
         .from(campaignDrafts).innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId))).leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(campaignDrafts.id, campaignDraftId), eq(campaignDrafts.organizationId, event.organizationId))).for('update', { of: campaignDrafts }).limit(1);
       if (!draft) {
@@ -480,10 +508,11 @@ export class CampaignsRepository {
       const channelHours = await transaction.select({ dayOfWeek: channelBusinessHours.dayOfWeek, startTime: channelBusinessHours.startTime, endTime: channelBusinessHours.endTime }).from(channelBusinessHours)
         .where(and(eq(channelBusinessHours.organizationId, event.organizationId), eq(channelBusinessHours.channelId, channelId)));
       const channelIsOpen = isWithinBusinessHours({ timeZone: channel.dailyLimitTimeZone, businessHours: channelHours, at: now });
-      const [holiday] = await transaction.select({ id: campaignNoSendDates.id }).from(campaignNoSendDates).where(and(eq(campaignNoSendDates.organizationId, event.organizationId), eq(campaignNoSendDates.date, local.date))).limit(1);
+      const [nationalHoliday] = await transaction.select({ id: campaignNationalHolidays.id }).from(campaignNationalHolidays).where(and(eq(campaignNationalHolidays.countryCode, 'BR'), eq(campaignNationalHolidays.date, local.date))).limit(1);
+      const [organizationNoSendDate] = await transaction.select({ id: campaignNoSendDates.id }).from(campaignNoSendDates).where(and(eq(campaignNoSendDates.organizationId, event.organizationId), eq(campaignNoSendDates.date, local.date))).limit(1);
       const [used] = await transaction.select({ total: count() }).from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
         .where(and(eq(messages.organizationId, event.organizationId), eq(conversations.channelId, channelId), eq(messages.direction, CHANNEL_QUOTA_COUNTED_DIRECTION), sql`${messages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE}`, sql`(${messages.occurredAt} at time zone ${channel.dailyLimitTimeZone})::date = ${channelLocal.date}`));
-      if (!channelIsOpen || local.time < draft.windowStart || local.time >= draft.windowEnd || holiday || (used?.total ?? 0) >= channel.dailyMessageLimit) {
+      if (!isCampaignBusinessDay(now, draft.timeZone, draft.allowSaturday, draft.allowSunday) || !channelIsOpen || local.time < draft.windowStart || local.time >= draft.windowEnd || (draft.respectHolidayCalendar && (nationalHoliday || organizationNoSendDate)) || (used?.total ?? 0) >= channel.dailyMessageLimit) {
         await transaction.update(outboxEvents).set({ availableAt: new Date(now.getTime() + 5 * 60_000) }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId)));
         return null;
       }
@@ -554,7 +583,7 @@ export class CampaignsRepository {
   }
 
   async operationalSnapshot(input: CampaignOperationalSnapshotRepositoryDto): Promise<CampaignOperationalSnapshotDto | null> {
-    const [draft] = await database.select({ channelId: campaignDrafts.channelId, businessLineId: messagingChannels.businessLineId, operationMode: messagingChannels.operationMode, provider: messagingChannels.provider, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, campaignDailyMessageLimit: campaignDrafts.dailyMessageLimit, channelDailyMessageLimit: messagingChannels.dailyMessageLimit, channelDailyMessageCount: sql<number>`(select count(*)::int from ${messages} inner join ${conversations} on ${conversations.id} = ${messages.conversationId} and ${conversations.organizationId} = ${messages.organizationId} where ${messages.organizationId} = ${messagingChannels.organizationId} and ${conversations.channelId} = ${messagingChannels.id} and ${messages.direction} = ${CHANNEL_QUOTA_COUNTED_DIRECTION} and ${messages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE} and (${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date)`, channelActive: messagingChannels.isActive, channelConfigured: sql<boolean>`(${messagingChannels.credentialsCiphertext} is not null and ${messagingChannels.credentialsIv} is not null and ${messagingChannels.credentialsAuthTag} is not null)`, agentReady: sql<boolean>`coalesce((select ${agentSettings.enabled} and length(trim(${agentSettings.systemPrompt})) >= 100 from ${agentSettings} where ${agentSettings.organizationId} = ${campaignDrafts.organizationId} and ${agentSettings.agentKey} = ${SDR_AGENT_KEY} and (${agentSettings.businessLineId} = ${messagingChannels.businessLineId} or ${agentSettings.businessLineId} is null) order by (${agentSettings.businessLineId} is not null) desc limit 1), false)`, openingMessage: campaignDrafts.openingMessage })
+    const [draft] = await database.select({ channelId: campaignDrafts.channelId, businessLineId: messagingChannels.businessLineId, operationMode: messagingChannels.operationMode, provider: messagingChannels.provider, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, campaignDailyMessageLimit: campaignDrafts.dailyMessageLimit, minimumDelaySeconds: campaignDrafts.minimumDelaySeconds, allowSaturday: campaignDrafts.allowSaturday, allowSunday: campaignDrafts.allowSunday, respectHolidayCalendar: campaignDrafts.respectHolidayCalendar, channelDailyMessageLimit: messagingChannels.dailyMessageLimit, channelDailyMessageCount: sql<number>`(select count(*)::int from ${messages} inner join ${conversations} on ${conversations.id} = ${messages.conversationId} and ${conversations.organizationId} = ${messages.organizationId} where ${messages.organizationId} = ${messagingChannels.organizationId} and ${conversations.channelId} = ${messagingChannels.id} and ${messages.direction} = ${CHANNEL_QUOTA_COUNTED_DIRECTION} and ${messages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE} and (${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date)`, channelActive: messagingChannels.isActive, channelConfigured: sql<boolean>`(${messagingChannels.credentialsCiphertext} is not null and ${messagingChannels.credentialsIv} is not null and ${messagingChannels.credentialsAuthTag} is not null)`, agentReady: sql<boolean>`coalesce((select ${agentSettings.enabled} and length(trim(${agentSettings.systemPrompt})) >= 100 from ${agentSettings} where ${agentSettings.organizationId} = ${campaignDrafts.organizationId} and ${agentSettings.agentKey} = ${SDR_AGENT_KEY} and (${agentSettings.businessLineId} = ${messagingChannels.businessLineId} or ${agentSettings.businessLineId} is null) order by (${agentSettings.businessLineId} is not null) desc limit 1), false)`, openingMessage: campaignDrafts.openingMessage })
       .from(campaignDrafts).innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId)))
       .where(and(eq(campaignDrafts.id, input.campaignDraftId), eq(campaignDrafts.organizationId, input.organizationId), eq(campaignDrafts.status, CAMPAIGN_DRAFT_STATUS.draft), campaignLineAccessCondition(input.access))).limit(1);
     if (!draft || !draft.businessLineId) return null;
@@ -565,58 +594,14 @@ export class CampaignsRepository {
     const agentReady = draft.businessLineId ? await this.hasReadyOutboundAssistant(input.organizationId, draft.businessLineId, selected?.map((channel) => channel.id) ?? [], draft.agentReady) : false;
     const channelStats = selected?.length ? await database.select({ id: messagingChannels.id, dailyMessageLimit: messagingChannels.dailyMessageLimit, operationMode: messagingChannels.operationMode, isActive: messagingChannels.isActive, configured: sql<boolean>`(${messagingChannels.credentialsCiphertext} is not null and ${messagingChannels.credentialsIv} is not null and ${messagingChannels.credentialsAuthTag} is not null)`, used: sql<number>`(select count(*)::int from ${messages} inner join ${conversations} on ${conversations.id} = ${messages.conversationId} and ${conversations.organizationId} = ${messages.organizationId} where ${messages.organizationId} = ${messagingChannels.organizationId} and ${conversations.channelId} = ${messagingChannels.id} and ${messages.direction} = ${CHANNEL_QUOTA_COUNTED_DIRECTION} and ${messages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE} and (${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date)`, reserved: sql<number>`(select count(*)::int from ${outboxEvents} where ${outboxEvents.organizationId} = ${messagingChannels.organizationId} and ${outboxEvents.eventType} = ${CAMPAIGN_OUTREACH_EVENT} and ${outboxEvents.status} = ${CAMPAIGN_OUTBOX_STATUS.pending} and ${outboxEvents.payload}->>'channelId' = ${messagingChannels.id} and ${outboxEvents.payload}->>'reservedDate' = to_char(now() at time zone ${messagingChannels.dailyLimitTimeZone}, 'YYYY-MM-DD'))` }).from(messagingChannels)
       .where(and(eq(messagingChannels.organizationId, input.organizationId), inArray(messagingChannels.id, selected.map((channel) => channel.id)))) : [];
-    const holidays = await database.select({ date: campaignNoSendDates.date, name: campaignNoSendDates.name }).from(campaignNoSendDates).where(eq(campaignNoSendDates.organizationId, input.organizationId)).orderBy(campaignNoSendDates.date);
+    const [nationalHolidays, organizationNoSendDates] = await Promise.all([
+      database.select({ date: campaignNationalHolidays.date, name: campaignNationalHolidays.name }).from(campaignNationalHolidays).where(eq(campaignNationalHolidays.countryCode, 'BR')),
+      database.select({ date: campaignNoSendDates.date, name: campaignNoSendDates.name }).from(campaignNoSendDates).where(eq(campaignNoSendDates.organizationId, input.organizationId)),
+    ]);
+    const holidaysByDate = new Map([...organizationNoSendDates, ...nationalHolidays].map((holiday) => [holiday.date, holiday]));
+    const holidays = [...holidaysByDate.values()].sort((left, right) => left.date.localeCompare(right.date));
     const quotaChannels = channelStats.filter((channel) => channel.isActive && channel.configured && channel.operationMode !== 'inbound');
-    return new CampaignOperationalSnapshotDto(draft.channelId, channelProviderSchema.parse(draft.provider), audience?.total ?? 0, channelStats.some((channel) => channel.isActive && channel.operationMode !== 'inbound'), quotaChannels.length > 0, agentReady, draft.windowStart, draft.windowEnd, draft.timeZone, draft.campaignDailyMessageLimit, quotaChannels.reduce((total, channel) => total + channel.dailyMessageLimit, 0), quotaChannels.reduce((total, channel) => total + channel.used, 0), draft.openingMessage, holidays, quotaChannels.map((channel) => new CampaignChannelQuotaSnapshotDto(channel.id, channel.dailyMessageLimit, channel.used, channel.reserved)));
-  }
-
-  async listNoSendDates(organizationId: string): Promise<CampaignNoSendDateDto[]> {
-    const rows = await database.select({ id: campaignNoSendDates.id, date: campaignNoSendDates.date, name: campaignNoSendDates.name }).from(campaignNoSendDates).where(eq(campaignNoSendDates.organizationId, organizationId)).orderBy(campaignNoSendDates.date, campaignNoSendDates.id).limit(CAMPAIGN_NO_SEND_DATE_LIMITS.maxDates);
-    return rows.map((row) => new CampaignNoSendDateDto(row.id, row.date, row.name));
-  }
-
-  async createNoSendDate(input: CampaignNoSendDateMutationRepositoryDto): Promise<CampaignNoSendDateDto | 'duplicate' | 'limit_reached'> {
-    return database.transaction(async (transaction) => {
-      const [organization] = await transaction.select({ id: authOrganization.id }).from(authOrganization).where(eq(authOrganization.id, input.organizationId)).for('update').limit(1);
-      if (!organization) return 'limit_reached';
-      const [total] = await transaction.select({ value: count() }).from(campaignNoSendDates).where(eq(campaignNoSendDates.organizationId, input.organizationId));
-      if ((total?.value ?? 0) >= CAMPAIGN_NO_SEND_DATE_LIMITS.maxDates) return 'limit_reached';
-      const [row] = await transaction.insert(campaignNoSendDates).values({ organizationId: input.organizationId, date: input.input.date, name: input.input.name, createdByUserId: input.actorUserId }).onConflictDoNothing({ target: [campaignNoSendDates.organizationId, campaignNoSendDates.date] }).returning({ id: campaignNoSendDates.id, date: campaignNoSendDates.date, name: campaignNoSendDates.name });
-      if (!row) return 'duplicate';
-      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: CAMPAIGN_NO_SEND_DATE_AUDIT.created, entityType: CAMPAIGN_NO_SEND_DATE_AUDIT.entity, entityId: row.id, correlationId: input.correlationId, afterState: { date: row.date, name: row.name } });
-      return new CampaignNoSendDateDto(row.id, row.date, row.name);
-    });
-  }
-
-  async importNationalHolidays(organizationId: string, actorUserId: string, correlationId: string | null): Promise<CampaignNoSendDateDto[] | 'limit_reached'> {
-    return database.transaction(async (transaction) => {
-      const [organization] = await transaction.select({ id: authOrganization.id }).from(authOrganization).where(eq(authOrganization.id, organizationId)).for('update').limit(1);
-      if (!organization) return 'limit_reached';
-      const todayParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-      const today = `${todayParts.find((part) => part.type === 'year')?.value}-${todayParts.find((part) => part.type === 'month')?.value}-${todayParts.find((part) => part.type === 'day')?.value}`;
-      const existing = await transaction.select({ date: campaignNoSendDates.date }).from(campaignNoSendDates).where(eq(campaignNoSendDates.organizationId, organizationId));
-      const existingDates = new Set(existing.map((row) => row.date));
-      const candidates = CAMPAIGN_NATIONAL_HOLIDAY_PRESETS.filter((item) => item.date >= today && !existingDates.has(item.date));
-      const remaining = Math.max(0, CAMPAIGN_NO_SEND_DATE_LIMITS.maxDates - existing.length);
-      if (candidates.length > remaining) return 'limit_reached';
-      const rowsToInsert = candidates.slice(0, remaining).map((item) => ({ organizationId, date: item.date, name: item.name, createdByUserId: actorUserId }));
-      if (rowsToInsert.length > 0) {
-        const inserted = await transaction.insert(campaignNoSendDates).values(rowsToInsert).onConflictDoNothing({ target: [campaignNoSendDates.organizationId, campaignNoSendDates.date] }).returning({ id: campaignNoSendDates.id, date: campaignNoSendDates.date, name: campaignNoSendDates.name });
-        if (inserted.length > 0) await transaction.insert(auditEvents).values(inserted.map((row) => ({ organizationId, actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: CAMPAIGN_NO_SEND_DATE_AUDIT.created, entityType: CAMPAIGN_NO_SEND_DATE_AUDIT.entity, entityId: row.id, correlationId, afterState: { date: row.date, name: row.name, source: CAMPAIGN_NO_SEND_DATE_SOURCE.nationalPreset } })));
-      }
-      const rows = await transaction.select({ id: campaignNoSendDates.id, date: campaignNoSendDates.date, name: campaignNoSendDates.name }).from(campaignNoSendDates).where(eq(campaignNoSendDates.organizationId, organizationId)).orderBy(campaignNoSendDates.date, campaignNoSendDates.id).limit(CAMPAIGN_NO_SEND_DATE_LIMITS.maxDates);
-      return rows.map((row) => new CampaignNoSendDateDto(row.id, row.date, row.name));
-    });
-  }
-
-  async deleteNoSendDate(input: CampaignNoSendDateDeleteRepositoryDto): Promise<boolean> {
-    return database.transaction(async (transaction) => {
-      const [row] = await transaction.select().from(campaignNoSendDates).where(and(eq(campaignNoSendDates.id, input.id), eq(campaignNoSendDates.organizationId, input.organizationId))).for('update').limit(1);
-      if (!row) return false;
-      await transaction.delete(campaignNoSendDates).where(and(eq(campaignNoSendDates.id, input.id), eq(campaignNoSendDates.organizationId, input.organizationId)));
-      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: CAMPAIGN_NO_SEND_DATE_AUDIT.deleted, entityType: CAMPAIGN_NO_SEND_DATE_AUDIT.entity, entityId: row.id, correlationId: input.correlationId, beforeState: { date: row.date, name: row.name } });
-      return true;
-    });
+    return new CampaignOperationalSnapshotDto(draft.channelId, channelProviderSchema.parse(draft.provider), audience?.total ?? 0, channelStats.some((channel) => channel.isActive && channel.operationMode !== 'inbound'), quotaChannels.length > 0, agentReady, draft.windowStart, draft.windowEnd, draft.timeZone, draft.campaignDailyMessageLimit, draft.minimumDelaySeconds, draft.allowSaturday, draft.allowSunday, draft.respectHolidayCalendar, quotaChannels.reduce((total, channel) => total + channel.dailyMessageLimit, 0), quotaChannels.reduce((total, channel) => total + channel.used, 0), draft.openingMessage, holidays, quotaChannels.map((channel) => new CampaignChannelQuotaSnapshotDto(channel.id, channel.dailyMessageLimit, channel.used, channel.reserved)));
   }
 
   async list(input: CampaignDraftListRepositoryDto): Promise<CampaignDraftPageDto> {
@@ -624,7 +609,7 @@ export class CampaignsRepository {
     const { limit, offset } = input.query;
     const lineAccess = campaignLineAccessCondition(input.access);
     const visibleCampaigns = and(eq(campaignDrafts.organizationId, organizationId), lineAccess);
-    const [rows, [totalRow]] = await Promise.all([database.select({ id: campaignDrafts.id, name: campaignDrafts.name, openingMessage: campaignDrafts.openingMessage, channelId: campaignDrafts.channelId, channelName: messagingChannels.displayName, channelPhoneNumber: messagingChannels.phoneNumber, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, dailyMessageLimit: campaignDrafts.dailyMessageLimit, minimumDelaySeconds: campaignDrafts.minimumDelaySeconds, status: campaignDrafts.status, createdAt: campaignDrafts.createdAt })
+    const [rows, [totalRow]] = await Promise.all([database.select({ id: campaignDrafts.id, name: campaignDrafts.name, openingMessage: campaignDrafts.openingMessage, channelId: campaignDrafts.channelId, channelName: messagingChannels.displayName, channelPhoneNumber: messagingChannels.phoneNumber, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, dailyMessageLimit: campaignDrafts.dailyMessageLimit, minimumDelaySeconds: campaignDrafts.minimumDelaySeconds, allowSaturday: campaignDrafts.allowSaturday, allowSunday: campaignDrafts.allowSunday, respectHolidayCalendar: campaignDrafts.respectHolidayCalendar, status: campaignDrafts.status, createdAt: campaignDrafts.createdAt })
       .from(campaignDrafts).innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId)))
       .where(visibleCampaigns).orderBy(desc(campaignDrafts.createdAt), desc(campaignDrafts.id)).limit(limit + 1).offset(offset),
       database.select({ total: count() }).from(campaignDrafts).innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId))).where(visibleCampaigns),
@@ -644,7 +629,7 @@ export class CampaignsRepository {
     for (const channel of linkedChannels) channelsByDraft.set(channel.campaignDraftId, [...(channelsByDraft.get(channel.campaignDraftId) ?? []), channel]);
     const data = pageRows.map((row) => {
       const selected = channelsByDraft.get(row.id) ?? [{ campaignDraftId: row.id, channelId: row.channelId, displayName: row.channelName, phoneNumber: row.channelPhoneNumber }];
-      return new CampaignDraftDto(row.id, row.name, row.openingMessage, row.channelId, row.channelName, row.channelPhoneNumber, row.windowStart, row.windowEnd, row.timeZone, row.dailyMessageLimit, row.minimumDelaySeconds, row.status, audienceCountByDraft.get(row.id) ?? 0, row.createdAt.toISOString(), selected.map((channel) => channel.channelId), selected.map((channel) => `${channel.displayName} · ${channel.phoneNumber}`));
+      return new CampaignDraftDto(row.id, row.name, row.openingMessage, row.channelId, row.channelName, row.channelPhoneNumber, row.windowStart, row.windowEnd, row.timeZone, row.dailyMessageLimit, row.minimumDelaySeconds, row.allowSaturday, row.allowSunday, row.respectHolidayCalendar, row.status, audienceCountByDraft.get(row.id) ?? 0, row.createdAt.toISOString(), selected.map((channel) => channel.channelId), selected.map((channel) => `${channel.displayName} · ${channel.phoneNumber}`));
     });
     return new CampaignDraftPageDto(data, { limit, offset, total: totalRow?.total ?? 0, hasNextPage });
   }
@@ -741,10 +726,10 @@ export class CampaignsRepository {
       if (!primary) return null;
       if (channels.some((channel) => channel.businessLineId !== primary.businessLineId)) return 'cross_line_channels';
       try {
-        const [row] = await transaction.insert(campaignDrafts).values({ organizationId: input.organizationId, channelId: primary.id, name: input.input.name, openingMessage: input.input.openingMessage, windowStart: input.input.windowStart, windowEnd: input.input.windowEnd, timeZone: input.input.timeZone, dailyMessageLimit: input.input.dailyMessageLimit, minimumDelaySeconds: input.input.minimumDelaySeconds, status: CAMPAIGN_DRAFT_STATUS.draft, createdByUserId: input.userId }).returning();
+        const [row] = await transaction.insert(campaignDrafts).values({ organizationId: input.organizationId, channelId: primary.id, name: input.input.name, openingMessage: input.input.openingMessage, windowStart: input.input.windowStart, windowEnd: input.input.windowEnd, timeZone: input.input.timeZone, dailyMessageLimit: input.input.dailyMessageLimit, minimumDelaySeconds: input.input.minimumDelaySeconds, allowSaturday: input.input.allowSaturday, allowSunday: input.input.allowSunday, respectHolidayCalendar: input.input.respectHolidayCalendar, status: CAMPAIGN_DRAFT_STATUS.draft, createdByUserId: input.userId }).returning();
         await transaction.insert(campaignDraftChannels).values(requestedChannelIds.map((channelId, position) => ({ organizationId: input.organizationId, campaignDraftId: row.id, channelId, position })));
-        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: AUDIT_ACTOR_TYPE.user, action: CAMPAIGN_AUDIT.created, entityType: CAMPAIGN_AUDIT.entity, entityId: row.id, correlationId: input.correlationId, afterState: { name: row.name, channelId: primary.id, channelIds: requestedChannelIds, windowStart: row.windowStart, windowEnd: row.windowEnd, timeZone: row.timeZone, dailyMessageLimit: row.dailyMessageLimit, minimumDelaySeconds: row.minimumDelaySeconds, status: row.status } });
-        return new CampaignDraftDto(row.id, row.name, row.openingMessage, primary.id, primary.displayName, primary.phoneNumber, row.windowStart, row.windowEnd, row.timeZone, row.dailyMessageLimit, row.minimumDelaySeconds, row.status, 0, row.createdAt.toISOString(), requestedChannelIds, requestedChannelIds.map((id) => { const channel = channels.find((item) => item.id === id); return channel ? `${channel.displayName} · ${channel.phoneNumber}` : ''; }));
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: AUDIT_ACTOR_TYPE.user, action: CAMPAIGN_AUDIT.created, entityType: CAMPAIGN_AUDIT.entity, entityId: row.id, correlationId: input.correlationId, afterState: { name: row.name, channelId: primary.id, channelIds: requestedChannelIds, windowStart: row.windowStart, windowEnd: row.windowEnd, timeZone: row.timeZone, dailyMessageLimit: row.dailyMessageLimit, minimumDelaySeconds: row.minimumDelaySeconds, allowSaturday: row.allowSaturday, allowSunday: row.allowSunday, respectHolidayCalendar: row.respectHolidayCalendar, status: row.status } });
+        return new CampaignDraftDto(row.id, row.name, row.openingMessage, primary.id, primary.displayName, primary.phoneNumber, row.windowStart, row.windowEnd, row.timeZone, row.dailyMessageLimit, row.minimumDelaySeconds, row.allowSaturday, row.allowSunday, row.respectHolidayCalendar, row.status, 0, row.createdAt.toISOString(), requestedChannelIds, requestedChannelIds.map((id) => { const channel = channels.find((item) => item.id === id); return channel ? `${channel.displayName} · ${channel.phoneNumber}` : ''; }));
       } catch (error) {
         if (error instanceof Error && 'code' in error && error.code === DATABASE_FOREIGN_KEY_VIOLATION_CODE) throw new ConflictException({ code: CAMPAIGN_ERROR_CODE.channelInvalid, message: 'The selected channel is no longer available.' });
         throw error;

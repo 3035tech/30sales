@@ -33,8 +33,8 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly repository: AssistantRuntimeRepository, private readonly model: AssistantLanguageModelService, private readonly transcription: AssistantAudioTranscriptionService, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly webhooks: WebhooksService, private readonly notifications: NotificationsRepository) {}
 
   onModuleInit(): void {
-    if (!env.ANTHROPIC_API_KEY) {
-      this.logger.warn('Assistant runtime is disabled because ANTHROPIC_API_KEY is not configured.');
+    if (!env.ANTHROPIC_API_KEY && !env.OPENAI_API_KEY) {
+      this.logger.warn('Assistant runtime is disabled because no model or transcription API key is configured.');
       return;
     }
     this.timer = setInterval(() => { void this.processNext() }, 1000);
@@ -47,7 +47,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   private async processNext(): Promise<void> {
-    if (this.processing || !env.ANTHROPIC_API_KEY) return;
+    if (this.processing || (!env.ANTHROPIC_API_KEY && !env.OPENAI_API_KEY)) return;
     this.processing = true;
     let queueEvent: AssistantQueueEventDto | null = null;
     let assistantRunId: string | null = null;
@@ -59,20 +59,24 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
       if (!queueEvent) return;
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.loadContext;
       const context = await this.repository.loadContext(queueEvent);
-      if (!context || !context.enabled || !context.systemPrompt.trim()) {
-        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
-        await this.repository.completeEvent(queueEvent);
-        return;
-      }
-      if ((context.automationMode !== 'assistant' || context.ownerUserId)
-        && !await this.repository.assumeConversationForAssistant(context.event)) {
+      if (!context) {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
         await this.repository.completeEvent(queueEvent);
         return;
       }
       const messageType = context.event.messageType.toLowerCase();
+      if (messageType !== 'audio' && (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY)) {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
+        await this.repository.completeEvent(queueEvent);
+        return;
+      }
       if (messageType === 'audio') {
         if (!context.transcribeAudio) {
+          if (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY) {
+            processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
+            await this.repository.completeEvent(queueEvent);
+            return;
+          }
           processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
           await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
           return;
@@ -152,6 +156,17 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
       } else if (messageType !== 'text') {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
         await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
+        return;
+      }
+      if (messageType === 'audio' && (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY)) {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
+        await this.repository.completeEvent(queueEvent);
+        return;
+      }
+      if ((context.automationMode !== 'assistant' || context.ownerUserId)
+        && !await this.repository.assumeConversationForAssistant(context.event)) {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
+        await this.repository.completeEvent(queueEvent);
         return;
       }
       if (!context.recipientPhone) {

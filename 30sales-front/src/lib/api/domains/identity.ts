@@ -24,8 +24,8 @@ export const teamApi = {
         return { data: null, error: { message: error instanceof Error ? error.message : 'The invitations could not be loaded.' }, pagination: null };
       }
     },
-    async listMembers(organizationId: string): Promise<{ data: TeamMemberDto[] | null; error: { message: string } | null }> {
-      if (sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === organizationId) {
+    async listMembers(organizationId: string, usePlatformAdmin = false): Promise<{ data: TeamMemberDto[] | null; error: { message: string } | null }> {
+      if (usePlatformAdmin || sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === organizationId) {
         try {
           const result = await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(organizationId)}/members`, platformOrganizationMembersSchema);
           return { data: result.members, error: null };
@@ -54,8 +54,8 @@ export const teamApi = {
       const parsed = z.array(teamInvitationSchema).safeParse(result.data);
       return parsed.success ? { data: parsed.data, error: null } : { data: null, error: { message: 'The invitation response is invalid.' } };
     },
-    async invite(input: { organizationId: string; email: string; role: OrganizationRole; businessLineId?: string }): Promise<{ error: { message: string } | null; emailSent: boolean }> {
-      if (sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {
+    async invite(input: { organizationId: string; email: string; role: OrganizationRole; businessLineId?: string; usePlatformAdmin?: boolean }): Promise<{ error: { message: string } | null; emailSent: boolean }> {
+      if (input.usePlatformAdmin || sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {
         try {
           const result = await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/invitations`, platformOrganizationInvitationResultSchema, { method: 'POST', body: JSON.stringify({ email: input.email, role: input.role, businessLineId: input.businessLineId }) });
           return { error: null, emailSent: result.emailSent };
@@ -66,8 +66,8 @@ export const teamApi = {
       const result = await authClient.organization.inviteMember({ organizationId: input.organizationId, email: input.email, role: input.role, resend: true });
       return { error: authError(result), emailSent: !result.error };
     },
-    async resendInvitation(input: { organizationId: string; id: string; email: string; role: OrganizationRole }) {
-      if (sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {
+    async resendInvitation(input: { organizationId: string; id: string; email: string; role: OrganizationRole; usePlatformAdmin?: boolean }) {
+      if (input.usePlatformAdmin || sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {
         try {
           const result = await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/invitations/${encodeURIComponent(input.id)}/resend`, platformOrganizationInvitationResendSchema, { method: 'POST' });
           return { error: null, emailSent: result.emailSent };
@@ -78,8 +78,8 @@ export const teamApi = {
       const result = await authClient.organization.inviteMember({ organizationId: input.organizationId, email: input.email, role: input.role, resend: true });
       return { error: authError(result), emailSent: !result.error };
     },
-    async cancelInvitation(input: { organizationId: string; id: string }): Promise<{ error: { message: string } | null }> {
-      if (sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {
+    async cancelInvitation(input: { organizationId: string; id: string; usePlatformAdmin?: boolean }): Promise<{ error: { message: string } | null }> {
+      if (input.usePlatformAdmin || sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {
         try {
           await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/invitations/${encodeURIComponent(input.id)}`, platformInvitationCancellationSchema, { method: 'DELETE' });
           return { error: null };
@@ -98,8 +98,8 @@ export const teamApi = {
         return { error: { message: error instanceof Error ? error.message : 'The invitation record could not be deleted.', ...(error instanceof ApiError ? { code: error.code } : {}) } };
       }
     },
-    async removeMember(input: { organizationId: string; id: string }): Promise<{ error: { message: string } | null }> {
-      if (sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {
+    async removeMember(input: { organizationId: string; id: string; usePlatformAdmin?: boolean }): Promise<{ error: { message: string } | null }> {
+      if (input.usePlatformAdmin || sessionStorage.getItem(PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY) === input.organizationId) {
         try {
           await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/members/${encodeURIComponent(input.id)}`, z.object({ success: z.literal(true) }), { method: 'DELETE' });
           return { error: null };

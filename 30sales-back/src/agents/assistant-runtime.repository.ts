@@ -107,11 +107,12 @@ export class AssistantRuntimeRepository {
       .where(and(eq(agentSettings.organizationId, event.organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
     const agent = context.origin === 'campaign' || operationMode === 'outbound' ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
     const profileSchedule: AssistantProfileSchedule | null = profileAgent ? { outreachWindowStart: profileAgent.outreachWindowStart, outreachWindowEnd: profileAgent.outreachWindowEnd, outreachTimeZone: profileAgent.outreachTimeZone, outreachAllowSaturday: profileAgent.outreachAllowSaturday, outreachAllowSunday: profileAgent.outreachAllowSunday, outreachRespectHolidayCalendar: profileAgent.outreachRespectHolidayCalendar } : null;
+    let assistantEligible = true;
     if (profileSchedule) {
       const scheduleAt = new Date();
       const localScheduleDate = localDateAt(profileSchedule.outreachTimeZone, scheduleAt);
       const holiday = Boolean(profileSchedule.outreachRespectHolidayCalendar && (!localScheduleDate || Boolean((await database.select({ id: campaignNationalHolidays.id }).from(campaignNationalHolidays).where(and(eq(campaignNationalHolidays.countryCode, 'BR'), eq(campaignNationalHolidays.date, localScheduleDate))).limit(1))[0] || (await database.select({ id: campaignNoSendDates.id }).from(campaignNoSendDates).where(and(eq(campaignNoSendDates.organizationId, event.organizationId), eq(campaignNoSendDates.date, localScheduleDate))).limit(1))[0])));
-      if (!isAssistantProfileAllowedAt({ schedule: profileSchedule, at: scheduleAt, isHoliday: holiday })) return null;
+      assistantEligible = isAssistantProfileAllowedAt({ schedule: profileSchedule, at: scheduleAt, isHoliday: holiday });
     }
     const followUpLeads = context.businessLineId && context.personId
       ? await database.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
@@ -139,12 +140,12 @@ export class AssistantRuntimeRepository {
     const eventLocalDate = localDateAt(context.timeZone, eventAt);
     const scheduleExceptions = eventLocalDate ? await database.select({ localDate: channelAssistantScheduleExceptions.localDate, assistantEnabled: channelAssistantScheduleExceptions.assistantEnabled, startTime: channelAssistantScheduleExceptions.startTime, endTime: channelAssistantScheduleExceptions.endTime, endDayOffset: channelAssistantScheduleExceptions.endDayOffset }).from(channelAssistantScheduleExceptions)
       .where(and(eq(channelAssistantScheduleExceptions.organizationId, event.organizationId), eq(channelAssistantScheduleExceptions.channelId, event.channelId), gte(channelAssistantScheduleExceptions.localDate, shiftLocalDate(eventLocalDate, -6)), lte(channelAssistantScheduleExceptions.localDate, eventLocalDate))) : [];
-    if (!isAssistantAllowedAt({ mode: assistantScheduleMode, timeZone: context.timeZone, businessHours, scheduleExceptions, at: eventAt })) return null;
+    assistantEligible = assistantEligible && isAssistantAllowedAt({ mode: assistantScheduleMode, timeZone: context.timeZone, businessHours, scheduleExceptions, at: eventAt });
 
     const [latestInbound] = await database.select({ id: messages.id }).from(messages)
       .where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, event.conversationId), eq(messages.direction, 'inbound')))
       .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
-    if (!latestInbound || latestInbound.id !== event.messageId) return null;
+    assistantEligible = assistantEligible && latestInbound?.id === event.messageId;
 
     const history = await database.select({ direction: messages.direction, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
       .where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, event.conversationId), sql`${messages.direction} in ('inbound', 'outbound')`))
@@ -173,7 +174,7 @@ export class AssistantRuntimeRepository {
     const audioTranscript = event.messageType.toLowerCase() === 'audio' ? (await database.select({ transcriptText: messages.transcriptText }).from(messages)
       .where(and(eq(messages.organizationId, event.organizationId), eq(messages.id, event.messageId))).limit(1))[0]?.transcriptText ?? null : null;
     return {
-      event, enabled: agent?.enabled ?? false, model: agent?.model ?? 'claude-haiku-5-5', transcribeAudio: agent?.transcribeAudio ?? false, systemPrompt: agent?.systemPrompt ?? '', operationMode, assistantScheduleMode, businessHours, hasScheduleException: scheduleExceptions.some((exception) => exception.localDate === eventLocalDate), profileSchedule, timeZone: context.timeZone, automationMode: context.automationMode, ownerUserId: context.ownerUserId,
+      event, enabled: agent?.enabled ?? false, model: agent?.model ?? 'claude-haiku-5-5', transcribeAudio: agent?.transcribeAudio ?? false, assistantEligible, systemPrompt: agent?.systemPrompt ?? '', operationMode, assistantScheduleMode, businessHours, hasScheduleException: scheduleExceptions.some((exception) => exception.localDate === eventLocalDate), profileSchedule, timeZone: context.timeZone, automationMode: context.automationMode, ownerUserId: context.ownerUserId,
       followUpProposal: context.followUpTitle && context.followUpDueAt ? { title: context.followUpTitle, dueAt: context.followUpDueAt.toISOString() } : null, followUpAvailable: Boolean(followUpAssignee),
       recipientPhone: (context.personPhone ?? '').replace(/\D/g, ''), messages: conversationHistory,
       audioAttachment: audioAttachment ?? null,

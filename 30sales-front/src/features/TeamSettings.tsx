@@ -12,8 +12,9 @@ import { roleNames, type OrganizationRole } from '../lib/permissions'
 import { ORGANIZATION_ROLE } from '../lib/authorizationConstants'
 
 const TEAM_INVITATION_PAGE_SIZE = 50
+const ORGANIZATION_WIDE_INVITATION_ROLES = [ORGANIZATION_ROLE.admin, ORGANIZATION_ROLE.manager] as const
 
-export function TeamSettings({ organizationId, canManageTeam, isPlatformOrganizationContext = false, isSuperAdmin = false }: { organizationId: string; canManageTeam: boolean; isPlatformOrganizationContext?: boolean; isSuperAdmin?: boolean }) {
+export function TeamSettings({ organizationId, canManageTeam, isSuperAdmin = false }: { organizationId: string; canManageTeam: boolean; isSuperAdmin?: boolean }) {
   const { t, i18n } = useTranslation()
   const [members, setMembers] = useState<TeamMemberDto[]>([])
   const [invitations, setInvitations] = useState<TeamInvitationDto[]>([])
@@ -52,7 +53,7 @@ export function TeamSettings({ organizationId, canManageTeam, isPlatformOrganiza
     const invitationRequest = isSuperAdmin
       ? api.team.listInvitationRecords({ organizationId, search: debouncedInvitationSearch.trim() || undefined, limit: TEAM_INVITATION_PAGE_SIZE, offset: invitationOffset })
       : api.team.listInvitations(organizationId)
-    const [membersResult, invitationsResult] = await Promise.all([api.team.listMembers(organizationId), invitationRequest])
+    const [membersResult, invitationsResult] = await Promise.all([api.team.listMembers(organizationId, isSuperAdmin), invitationRequest])
     if (revision !== refreshRevision.current) return
     setLoading(false)
     if (membersResult.error) setLoadError(true)
@@ -79,7 +80,7 @@ export function TeamSettings({ organizationId, canManageTeam, isPlatformOrganiza
   }, [invitationSearch, isSuperAdmin])
   useEffect(() => { void refresh() }, [organizationId, isSuperAdmin, debouncedInvitationSearch, invitationOffset])
   useEffect(() => {
-    if (!isPlatformOrganizationContext) { setBusinessLines([]); return }
+    if (!isSuperAdmin) { setBusinessLines([]); return }
     if (!inviteOpen) return
     let active = true
     setBusinessLinesLoading(true)
@@ -88,20 +89,32 @@ export function TeamSettings({ organizationId, canManageTeam, isPlatformOrganiza
       if (active) setBusinessLines(data.filter((line) => line.status === 'active'))
     }).catch(() => { if (active) setBusinessLinesLoadFailed(true) }).finally(() => { if (active) setBusinessLinesLoading(false) })
     return () => { active = false }
-  }, [organizationId, isPlatformOrganizationContext, inviteOpen])
+  }, [organizationId, isSuperAdmin, inviteOpen])
 
   const invite = async (event: React.FormEvent) => {
     event.preventDefault()
     setBusy(true)
     setInviteError(false)
-    const result = await api.team.invite({ email, role, organizationId, ...(isPlatformOrganizationContext && businessLineId ? { businessLineId } : {}) })
-    setBusy(false)
-    if (result.error || !result.emailSent) { setInviteError(true); notifySystemAlert(SYSTEM_ALERT_KIND.error, t('team.inviteFailed')); void refresh(); return }
-    setEmail('')
-    setBusinessLineId('')
-    setInviteOpen(false)
-    notifySystemAlert(SYSTEM_ALERT_KIND.success, t('team.invited', { email }))
-    void refresh()
+    try {
+      const result = await api.team.invite({ email, role, organizationId, usePlatformAdmin: isSuperAdmin, ...(isSuperAdmin && !ORGANIZATION_WIDE_INVITATION_ROLES.includes(role as typeof ORGANIZATION_WIDE_INVITATION_ROLES[number]) ? { businessLineId } : {}) })
+      if (result.error || !result.emailSent) {
+        setInviteError(true)
+        notifySystemAlert(SYSTEM_ALERT_KIND.error, t('team.inviteFailed'))
+        void refresh()
+        return
+      }
+      setEmail('')
+      setBusinessLineId('')
+      setInviteOpen(false)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('team.invited', { email }))
+      void refresh()
+    } catch {
+      setInviteError(true)
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('team.inviteFailed'))
+      void refresh()
+    } finally {
+      setBusy(false)
+    }
   }
 
   const labelRole = (value: string) => {
@@ -118,11 +131,17 @@ export function TeamSettings({ organizationId, canManageTeam, isPlatformOrganiza
     const invitationRole = roleNames.find((candidate) => candidate === invitation.role)
     if (!invitationRole || resendingId) return
     setResendingId(invitation.id)
-    const result = await api.team.resendInvitation({ organizationId, id: invitation.id, email: invitation.email, role: invitationRole })
-    setResendingId('')
-    if (result.error || !result.emailSent) { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('team.invitationResendFailed')); void refresh(); return }
-    notifySystemAlert(SYSTEM_ALERT_KIND.success, t('team.invitationResent', { email: invitation.email }))
-    void refresh()
+    try {
+      const result = await api.team.resendInvitation({ organizationId, id: invitation.id, email: invitation.email, role: invitationRole, usePlatformAdmin: isSuperAdmin })
+      if (result.error || !result.emailSent) { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('team.invitationResendFailed')); void refresh(); return }
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('team.invitationResent', { email: invitation.email }))
+      void refresh()
+    } catch {
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('team.invitationResendFailed'))
+      void refresh()
+    } finally {
+      setResendingId('')
+    }
   }
 
   const cancelInvitation = async (): Promise<boolean> => {
@@ -130,7 +149,7 @@ export function TeamSettings({ organizationId, canManageTeam, isPlatformOrganiza
     const invitation = invitationToCancel
     setCancelingId(invitation.id)
     try {
-      const result = await api.team.cancelInvitation({ organizationId, id: invitation.id })
+      const result = await api.team.cancelInvitation({ organizationId, id: invitation.id, usePlatformAdmin: isSuperAdmin })
       if (result.error) { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('team.invitationCancelFailed')); void refresh(); return false }
       notifySystemAlert(SYSTEM_ALERT_KIND.success, t('team.invitationCanceledFor', { email: invitation.email }))
       setInvitationToCancel(null)
@@ -174,7 +193,7 @@ export function TeamSettings({ organizationId, canManageTeam, isPlatformOrganiza
     const member = memberToRemove
     setRemovingId(member.id)
     try {
-      const result = await api.team.removeMember({ organizationId, id: member.id })
+      const result = await api.team.removeMember({ organizationId, id: member.id, usePlatformAdmin: isSuperAdmin })
       if (result.error) { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('team.memberRemoveFailed')); void refresh(); return false }
       setMemberToRemove(null)
       notifySystemAlert(SYSTEM_ALERT_KIND.success, t('team.memberRemoved', { name: member.user.name }))
@@ -222,7 +241,7 @@ export function TeamSettings({ organizationId, canManageTeam, isPlatformOrganiza
       </section>
       <section className="team-panel invite-panel"><div className="panel-heading"><span className="card-icon"><Mail size={18} /></span><div><h3>{t('team.inviteTitle')}</h3><p>{t('team.inviteHint')}</p></div></div><Button className="primary" type="button" onClick={() => setInviteOpen(true)}><Mail size={16} />{t('team.sendInvite')}</Button></section>
     </div>
-    <Modal open={inviteOpen} onOpenChange={(open) => { setInviteOpen(open); if (open) setInviteError(false) }} title={t('team.inviteTitle')} description={t('team.inviteHint')} closeLabel={t('common.close')} className="team-invite-modal"><form className="invite-form" onSubmit={invite}>{inviteError && <p className="team-invite-error" role="alert">{t('team.inviteFailedDetail')}</p>}<label>{t('common.email')}<TextField type="email" normalize="email" value={email} onChange={(event) => { setEmail(event.target.value); setInviteError(false) }} placeholder={t('team.emailPlaceholder')} required /></label><label>{t('team.role')}<SelectField value={role} onChange={(event) => { const selectedRole = roleNames.find((candidate) => candidate === event.target.value); if (selectedRole) setRole(selectedRole) }}>{roleNames.filter((candidate) => candidate !== ORGANIZATION_ROLE.owner).map((candidate) => <option key={candidate} value={candidate}>{t(`roles.${candidate}`)}</option>)}</SelectField></label>{isPlatformOrganizationContext && <label>{t('businessLines.title')}<SelectField value={businessLineId} onChange={(event) => setBusinessLineId(event.target.value)} required={role === ORGANIZATION_ROLE.closer} disabled={businessLinesLoading || businessLinesLoadFailed}><option value="">{businessLinesLoading ? t('common.loading') : role === ORGANIZATION_ROLE.closer ? t('businessLines.selectForInvite') : t('businessLines.noAssignment')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField>{businessLinesLoadFailed && <small role="alert">{t('businessLines.loadFailed')}</small>}</label>}<Button className="primary" disabled={busy || (isPlatformOrganizationContext && (businessLinesLoading || businessLinesLoadFailed))}>{busy ? t('team.sending') : t('team.sendInvite')}<ArrowRight size={16} /></Button></form></Modal>
+    <Modal open={inviteOpen} onOpenChange={(open) => { setInviteOpen(open); if (open) setInviteError(false) }} title={t('team.inviteTitle')} description={t('team.inviteHint')} closeLabel={t('common.close')} className="team-invite-modal"><form className="invite-form" onSubmit={invite}>{inviteError && <p className="team-invite-error" role="alert">{t('team.inviteFailedDetail')}</p>}<label>{t('common.email')}<TextField type="email" normalize="email" value={email} onChange={(event) => { setEmail(event.target.value); setInviteError(false) }} placeholder={t('team.emailPlaceholder')} required /></label><label>{t('team.role')}<SelectField value={role} onChange={(event) => { const selectedRole = roleNames.find((candidate) => candidate === event.target.value); if (selectedRole) { setRole(selectedRole); setBusinessLineId(''); setInviteError(false) } }}>{roleNames.filter((candidate) => candidate !== ORGANIZATION_ROLE.owner).map((candidate) => <option key={candidate} value={candidate}>{t(`roles.${candidate}`)}</option>)}</SelectField></label>{isSuperAdmin && (ORGANIZATION_WIDE_INVITATION_ROLES.includes(role as typeof ORGANIZATION_WIDE_INVITATION_ROLES[number]) ? <p className="muted">{t('team.organizationWideRoleHint')}</p> : <label>{t('businessLines.title')}<SelectField value={businessLineId} onChange={(event) => { setBusinessLineId(event.target.value); setInviteError(false) }} required disabled={businessLinesLoading || businessLinesLoadFailed}><option value="">{businessLinesLoading ? t('common.loading') : t('businessLines.selectForInvite')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField>{businessLinesLoadFailed && <small role="alert">{t('businessLines.loadFailed')}</small>}</label>)}<Button className="primary" disabled={busy || (isSuperAdmin && (businessLinesLoading || businessLinesLoadFailed || (!ORGANIZATION_WIDE_INVITATION_ROLES.includes(role as typeof ORGANIZATION_WIDE_INVITATION_ROLES[number]) && !businessLineId)))}>{busy ? t('team.sending') : t('team.sendInvite')}<ArrowRight size={16} /></Button></form></Modal>
     <ConfirmDialog open={Boolean(invitationToCancel)} onOpenChange={(open) => { if (!open && !cancelingId) setInvitationToCancel(null) }} title={t('team.cancelInvitation')} description={t('team.cancelInvitationConfirm', { email: invitationToCancel?.email ?? '' })} confirmLabel={cancelingId ? t('team.cancelingInvitation') : t('team.confirmCancelInvitation')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={cancelInvitation} />
     <ConfirmDialog open={Boolean(invitationToDelete)} onOpenChange={(open) => { if (!open && !deletingInvitationId) setInvitationToDelete(null) }} title={t('team.deleteInvitationRecord')} description={t('team.deleteInvitationRecordConfirm', { email: invitationToDelete?.email ?? '' })} confirmLabel={deletingInvitationId ? t('team.deletingInvitationRecord') : t('team.deleteInvitationRecord')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteInvitationRecord} />
     <ConfirmDialog open={Boolean(memberToRemove)} onOpenChange={(open) => { if (!open && !removingId) setMemberToRemove(null) }} title={t('team.removeMember')} description={t('team.removeMemberConfirm', { name: memberToRemove?.user.name ?? '' })} confirmLabel={removingId ? t('team.removingMember') : t('team.removeMember')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={removeMember} />

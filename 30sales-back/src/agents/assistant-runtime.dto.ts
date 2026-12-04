@@ -48,6 +48,7 @@ export type AssistantRuntimeContextDto = {
   enabled: boolean;
   model: string;
   transcribeAudio: boolean;
+  assistantEligible: boolean;
   systemPrompt: string;
   operationMode: import('../channels/channels.dto').ChannelOperationMode;
   assistantScheduleMode: import('../channels/channels.dto').ChannelAssistantScheduleMode;

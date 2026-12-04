@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isAllowedPrivateEvolutionHost } from '../common/evolution-target-policy';
 import { PLATFORM_AI_USAGE } from './platform.constants';
-import { ORGANIZATION_ROLE, PLATFORM_INVITABLE_ORGANIZATION_ROLES } from '../auth/authorization.constants';
+import { ORGANIZATION_MANAGEMENT_ROLES, ORGANIZATION_ROLE, PLATFORM_INVITABLE_ORGANIZATION_ROLES } from '../auth/authorization.constants';
 
 const organizationSlugSchema = z.string().trim().min(3).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 export const createPlatformOrganizationSchema = z.object({
@@ -13,7 +13,7 @@ export type CreatePlatformOrganizationDto = z.infer<typeof createPlatformOrganiz
 export const listPlatformOrganizationsSchema = z.object({ search: z.string().trim().max(160).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), offset: z.coerce.number().int().min(0).default(0) }).strict();
 export const platformOrganizationIdSchema = z.string().uuid();
 export const createPlatformOrganizationInvitationSchema = z.object({ email: z.string().trim().email().max(254), role: z.enum(PLATFORM_INVITABLE_ORGANIZATION_ROLES), businessLineId: z.string().uuid().optional() }).strict().superRefine((input, context) => {
-  if (input.role === ORGANIZATION_ROLE.closer && !input.businessLineId) context.addIssue({ code: 'custom', path: ['businessLineId'], message: 'A business line is required when inviting a closer.' });
+  if (!ORGANIZATION_MANAGEMENT_ROLES.includes(input.role as typeof ORGANIZATION_MANAGEMENT_ROLES[number]) && !input.businessLineId) context.addIssue({ code: 'custom', path: ['businessLineId'], message: 'A business line is required for this role.' });
 });
 export type CreatePlatformOrganizationInvitationDto = z.infer<typeof createPlatformOrganizationInvitationSchema>;
 export const platformOrganizationInvitationIdSchema = z.string().uuid();

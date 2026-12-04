@@ -137,8 +137,10 @@
 .inbox-composer-submit { display:flex; align-items:center; justify-content:flex-end; gap:12px; }
 .inbox-composer-submit small { margin-right:auto; }
 .inbox-composer .inbox-composer-submit button { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-width:148px; }
-.inbox-composer .inbox-composer-submit.is-private button { background:#9a650c; }
-.inbox-composer .inbox-composer-submit.is-private button:hover:not(:disabled) { background:#805308; }
+.inbox-composer .inbox-composer-submit button.ui-button-primary { border:1px solid var(--brand-action); background:var(--brand-action); color:#fff; }
+.inbox-composer .inbox-composer-submit button.ui-button-primary:hover:not(:disabled) { border-color:var(--brand-action-hover); background:var(--brand-action-hover); color:#fff; }
+.inbox-composer .inbox-composer-submit.is-private button.ui-button-primary { border-color:#9a650c; background:#9a650c; }
+.inbox-composer .inbox-composer-submit.is-private button.ui-button-primary:hover:not(:disabled) { border-color:#805308; background:#805308; }
 .inbox-composer small { color:var(--muted,#64748b); font-size:var(--font-size-xs); }
 .inbox-composer button { min-height:34px; border:0; border-radius:7px; padding:7px 14px; background:#254b7a; color:#fff; font-size:var(--font-size-sm); font-weight:650; cursor:pointer; }
 .inbox-composer button:disabled { opacity:.45; cursor:not-allowed; }
@@ -186,12 +188,15 @@
 .inbox-contact-identity>span { display: grid; place-items: center; flex: 0 0 42px; height: 42px; border-radius: 50%; background: #e5eef9; color: #315782; }
 .inbox-contact-identity h3 { margin: 0; color: var(--brand-dark); font-size: var(--font-size-base); overflow-wrap: anywhere; }
 .inbox-contact-identity p { margin: 4px 0 0; color: #64748b; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.inbox-contact-identity p.is-unlinked { display:inline-flex; width:max-content; max-width:100%; padding:4px 8px; border:1px solid #d9e5f2; border-radius:999px; background:#eef4fb; color:#355475; font-size:var(--font-size-xs); }
 .inbox-contact-section { display: grid; gap: 10px; }
 .inbox-contact-section h4 { margin: 0; color: #526176; font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: .04em; }
 .inbox-contact-section dl { display: grid; gap: 11px; margin: 0; }
 .inbox-contact-section dl>div { display: grid; gap: 4px; min-width: 0; }
 .inbox-contact-section dt { display: flex; align-items: center; gap: 6px; color: #64748b; font-size: var(--font-size-xs); }
 .inbox-contact-section dd { margin: 0; color: #26384d; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.inbox-commercial-link-status { display:inline-flex; align-items:center; width:max-content; max-width:100%; padding:4px 8px; border:1px solid #d9e5f2; border-radius:999px; background:#eef4fb; color:#355475; font-size:var(--font-size-xs); font-weight:600; }
+.inbox-commercial-link-status.is-missing-action { border-color:#f1ddb0; background:#fff8e6; color:#8a5b11; }
 .inbox-contact-panel .inbox-qualification { margin: 0 -8px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 9px; }
 .inbox-contact-panel .inbox-qualification-columns { grid-template-columns: minmax(0,1fr); gap: 10px; }
 .inbox-contact-panel .inbox-tag-manager { display: grid; gap: 8px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; }
@@ -427,12 +432,13 @@
 
 .inbox-page,.inbox-layout,.inbox-thread,.inbox-thread-heading { min-width:0; }
 .inbox-layout { max-width:100%; }
-@media (max-width:1400px) {
-  .inbox-page:not(.inbox-context-collapsed) .inbox-layout { height:auto; grid-template-columns:minmax(230px,.8fr) minmax(0,1.2fr); grid-template-rows:minmax(560px,auto) auto; grid-template-areas:"conversations thread" "contact contact"; }
-  .inbox-page:not(.inbox-context-collapsed) .inbox-contact-panel { position:static; grid-area:contact; width:auto; height:auto; max-height:460px; box-shadow:none; border:0; border-top:1px solid var(--line,#e7e9ed); }
+@media (min-width:761px) and (max-width:1400px) {
+  .inbox-page:not(.inbox-context-collapsed) .inbox-layout { height:max(680px,calc(100dvh - 200px)); grid-template-columns:minmax(230px,.8fr) minmax(0,1.2fr); grid-template-rows:minmax(0,1fr); grid-template-areas:"conversations thread"; }
+  .inbox-page:not(.inbox-context-collapsed) .inbox-contact-panel { position:fixed; z-index:30; inset:76px 0 0 auto; grid-area:auto; width:min(440px,calc(100vw - 24px)); height:auto; max-height:none; overflow:auto; box-shadow:-12px 0 28px rgba(15,23,42,.12); border:0; border-left:1px solid var(--line,#e7e9ed); }
 }
 @media (max-width:760px) {
   .inbox-page:not(.inbox-context-collapsed) .inbox-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:360px minmax(620px,auto) auto; grid-template-areas:"conversations" "thread" "contact"; }
+  .inbox-page:not(.inbox-context-collapsed) .inbox-contact-panel { position:static; grid-area:contact; width:auto; height:auto; max-height:460px; box-shadow:none; border:0; border-top:1px solid var(--line,#e7e9ed); }
 }
 
 .inbox-rich-card { display:grid; gap:0; min-width:min(300px,100%); max-width:440px; overflow:hidden; border:1px solid rgba(15,23,42,.12); border-radius:12px; background:#fff; }
@@ -450,11 +456,10 @@
 @media (prefers-reduced-motion:reduce) { .inbox-inline-image-preview img, .inbox-inline-image-open { transition:none; } }
 
 /* Keep the lead identity and close action visible while the details scroll. */
-.inbox-contact-panel-header { position:sticky; z-index:1; top:-16px; display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:-16px -16px 0; padding:16px; background:#fff; }
+.inbox-contact-panel-header { position:sticky; z-index:1; top:-16px; display:grid; gap:12px; margin:-16px -16px 0; padding:16px; background:#fff; }
+.inbox-contact-panel-header-main { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; min-width:0; }
+.inbox-contact-panel-header .inbox-create-opportunity-action { width:100%; min-height:44px; }
 .inbox-contact-identity { min-width:0; flex:1; }
-@media (max-width:1400px) {
-  .inbox-page:not(.inbox-context-collapsed) .inbox-contact-panel { width:auto; }
-}
 .inbox-inline-video { display:block; width:100%; max-height:360px; background:#0f172a; }
 .inbox-audio-player { display:flex; align-items:center; gap:10px; width:100%; min-width:0; padding:12px 14px; color:#1f2937; }
 .inbox-audio-player audio { display:none; }

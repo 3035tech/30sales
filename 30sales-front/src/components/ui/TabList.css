@@ -45,6 +45,34 @@ div.ui-tabs[role="tablist"] > button[role="tab"][aria-selected="true"] {
   color: #2563eb;
 }
 
+div.ui-tabs[role="tablist"] .pipeline-view-count,
+div.ui-tabs[role="tablist"] .task-view-count {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  margin-left: 2px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #526176;
+  font-size: var(--font-size-xs, 11px);
+  font-weight: 700;
+  line-height: 1;
+}
+
+div.ui-tabs[role="tablist"] > button[role="tab"][aria-selected="true"] .pipeline-view-count,
+div.ui-tabs[role="tablist"] > button[role="tab"][aria-selected="true"] .task-view-count {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+div.ui-tabs[role="tablist"] > button[role="tab"].has-overdue .pipeline-view-count,
+div.ui-tabs[role="tablist"] > button[role="tab"].has-overdue .task-view-count {
+  background: #fff1db;
+  color: #9a5b00;
+}
+
 div.ui-tabs[role="tablist"] > button[role="tab"]:focus-visible {
   z-index: 1;
   outline: 2px solid #2563eb;

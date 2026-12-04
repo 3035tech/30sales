@@ -24,6 +24,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const businessLineId = searchParams.get('businessLineId') ?? undefined
   const [view, setView] = useState<TaskView>(() => taskId ? 'overdue' : 'today')
   const [tasks, setTasks] = useState<TaskDto[]>([])
+  const [viewCounts, setViewCounts] = useState<Partial<Record<TaskView, number>>>({})
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [pageSize, setPageSize] = useState(25)
@@ -59,17 +60,32 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     if (view === 'today') return { from: today.toISOString(), to: addDays(today, 1).toISOString() }
     return { from: addDays(today, 1).toISOString(), to: addDays(today, 8).toISOString() }
   }, [view])
+  const countRanges = useMemo(() => {
+    const today = dayStart(new Date())
+    return {
+      overdue: { to: today.toISOString() },
+      today: { from: today.toISOString(), to: addDays(today, 1).toISOString() },
+      upcoming: { from: addDays(today, 1).toISOString(), to: addDays(today, 8).toISOString() },
+    }
+  }, [refreshTick])
 
   const refresh = useCallback(async () => {
     const revision = ++requestRevision.current
     setLoading(true); setError('')
     try {
-      const page = await api.tasks.listPage({ ...(taskId ? { taskId } : { ...range, status: 'open' as const }), businessLineId, type: typeFilter || undefined, search: debouncedSearch || undefined, sortBy, sortDirection, limit: pageSize, offset })
-      if (revision === requestRevision.current) { setTasks(page.data); setTotal(page.pagination.total); setHasNextPage(page.pagination.hasNextPage) }
+      const commonFilters = { businessLineId, type: typeFilter || undefined, search: debouncedSearch || undefined, sortBy, sortDirection, limit: 1, offset: 0 }
+      const [page, counts] = await Promise.all([
+        api.tasks.listPage({ ...(taskId ? { taskId } : { ...range, status: 'open' as const }), businessLineId, type: typeFilter || undefined, search: debouncedSearch || undefined, sortBy, sortDirection, limit: pageSize, offset }),
+        Promise.all((['overdue', 'today', 'upcoming'] as const).map(async (item) => {
+          const result = await api.tasks.listPage({ ...commonFilters, ...countRanges[item], status: 'open' })
+          return [item, result.pagination.total] as const
+        })).then((items) => Object.fromEntries(items) as Record<TaskView, number>).catch(() => null),
+      ])
+      if (revision === requestRevision.current) { setTasks(page.data); setTotal(page.pagination.total); setHasNextPage(page.pagination.hasNextPage); if (counts) setViewCounts(counts) }
     }
     catch { if (revision === requestRevision.current) setError(t('errors.loadTasks')) }
     finally { if (revision === requestRevision.current) setLoading(false) }
-  }, [businessLineId, debouncedSearch, offset, pageSize, range, refreshTick, sortBy, sortDirection, t, taskId, typeFilter])
+  }, [businessLineId, countRanges, debouncedSearch, offset, pageSize, range, refreshTick, sortBy, sortDirection, t, taskId, typeFilter])
   useEffect(() => { if (taskId) setView('overdue') }, [taskId])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => {
@@ -116,7 +132,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
       <div className="task-header-actions"><Button className="primary" onClick={() => setCreateTaskOpen(true)}><Plus size={16} />{t('tasks.newTask')}</Button><Button className="refresh" onClick={() => void refresh()} aria-label={t('tasks.refresh')}><RefreshCw size={16} /></Button></div>
     </header>
     <Tabs className="task-views" role="tablist" aria-label={t('tasks.views')} onKeyDown={handleTabListKeyDown}>
-      {(['overdue', 'today', 'upcoming'] as const).map((item) => <Button key={item} role="tab" aria-selected={view === item} tabIndex={view === item ? 0 : -1} className={view === item ? 'selected' : ''} onClick={() => { setView(item); setOffset(0); if (taskId) { const next = new URLSearchParams(searchParams); next.delete('taskId'); setSearchParams(next, { replace: true }) } }}>{t(`tasks.${item}`)}</Button>)}
+      {(['overdue', 'today', 'upcoming'] as const).map((item) => <Button key={item} role="tab" aria-selected={view === item} tabIndex={view === item ? 0 : -1} className={`${view === item ? 'selected' : ''}${item === 'overdue' && (viewCounts[item] ?? 0) > 0 ? ' has-overdue' : ''}`} onClick={() => { setView(item); setOffset(0); if (taskId) { const next = new URLSearchParams(searchParams); next.delete('taskId'); setSearchParams(next, { replace: true }) } }}>{t(`tasks.${item}`)}{viewCounts[item] !== undefined && <span className="task-view-count">{viewCounts[item]}</span>}</Button>)}
     </Tabs>
     <Modal open={createTaskOpen} onOpenChange={setCreateTaskOpen} title={t('tasks.newTask')} description={t('tasks.newTaskHint')} closeLabel={t('common.close')} className="task-create-modal">
     <form className="task-form" onSubmit={createTask}>

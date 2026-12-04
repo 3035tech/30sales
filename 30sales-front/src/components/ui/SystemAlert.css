@@ -7,6 +7,8 @@
 .system-alert-error{border-color:#f1c3c1;background:#fff8f7}
 .system-alert-error>svg{color:#b42318}
 .system-alert-info{border-color:#cbd9ec;background:#f8faff}
+.system-alert-warning{border-color:#ead39a;background:#fffbef}
+.system-alert-warning>svg{color:#9a6700}
 .system-alert-close{width:36px;min-width:36px;height:36px;min-height:36px;display:grid;place-items:center;border-color:transparent;background:transparent;color:#64748b}
 .system-alert-close:hover{background:#eef2f7}
 .system-alert-close:focus-visible{outline:2px solid #2563eb;outline-offset:2px}

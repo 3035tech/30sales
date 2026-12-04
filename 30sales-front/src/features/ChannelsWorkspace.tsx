@@ -497,7 +497,7 @@ export function ChannelsWorkspace() {
       setTransferTargetLineId('')
       setRefresh((version) => version + 1)
     } catch (caught) {
-      notifySystemAlert(SYSTEM_ALERT_KIND.error, caught instanceof ApiError && caught.code === 'CHANNEL_HAS_ACTIVE_CAMPAIGN' ? t('channels.transferBlockedByCampaign') : caught instanceof ApiError ? caught.message : t('channels.transferFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, caught instanceof ApiError && caught.code === 'CHANNEL_HAS_ACTIVE_CAMPAIGN' ? t('channels.transferBlockedByCampaign') : t('channels.transferFailed'))
     } finally {
       setTransferring(false)
     }

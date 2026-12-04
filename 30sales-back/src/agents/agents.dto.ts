@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_CONVERSATION_ASSIST_MODE, ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH } from './agents.constants';
+import { ASSISTANT_AGENT_TYPE, ASSISTANT_AGENT_TYPES, ASSISTANT_REPLY_CONTEXTS, ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_CONVERSATION_ASSIST_MODE, ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH } from './agents.constants';
 
 export const assistConversationSchema = z.object({
   mode: z.enum(ASSISTANT_CONVERSATION_ASSIST_MODES),
@@ -10,9 +10,14 @@ export const assistConversationSchema = z.object({
 export type AssistConversationInputDto = z.infer<typeof assistConversationSchema>;
 
 export const assistantProfileDirectionSchema = z.enum(['inbound', 'outbound']);
+export const assistantProfileTypeSchema = z.enum(ASSISTANT_AGENT_TYPES);
 const assistantModelSchema = z.enum(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
-export const assistantProfileInputSchema = z.object({ businessLineId: z.string().uuid(), direction: assistantProfileDirectionSchema, name: z.string().trim().min(2).max(120), enabled: z.boolean(), model: assistantModelSchema, transcribeAudio: z.boolean(), systemPrompt: z.string().max(ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH), outreachWindowStart: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/).default('09:00'), outreachWindowEnd: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/).default('17:00'), outreachTimeZone: z.string().min(1).max(100).default('America/Sao_Paulo'), outreachDailyFirstContactLimit: z.number().int().min(1).default(60), outreachAllowSaturday: z.boolean().default(false), outreachAllowSunday: z.boolean().default(false), outreachRespectHolidayCalendar: z.boolean().default(true) }).strict().superRefine((input, context) => {
+export const assistantProfileInputSchema = z.object({ businessLineId: z.string().uuid(), direction: assistantProfileDirectionSchema, agentType: assistantProfileTypeSchema.optional(), replyContext: z.enum(ASSISTANT_REPLY_CONTEXTS).default('inbound'), name: z.string().trim().min(2).max(120), enabled: z.boolean(), model: assistantModelSchema, transcribeAudio: z.boolean(), systemPrompt: z.string().max(ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH), firstContactMessageVariants: z.array(z.string().trim().min(1).max(4096)).max(20).default([]), outreachWindowStart: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/).default('09:00'), outreachWindowEnd: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/).default('17:00'), outreachTimeZone: z.string().min(1).max(100).default('America/Sao_Paulo'), outreachDailyFirstContactLimit: z.number().int().min(1).default(60), outreachAllowSaturday: z.boolean().default(false), outreachAllowSunday: z.boolean().default(false), outreachRespectHolidayCalendar: z.boolean().default(true) }).strict().superRefine((input, context) => {
   if (input.outreachWindowStart >= input.outreachWindowEnd) context.addIssue({ code: 'custom', path: ['outreachWindowEnd'], message: 'The end time must be after the start time.' });
+  const agentType = input.agentType ?? (input.direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply);
+  if (agentType === 'reply' && input.direction !== 'inbound' || agentType !== 'reply' && input.direction !== 'outbound') context.addIssue({ code: 'custom', path: ['agentType'], message: 'Choose a conversation direction compatible with this agent type.' });
+  if (agentType !== ASSISTANT_AGENT_TYPE.reply && input.replyContext !== 'inbound') context.addIssue({ code: 'custom', path: ['replyContext'], message: 'Reply context is only available for reply agents.' });
+  if (agentType === ASSISTANT_AGENT_TYPE.followUp && input.enabled) context.addIssue({ code: 'custom', path: ['enabled'], message: 'Follow-up automation is not available yet; save this profile as inactive.' });
   try { new Intl.DateTimeFormat('en', { timeZone: input.outreachTimeZone }); } catch { context.addIssue({ code: 'custom', path: ['outreachTimeZone'], message: 'Enter a valid time zone.' }); }
   if (input.enabled && input.systemPrompt.trim().length < 100) context.addIssue({ code: 'custom', path: ['systemPrompt'], message: 'Add at least 100 characters of instructions before enabling this profile.' });
 });
@@ -25,7 +30,7 @@ export class AssistantProfileDto {
     { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5', provider: 'Anthropic' },
     { id: 'claude-opus-5-5', name: 'Claude Opus 5', provider: 'Anthropic' },
   ];
-  constructor(readonly id: string, readonly businessLineId: string, readonly direction: 'inbound' | 'outbound', readonly name: string, readonly enabled: boolean, readonly model: string, readonly transcribeAudio: boolean, readonly systemPrompt: string, readonly updatedAt: string, readonly outreachWindowStart = '09:00', readonly outreachWindowEnd = '17:00', readonly outreachTimeZone = 'America/Sao_Paulo', readonly outreachDailyFirstContactLimit = 60, readonly outreachAllowSaturday = false, readonly outreachAllowSunday = false, readonly outreachRespectHolidayCalendar = true) {}
+  constructor(readonly id: string, readonly businessLineId: string, readonly direction: 'inbound' | 'outbound', readonly name: string, readonly enabled: boolean, readonly model: string, readonly transcribeAudio: boolean, readonly systemPrompt: string, readonly updatedAt: string, readonly outreachWindowStart = '09:00', readonly outreachWindowEnd = '17:00', readonly outreachTimeZone = 'America/Sao_Paulo', readonly outreachDailyFirstContactLimit = 60, readonly outreachAllowSaturday = false, readonly outreachAllowSunday = false, readonly outreachRespectHolidayCalendar = true, readonly agentType: (typeof ASSISTANT_AGENT_TYPES)[number] = direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply, readonly firstContactMessageVariants: string[] = [], readonly replyContext: (typeof ASSISTANT_REPLY_CONTEXTS)[number] = 'inbound') {}
 }
 export class AssistantProfileRepositoryDto { constructor(readonly organizationId: string, readonly userId: string, readonly input: AssistantProfileInputDto, readonly profileId: string | null = null, readonly correlationId: string | null = null) {} }
 

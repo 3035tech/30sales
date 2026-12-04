@@ -8,6 +8,7 @@ export const CAMPAIGN_TIME_ZONE_DEFAULT = 'America/Sao_Paulo';
 export const CAMPAIGN_AUDIT = { created: 'campaign_draft.created', started: 'campaign.started', deliveryConfirmedSent: 'campaign.delivery_confirmed_sent', deliveryConfirmedNotSentRequeued: 'campaign.delivery_confirmed_not_sent_requeued', entity: 'campaign_draft' } as const;
 export const CAMPAIGN_ERROR_CODE = { channelUnavailable: 'CAMPAIGN_DRAFT_CHANNEL_UNAVAILABLE', channelInvalid: 'CAMPAIGN_DRAFT_CHANNEL_INVALID', crossLineChannels: 'CAMPAIGN_CHANNELS_MUST_SHARE_BUSINESS_LINE', audienceIneligible: 'CAMPAIGN_AUDIENCE_LEAD_INELIGIBLE', audienceLimit: 'CAMPAIGN_AUDIENCE_LIMIT_EXCEEDED', draftNotFound: 'CAMPAIGN_DRAFT_NOT_FOUND', notReady: 'CAMPAIGN_NOT_READY', alreadyStarted: 'CAMPAIGN_ALREADY_STARTED', invalidState: 'CAMPAIGN_INVALID_STATE' } as const;
 export const CAMPAIGN_OUTREACH_EVENT = 'campaign.initial_outreach_requested' as const;
+export const CAMPAIGN_REQUIRED_AGENT_TYPE = 'first_contact' as const;
 export const CAMPAIGN_ATTRIBUTABLE_DELIVERY_STATES = ['accepted', 'delivered', 'read'] as const;
 export const CAMPAIGN_DELIVERED_STATES = ['delivered', 'read'] as const;
 export const CAMPAIGN_MEETING_ACTIVITY_TYPE = 'meeting' as const;

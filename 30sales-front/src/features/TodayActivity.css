@@ -22,4 +22,14 @@
 .today-activity-metric.monthly .today-activity-track i{background:#0f766e}
 .today-activity-metric small{line-height:1.35}
 .today-activity-definition{margin:0;padding:0 18px 14px;color:#64748b;font-size:var(--font-size-xs);line-height:1.5}
-@media(max-width:520px){.today-activity-list{padding:0 14px}.today-activity-metrics{gap:12px}}
+@media (max-width: 520px) {
+  .today-activity-list { padding: 0 14px; }
+  .today-activity-metrics { gap: 12px; }
+  .today-activity-metric > div:first-child {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .today-activity-metric > div:first-child span { line-height: 1.35; }
+  .today-activity-metric strong { font-size: var(--font-size-base); }
+}

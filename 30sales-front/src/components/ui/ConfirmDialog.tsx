@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from './Button'
 import { Modal } from './Modal'
+import { notifySystemAlert, SYSTEM_ALERT_KIND } from './SystemAlert'
 import './ConfirmDialog.css'
 
 type ConfirmDialogProps = {
@@ -16,6 +18,7 @@ type ConfirmDialogProps = {
 }
 
 export function ConfirmDialog({ open, title, description, confirmLabel, cancelLabel, closeLabel, onOpenChange, onConfirm, destructive = false }: ConfirmDialogProps) {
+  const { t } = useTranslation()
   const [saving, setSaving] = useState(false)
 
   const confirmSelection = async () => {
@@ -23,6 +26,8 @@ export function ConfirmDialog({ open, title, description, confirmLabel, cancelLa
     try {
       const confirmed = await onConfirm()
       if (confirmed !== false) onOpenChange(false)
+    } catch {
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('errors.requestFailed'))
     } finally {
       setSaving(false)
     }

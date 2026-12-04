@@ -557,3 +557,16 @@
 .inbox-message.outbound .inbox-link-preview-title { color: #1e293b; }
 .inbox-message.outbound .inbox-link-preview-desc { color: #64748b; }
 .inbox-message.outbound .inbox-link-preview-image { border-left-color: #d9e2ef; }
+
+@media (max-width: 760px) {
+  .inbox-page.inbox-filters-open .inbox-conversations {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .inbox-page.inbox-filters-open .inbox-conversation-items {
+    flex: 0 1 240px;
+    max-height: 240px;
+  }
+}

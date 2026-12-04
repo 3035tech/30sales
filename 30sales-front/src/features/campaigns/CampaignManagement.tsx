@@ -85,11 +85,20 @@ export function CampaignOperationalReadinessModal({ draft, onClose }: { draft: C
         <div><dt>{t('campaignDrafts.channelActive')}</dt><dd>{t(readiness.channel.active ? 'campaignDrafts.enabled' : 'campaignDrafts.disabled')}</dd></div>
         <div><dt>{t('campaignDrafts.channelConfigured')}</dt><dd>{t(readiness.channel.configured ? 'campaignDrafts.configured' : 'campaignDrafts.notConfigured')}</dd></div>
         <div><dt>{t('campaignDrafts.channelHealth')}</dt><dd>{readiness.channel.health ? t(`channels.health.${readiness.channel.health}`) : t('campaignDrafts.healthNotChecked')}</dd></div>
-        <div><dt>{t('campaignDrafts.sendingWindow')}</dt><dd>{t(readiness.sendingWindow.openNow ? 'campaignDrafts.windowOpen' : 'campaignDrafts.windowClosed', { start: readiness.sendingWindow.startsAt, end: readiness.sendingWindow.endsAt, timeZone: readiness.sendingWindow.timeZone })}</dd></div>
-        <div><dt>{t('campaignDrafts.holidayCalendar')}</dt><dd>{readiness.holidayCalendar.noSendToday ? t('campaignDrafts.noSendToday', { name: readiness.holidayCalendar.todayName }) : t(readiness.holidayCalendar.configured ? 'campaignDrafts.calendarConfigured' : 'campaignDrafts.calendarPending', { count: readiness.holidayCalendar.datesCount })}</dd></div>
-        <div><dt>{t('campaignDrafts.quota')}</dt><dd>{t('campaignDrafts.quotaStatus', { used: readiness.quota.channelUsed, reserved: readiness.quota.channelReserved, channelLimit: readiness.quota.channelLimit, remaining: readiness.quota.channelRemaining, campaignLimit: readiness.quota.campaignLimit })}</dd></div>
+        <div><dt>{t('campaignDrafts.quota')}</dt><dd>{t('campaignFirstContactPolicy.channelQuotaStatus', { used: readiness.quota.channelUsed, reserved: readiness.quota.channelReserved, channelLimit: readiness.quota.channelLimit, remaining: readiness.quota.channelRemaining })}</dd></div>
       </dl>
-      <WorkspaceState kind="partial" compact message={t(readiness.canQueue ? 'campaignDrafts.queueReady' : 'campaignDrafts.queueBlocked')} detail={t(readiness.canQueue ? 'campaignDrafts.queueReadyHint' : 'campaignDrafts.noQueue')} />
+      <section className="campaign-readiness-first-contact" aria-label={t('campaignFirstContactPolicy.title')}>
+        <h3>{t('campaignFirstContactPolicy.title')}</h3>
+        <ul>{readiness.firstContactPolicies.map((policy) => <li key={policy.channelId}>
+          <strong>{policy.channelName} · {policy.channelPhoneNumber}</strong>
+          <span>{policy.profileName ?? t('campaignFirstContactPolicy.legacyAssistant')}</span>
+          <span>{t('campaignFirstContactPolicy.profileWindow', { start: policy.startsAt, end: policy.endsAt, timeZone: policy.timeZone })}</span>
+          <span>{policy.dailyLimit === null ? t('campaignFirstContactPolicy.noProfileDailyLimit') : t('campaignFirstContactPolicy.profileDailyLimit', { used: policy.dailyUsed, limit: policy.dailyLimit, remaining: Math.max(0, policy.dailyLimit - policy.dailyUsed) })}</span>
+          <span>{policy.profileEnabled !== null && <>{t(policy.profileEnabled ? 'campaignFirstContactPolicy.profileEnabled' : 'campaignFirstContactPolicy.profileDisabled')} · </>}{t(policy.allowSaturday ? 'campaignFirstContactPolicy.saturdayAllowed' : 'campaignFirstContactPolicy.saturdayBlocked')} · {t(policy.allowSunday ? 'campaignFirstContactPolicy.sundayAllowed' : 'campaignFirstContactPolicy.sundayBlocked')} · {t(policy.respectHolidayCalendar ? 'campaignFirstContactPolicy.holidaysBlocked' : 'campaignFirstContactPolicy.holidaysAllowed')}</span>
+          <span className={policy.canSendNow ? 'campaign-policy-open' : 'campaign-policy-waiting'}>{t(policy.canSendNow ? 'campaignFirstContactPolicy.availableNow' : `campaignFirstContactPolicy.blocked.${policy.blockedReason ?? 'outside_window'}`, { name: policy.holidayName ?? '' })}</span>
+        </li>)}</ul>
+      </section>
+      <WorkspaceState kind="partial" compact message={t(readiness.canQueue ? 'campaignFirstContactPolicy.queueReady' : 'campaignFirstContactPolicy.queueBlocked')} detail={t(readiness.canQueue ? 'campaignFirstContactPolicy.queueReadyHint' : 'campaignFirstContactPolicy.queueBlockedHint')} />
     </>}
   </Modal>
 }

@@ -10,6 +10,7 @@ import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { EVOLUTION_STATUS_RECONCILIATION, PROVIDER_MESSAGE_STATUS_EVENT, WEBHOOK_EVENT_PROCESSING_STATE } from '../webhooks/provider-webhook-events.constants';
 import { MEDIA_ATTACHMENT_STALE_AFTER_MS } from '../attachments/media-attachment.constants';
+import { assistantSchedulesOverlap } from '../agents/assistant-profile-schedule';
 
 function channelMembershipCondition(organizationId: string, userId: string, canManageAllLines: boolean) {
   if (canManageAllLines) return undefined;
@@ -41,11 +42,11 @@ export class ChannelsRepository {
             .where(and(eq(campaignDraftChannels.organizationId, input.organizationId), eq(campaignDraftChannels.campaignDraftId, campaignDrafts.id), eq(campaignDraftChannels.channelId, input.channelId)))),
         ))).limit(1);
       if (activeCampaign) return 'active_campaign';
-      const [updated] = await transaction.update(messagingChannels).set({ businessLineId: targetLine.id, inboundAssistantProfileId: null, outboundAssistantProfileId: null, updatedAt: new Date() })
+      const [updated] = await transaction.update(messagingChannels).set({ businessLineId: targetLine.id, inboundAssistantProfileId: null, campaignReplyAssistantProfileId: null, outboundReplyAssistantProfileId: null, outboundAssistantProfileId: null, updatedAt: new Date() })
         .where(and(eq(messagingChannels.organizationId, input.organizationId), eq(messagingChannels.id, input.channelId), isNull(messagingChannels.deletedAt))).returning();
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'channel.business_line_transferred', entityType: 'messaging_channel', entityId: updated.id, correlationId: input.correlationId,
-        beforeState: { businessLineId: channel.businessLineId, inboundAssistantProfileId: channel.inboundAssistantProfileId, outboundAssistantProfileId: channel.outboundAssistantProfileId },
-        afterState: { businessLineId: targetLine.id, businessLineName: targetLine.name, inboundAssistantProfileId: null, outboundAssistantProfileId: null } });
+        beforeState: { businessLineId: channel.businessLineId, inboundAssistantProfileId: channel.inboundAssistantProfileId, campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId, outboundAssistantProfileId: channel.outboundAssistantProfileId },
+        afterState: { businessLineId: targetLine.id, businessLineName: targetLine.name, inboundAssistantProfileId: null, campaignReplyAssistantProfileId: null, outboundReplyAssistantProfileId: null, outboundAssistantProfileId: null } });
       const hours = await transaction.select().from(channelBusinessHours).where(and(eq(channelBusinessHours.organizationId, input.organizationId), eq(channelBusinessHours.channelId, input.channelId)));
       return this.toDto(updated, 0, hours, targetLine.name);
     });
@@ -183,7 +184,7 @@ export class ChannelsRepository {
     }
   }
 
-  async update(input: ChannelRepositoryUpdateDto): Promise<ChannelRecordDto | null | 'schedule_required' | 'profile_mismatch'> {
+  async update(input: ChannelRepositoryUpdateDto): Promise<ChannelRecordDto | null | 'schedule_required' | 'profile_mismatch' | 'reply_schedule_overlap'> {
     return database.transaction(async (transaction) => {
       const locked = await this.lockAccessibleChannel(transaction, input.organizationId, input.channelId, input.actorUserId, input.canManageAllLines);
       if (!locked) return null;
@@ -201,15 +202,31 @@ export class ChannelsRepository {
         }
       }
       const profileSelections = [
-        { id: input.input.inboundAssistantProfileId, direction: 'inbound' },
-        { id: input.input.outboundAssistantProfileId, direction: 'outbound' },
+        { id: input.input.inboundAssistantProfileId, direction: 'inbound', agentType: 'reply', replyContext: 'inbound' },
+        { id: input.input.campaignReplyAssistantProfileId, direction: 'inbound', agentType: 'reply', replyContext: 'campaign' },
+        { id: input.input.outboundReplyAssistantProfileId, direction: 'inbound', agentType: 'reply', replyContext: 'prospecting' },
+        { id: input.input.outboundAssistantProfileId, direction: 'outbound', agentType: 'first_contact', replyContext: null },
       ];
       for (const selection of profileSelections) {
         if (selection.id === undefined || selection.id === null) continue;
         if (!before.businessLineId) return 'profile_mismatch';
-        const [profile] = await transaction.select({ id: assistantProfiles.id }).from(assistantProfiles)
+        const [profile] = await transaction.select({ id: assistantProfiles.id, agentType: assistantProfiles.agentType, replyContext: assistantProfiles.replyContext }).from(assistantProfiles)
           .where(and(eq(assistantProfiles.id, selection.id), eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, before.businessLineId), eq(assistantProfiles.direction, selection.direction))).limit(1);
-        if (!profile) return 'profile_mismatch';
+        if (!profile || (profile.agentType ?? (selection.direction === 'outbound' ? 'first_contact' : 'reply')) !== selection.agentType || (selection.replyContext !== null && profile.replyContext !== selection.replyContext)) return 'profile_mismatch';
+      }
+      const prospectingReplyId = input.input.outboundReplyAssistantProfileId === undefined ? before.outboundReplyAssistantProfileId : input.input.outboundReplyAssistantProfileId;
+      const campaignReplyId = input.input.campaignReplyAssistantProfileId === undefined ? before.campaignReplyAssistantProfileId : input.input.campaignReplyAssistantProfileId;
+      const inboundReplyId = input.input.inboundAssistantProfileId === undefined ? before.inboundAssistantProfileId : input.input.inboundAssistantProfileId;
+      const assignedReplyIds = [inboundReplyId, prospectingReplyId, campaignReplyId].filter((id): id is string => id !== null);
+      if (new Set(assignedReplyIds).size !== assignedReplyIds.length) return 'profile_mismatch';
+      if (assignedReplyIds.length > 1) {
+        const replyProfiles = await transaction.select({ id: assistantProfiles.id, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday }).from(assistantProfiles)
+          .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, before.businessLineId!), inArray(assistantProfiles.id, assignedReplyIds)));
+        for (let leftIndex = 0; leftIndex < replyProfiles.length; leftIndex += 1) {
+          for (let rightIndex = leftIndex + 1; rightIndex < replyProfiles.length; rightIndex += 1) {
+            if (assistantSchedulesOverlap(replyProfiles[leftIndex], replyProfiles[rightIndex])) return 'reply_schedule_overlap';
+          }
+        }
       }
       const existingHours = await transaction.select({ dayOfWeek: channelBusinessHours.dayOfWeek, startTime: channelBusinessHours.startTime, endTime: channelBusinessHours.endTime }).from(channelBusinessHours)
         .where(and(eq(channelBusinessHours.organizationId, input.organizationId), eq(channelBusinessHours.channelId, input.channelId)));
@@ -228,7 +245,7 @@ export class ChannelsRepository {
         if (businessHours.length) await transaction.insert(channelBusinessHours).values(businessHours.map((hours) => ({ ...hours, organizationId: input.organizationId, channelId: input.channelId })));
       }
       const savedHours = await transaction.select().from(channelBusinessHours).where(and(eq(channelBusinessHours.organizationId, input.organizationId), eq(channelBusinessHours.channelId, input.channelId)));
-      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'channel.updated', entityType: 'messaging_channel', entityId: row.id, correlationId: input.correlationId, beforeState: { displayName: before.displayName, isActive: before.isActive, dailyMessageLimit: before.dailyMessageLimit, dailyLimitTimeZone: before.dailyLimitTimeZone, operationMode: before.operationMode, assistantScheduleMode: before.assistantScheduleMode, inboundAssistantProfileId: before.inboundAssistantProfileId, outboundAssistantProfileId: before.outboundAssistantProfileId, activityOwnerUserId: before.activityOwnerUserId, dailyNewContactGoal: before.dailyNewContactGoal, dailyContinuationGoal: before.dailyContinuationGoal, dailyContactGoal: before.dailyContactGoal, monthlyContactGoal: before.monthlyContactGoal, ...(previousHours === null ? {} : { businessHours: previousHours }) }, afterState: { displayName: row.displayName, isActive: row.isActive, dailyMessageLimit: row.dailyMessageLimit, dailyLimitTimeZone: row.dailyLimitTimeZone, operationMode: row.operationMode, assistantScheduleMode: row.assistantScheduleMode, inboundAssistantProfileId: row.inboundAssistantProfileId, outboundAssistantProfileId: row.outboundAssistantProfileId, activityOwnerUserId: row.activityOwnerUserId, dailyNewContactGoal: row.dailyNewContactGoal, dailyContinuationGoal: row.dailyContinuationGoal, dailyContactGoal: row.dailyContactGoal, monthlyContactGoal: row.monthlyContactGoal, ...(previousHours === null ? {} : { businessHours: savedHours }) } });
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'channel.updated', entityType: 'messaging_channel', entityId: row.id, correlationId: input.correlationId, beforeState: { displayName: before.displayName, isActive: before.isActive, dailyMessageLimit: before.dailyMessageLimit, dailyLimitTimeZone: before.dailyLimitTimeZone, operationMode: before.operationMode, assistantScheduleMode: before.assistantScheduleMode, inboundAssistantProfileId: before.inboundAssistantProfileId, campaignReplyAssistantProfileId: before.campaignReplyAssistantProfileId, outboundAssistantProfileId: before.outboundAssistantProfileId, activityOwnerUserId: before.activityOwnerUserId, dailyNewContactGoal: before.dailyNewContactGoal, dailyContinuationGoal: before.dailyContinuationGoal, dailyContactGoal: before.dailyContactGoal, monthlyContactGoal: before.monthlyContactGoal, ...(previousHours === null ? {} : { businessHours: previousHours }) }, afterState: { displayName: row.displayName, isActive: row.isActive, dailyMessageLimit: row.dailyMessageLimit, dailyLimitTimeZone: row.dailyLimitTimeZone, operationMode: row.operationMode, assistantScheduleMode: row.assistantScheduleMode, inboundAssistantProfileId: row.inboundAssistantProfileId, campaignReplyAssistantProfileId: row.campaignReplyAssistantProfileId, outboundAssistantProfileId: row.outboundAssistantProfileId, activityOwnerUserId: row.activityOwnerUserId, dailyNewContactGoal: row.dailyNewContactGoal, dailyContinuationGoal: row.dailyContinuationGoal, dailyContactGoal: row.dailyContactGoal, monthlyContactGoal: row.monthlyContactGoal, ...(previousHours === null ? {} : { businessHours: savedHours }) } });
       return this.toDto(row, 0, savedHours, locked.businessLineName);
     });
   }
@@ -395,7 +412,7 @@ export class ChannelsRepository {
   }
 
   private toDto(row: typeof messagingChannels.$inferSelect, dailyMessageCount = 0, businessHours: ChannelRecordDto['businessHours'] = [], businessLineName: string | null = null, scheduleExceptions: ChannelRecordDto['scheduleExceptions'] = []): ChannelRecordDto {
-    return new ChannelRecordDto(row.id, channelProviderSchema.parse(row.provider), row.displayName, row.phoneNumber, row.providerChannelId, row.providerAccountId, row.isActive, row.dailyMessageLimit, row.dailyLimitTimeZone, dailyMessageCount, row.createdAt.toISOString(), row.updatedAt.toISOString(), Boolean(row.credentialsCiphertext && row.credentialsIv && row.credentialsAuthTag), row.connectionStatus === null ? null : channelConnectionStatusSchema.parse(row.connectionStatus), row.connectionUpdatedAt?.toISOString() ?? null, channelOperationModeSchema.parse(row.operationMode), channelAssistantScheduleModeSchema.parse(row.assistantScheduleMode), businessHours.map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime })), row.businessLineId, businessLineName, scheduleExceptions, row.inboundAssistantProfileId, row.outboundAssistantProfileId, row.pairedAt !== null || row.connectionStatus === CHANNEL_CONNECTION_STATUS.connected, row.activityOwnerUserId, row.dailyNewContactGoal, row.dailyContinuationGoal, row.dailyContactGoal, row.monthlyContactGoal);
+    return new ChannelRecordDto(row.id, channelProviderSchema.parse(row.provider), row.displayName, row.phoneNumber, row.providerChannelId, row.providerAccountId, row.isActive, row.dailyMessageLimit, row.dailyLimitTimeZone, dailyMessageCount, row.createdAt.toISOString(), row.updatedAt.toISOString(), Boolean(row.credentialsCiphertext && row.credentialsIv && row.credentialsAuthTag), row.connectionStatus === null ? null : channelConnectionStatusSchema.parse(row.connectionStatus), row.connectionUpdatedAt?.toISOString() ?? null, channelOperationModeSchema.parse(row.operationMode), channelAssistantScheduleModeSchema.parse(row.assistantScheduleMode), businessHours.map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime })), row.businessLineId, businessLineName, scheduleExceptions, row.inboundAssistantProfileId, row.outboundAssistantProfileId, row.pairedAt !== null || row.connectionStatus === CHANNEL_CONNECTION_STATUS.connected, row.activityOwnerUserId, row.dailyNewContactGoal, row.dailyContinuationGoal, row.dailyContactGoal, row.monthlyContactGoal, row.campaignReplyAssistantProfileId, row.outboundReplyAssistantProfileId);
   }
 
   private isUniqueViolation(error: unknown): boolean {

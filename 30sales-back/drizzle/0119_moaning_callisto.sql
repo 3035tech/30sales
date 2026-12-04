@@ -1,0 +1,2 @@
+ALTER TABLE "conversations" ADD COLUMN "origin" text DEFAULT 'inbox' NOT NULL;--> statement-breakpoint
+ALTER TABLE "conversations" ADD CONSTRAINT "conversations_origin_check" CHECK ("conversations"."origin" in ('inbox', 'campaign'));

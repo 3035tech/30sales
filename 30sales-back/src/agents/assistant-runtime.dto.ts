@@ -53,6 +53,7 @@ export type AssistantRuntimeContextDto = {
   assistantScheduleMode: import('../channels/channels.dto').ChannelAssistantScheduleMode;
   businessHours: import('../channels/channels.dto').ChannelBusinessHourDto[];
   hasScheduleException: boolean;
+  profileSchedule: import('./assistant-profile-schedule').AssistantProfileSchedule | null;
   timeZone: string;
   automationMode: string;
   ownerUserId: string | null;

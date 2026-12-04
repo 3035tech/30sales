@@ -88,6 +88,8 @@ export class AgentsService {
     const profile = await this.repository.saveAssistantProfile(new AssistantProfileRepositoryDto(context.organizationId, context.userId, input, profileId, request.correlationId));
     if (!profile) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'The active business line was not found in this organization.' });
     if (profile === 'not_found') throw new NotFoundException({ code: 'ASSISTANT_PROFILE_NOT_FOUND', message: 'The assistant profile was not found in this business line.' });
+    if (profile === 'schedule_overlap') throw new ConflictException({ code: 'ASSISTANT_REPLY_SCHEDULE_OVERLAP', message: 'Reply assistant schedules assigned to the same number cannot overlap.' });
+    if (profile === 'context_in_use') throw new ConflictException({ code: 'ASSISTANT_PROFILE_CONTEXT_IN_USE', message: 'Unassign this profile before changing its function or reply context.' });
     return profile;
   }
 

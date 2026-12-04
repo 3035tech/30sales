@@ -1,0 +1,2 @@
+ALTER TABLE "messaging_channels" ADD COLUMN "campaign_reply_assistant_profile_id" uuid;--> statement-breakpoint
+ALTER TABLE "messaging_channels" ADD CONSTRAINT "messaging_channels_campaign_reply_profile_scope_fk" FOREIGN KEY ("campaign_reply_assistant_profile_id","organization_id","business_line_id") REFERENCES "public"."assistant_profiles"("id","organization_id","business_line_id") ON DELETE restrict ON UPDATE no action;

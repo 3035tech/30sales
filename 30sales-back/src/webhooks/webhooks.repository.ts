@@ -682,10 +682,10 @@ export class WebhooksRepository {
         .leftJoin(leadContacts, and(eq(leadContacts.leadId, leads.id), eq(leadContacts.organizationId, leads.organizationId)))
         .where(and(eq(leads.organizationId, input.organizationId), or(eq(leads.personId, person.id), eq(leadContacts.personId, person.id)))).orderBy(desc(leads.createdAt), desc(leads.id)).limit(1);
 
-      let [conversation] = await transaction.select({ id: conversations.id, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId }).from(conversations)
+      let [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId }).from(conversations)
         .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.externalConversationId, input.externalConversationId))).for('update').limit(1);
       if (!conversation) {
-        [conversation] = await transaction.select({ id: conversations.id, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId }).from(conversations)
+        [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId }).from(conversations)
           .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId), eq(conversations.personId, person.id), inArray(conversations.status, INBOX_ACTIVE_CONVERSATION_STATUSES)))
           .orderBy(desc(conversations.lastMessageAt), desc(conversations.createdAt)).for('update').limit(1);
       }
@@ -722,7 +722,7 @@ export class WebhooksRepository {
           sizeBytes: input.media.sizeBytes,
           sha256: input.media.sha256,
         });
-        await transaction.update(conversations).set({ status: 'open', ...(channel.operationMode === 'outbound' && !conversation?.ownerUserId ? { automationMode: 'paused' as const } : {}), lastMessageAt: sql`greatest(coalesce(${conversations.lastMessageAt}, ${input.occurredAt}), ${input.occurredAt})`, updatedAt: new Date() })
+        await transaction.update(conversations).set({ status: 'open', ...(channel.operationMode === 'outbound' && conversation?.origin !== 'campaign' && !conversation?.ownerUserId ? { automationMode: 'paused' as const } : {}), lastMessageAt: sql`greatest(coalesce(${conversations.lastMessageAt}, ${input.occurredAt}), ${input.occurredAt})`, updatedAt: new Date() })
           .where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, input.organizationId)));
         await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId, occurredAt: input.occurredAt.toISOString() })})`);
         await transaction.insert(outboxEvents).values({

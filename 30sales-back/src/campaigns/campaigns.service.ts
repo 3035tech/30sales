@@ -44,6 +44,11 @@ import { CAMPAIGN_ERROR_CODE, CAMPAIGN_NO_SEND_DATE_ERROR } from './campaigns.co
 import { ChannelsService } from '../channels/channels.service';
 import { CHANNEL_HEALTH_STATUS } from '../channels/channels.dto';
 
+function localDateAt(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  return `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}-${parts.find((part) => part.type === 'day')?.value}`;
+}
+
 @Injectable()
 export class CampaignsService {
   constructor(
@@ -106,33 +111,31 @@ export class CampaignsService {
       : [];
     const readyChecks = healthChecks.filter(({ channel, result }) => channel.provider === 'evolution' ? result?.status === CHANNEL_HEALTH_STATUS.connected : result?.status === CHANNEL_HEALTH_STATUS.reachable);
     const health = readyChecks.find(({ channel }) => channel.id === snapshot.channelId)?.result ?? readyChecks[0]?.result ?? healthChecks[0]?.result ?? null;
-    const localTime = new Intl.DateTimeFormat('en-GB', { timeZone: snapshot.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(checkedAt);
-    const localSecond = Number(new Intl.DateTimeFormat('en-GB', { timeZone: snapshot.timeZone, second: '2-digit' }).format(checkedAt));
-    const localDateParts = new Intl.DateTimeFormat('en-CA', { timeZone: snapshot.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(checkedAt);
-    const localDate = `${localDateParts.find((part) => part.type === 'year')?.value}-${localDateParts.find((part) => part.type === 'month')?.value}-${localDateParts.find((part) => part.type === 'day')?.value}`;
-    const holidayToday = snapshot.noSendDates.find((holiday) => holiday.date === localDate) ?? null;
-    const weekday = new Intl.DateTimeFormat('en-US', { timeZone: snapshot.timeZone, weekday: 'short' }).format(checkedAt);
-    const businessDay = weekday === 'Sat' ? snapshot.allowSaturday : weekday === 'Sun' ? snapshot.allowSunday : true;
-    const windowOpen = businessDay && snapshot.windowStart <= localTime && localTime < snapshot.windowEnd;
-    const windowEndSeconds = Number(snapshot.windowEnd.slice(0, 2)) * 3600 + Number(snapshot.windowEnd.slice(3, 5)) * 60;
-    const currentLocalSeconds = Number(localTime.slice(0, 2)) * 3600 + Number(localTime.slice(3, 5)) * 60 + localSecond;
-    const remainingWindowSeconds = windowEndSeconds - currentLocalSeconds;
-    const averageGapSeconds = remainingWindowSeconds / snapshot.audienceCount;
-    const scheduleFitsWindow = snapshot.audienceCount <= 1 || (averageGapSeconds >= snapshot.minimumDelaySeconds && (snapshot.audienceCount <= 2 || averageGapSeconds > snapshot.minimumDelaySeconds));
     const readyChannelIds = new Set(readyChecks.map(({ channel }) => channel.id));
+    const firstContactPolicies = snapshot.channelQuotas.map((channel) => {
+      const localTime = new Intl.DateTimeFormat('en-GB', { timeZone: channel.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(checkedAt);
+      const weekday = new Intl.DateTimeFormat('en-US', { timeZone: channel.timeZone, weekday: 'short' }).format(checkedAt);
+      const weekendBlocked = weekday === 'Sat' ? !channel.allowSaturday : weekday === 'Sun' && !channel.allowSunday;
+      const holiday = snapshot.noSendDates.find((date) => date.date === localDateAt(checkedAt, channel.timeZone));
+      const holidayBlocked = channel.respectHolidayCalendar && Boolean(holiday);
+      const insideWindow = channel.windowStart <= localTime && localTime < channel.windowEnd;
+      const channelQuotaAvailable = channel.limit > channel.used + channel.reserved;
+      const dailyLimitAvailable = channel.firstContactLimit === null || channel.firstContactsUsed < channel.firstContactLimit;
+      const blockedReason: 'profile_disabled' | 'provider_unavailable' | 'channel_quota' | 'daily_limit' | 'outside_window' | 'weekend' | 'holiday' | null = channel.profileEnabled === false ? 'profile_disabled' : !readyChannelIds.has(channel.channelId) ? 'provider_unavailable' : !channelQuotaAvailable ? 'channel_quota' : !dailyLimitAvailable ? 'daily_limit' : weekendBlocked ? 'weekend' : holidayBlocked ? 'holiday' : !insideWindow ? 'outside_window' : null;
+      return { channelId: channel.channelId, channelName: channel.channelName, channelPhoneNumber: channel.channelPhoneNumber, profileName: channel.profileName, profileEnabled: channel.profileEnabled, startsAt: channel.windowStart, endsAt: channel.windowEnd, timeZone: channel.timeZone, dailyLimit: channel.firstContactLimit, dailyUsed: channel.firstContactsUsed, allowSaturday: channel.allowSaturday, allowSunday: channel.allowSunday, respectHolidayCalendar: channel.respectHolidayCalendar, canSendNow: blockedReason === null, blockedReason, holidayName: holidayBlocked ? holiday?.name ?? null : null };
+    });
     const readyQuotas = snapshot.channelQuotas.filter((channel) => readyChannelIds.has(channel.channelId));
     const channelLimit = readyQuotas.reduce((total, channel) => total + channel.limit, 0);
     const channelUsed = readyQuotas.reduce((total, channel) => total + channel.used, 0);
     const channelReserved = readyQuotas.reduce((total, channel) => total + channel.reserved, 0);
     const channelRemaining = readyQuotas.reduce((total, channel) => total + Math.max(0, channel.limit - channel.used - channel.reserved), 0);
     const providerReady = readyQuotas.length > 0;
-    const holidayAllowed = !snapshot.respectHolidayCalendar || holidayToday === null;
-    const canQueue = snapshot.channelActive && snapshot.channelConfigured && snapshot.agentReady && providerReady && windowOpen && scheduleFitsWindow && holidayAllowed && snapshot.audienceCount > 0 && snapshot.audienceCount <= snapshot.campaignDailyMessageLimit && snapshot.audienceCount <= channelRemaining;
+    const canQueue = snapshot.channelActive && snapshot.channelConfigured && snapshot.agentReady && providerReady && channelRemaining > 0 && snapshot.audienceCount > 0;
     return new CampaignOperationalReadinessDto(campaignDraftId, checkedAt.toISOString(), snapshot.audienceCount,
       { active: snapshot.channelActive, configured: snapshot.channelConfigured, health: health?.status ?? null },
-      { openNow: windowOpen, startsAt: snapshot.windowStart, endsAt: snapshot.windowEnd, timeZone: snapshot.timeZone },
-      { campaignLimit: snapshot.campaignDailyMessageLimit, channelLimit, channelUsed, channelReserved, channelRemaining },
-      { configured: snapshot.noSendDates.length > 0, datesCount: snapshot.noSendDates.length, noSendToday: snapshot.respectHolidayCalendar && holidayToday !== null, todayName: holidayToday?.name ?? null }, false, canQueue);
+      firstContactPolicies,
+      { channelLimit, channelUsed, channelReserved, channelRemaining },
+      canQueue);
   }
 
   async start(request: ApiRequestDto, campaignDraftId: string) {

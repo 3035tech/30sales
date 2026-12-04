@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, TriangleAlert, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from './Button'
 import './SystemAlert.css'
 
-export const SYSTEM_ALERT_KIND = { success: 'success', error: 'error', info: 'info' } as const
+export const SYSTEM_ALERT_KIND = { success: 'success', error: 'error', warning: 'warning', info: 'info' } as const
 export type SystemAlertKind = typeof SYSTEM_ALERT_KIND[keyof typeof SYSTEM_ALERT_KIND]
 
-const SYSTEM_ALERT_DURATION_MS = { success: 5_000, error: 8_000, info: 6_000 } as const
+const SYSTEM_ALERT_DURATION_MS = { success: 5_000, error: 8_000, warning: 7_000, info: 6_000 } as const
 const SYSTEM_ALERT_LIMIT = 4
 type SystemAlertItem = { id: string; kind: SystemAlertKind; message: string; createdAt: number }
 type SystemAlertListener = (item: SystemAlertItem) => void
@@ -45,7 +45,7 @@ export function SystemAlertViewport() {
   return createPortal(
     <div className="system-alert-viewport" aria-label={t('systemAlerts.region')}>
       {alerts.map((alert) => {
-        const Icon = alert.kind === SYSTEM_ALERT_KIND.error ? AlertCircle : alert.kind === SYSTEM_ALERT_KIND.success ? CheckCircle2 : Info
+        const Icon = alert.kind === SYSTEM_ALERT_KIND.error ? AlertCircle : alert.kind === SYSTEM_ALERT_KIND.success ? CheckCircle2 : alert.kind === SYSTEM_ALERT_KIND.warning ? TriangleAlert : Info
         return <section key={alert.id} className={`system-alert system-alert-${alert.kind}`} role={alert.kind === SYSTEM_ALERT_KIND.error ? 'alert' : 'status'} aria-live={alert.kind === SYSTEM_ALERT_KIND.error ? 'assertive' : 'polite'}>
           <Icon size={19} aria-hidden="true" />
           <p>{alert.message}</p>

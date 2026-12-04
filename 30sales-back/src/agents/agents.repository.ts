@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { agentSettings, assistantProfiles, auditEvents, businessLines, conversations, messages, messagingChannels } from '../db/schema';
-import { AssistantProfileDto, assistantProfileDirectionSchema, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsRepositoryDto } from './agents.dto';
-import { ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_MANUAL_ACTION } from './agents.constants';
+import { AssistantProfileDto, assistantProfileDirectionSchema, assistantProfileTypeSchema, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsRepositoryDto } from './agents.dto';
+import { ASSISTANT_AGENT_TYPE, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_MANUAL_ACTION } from './agents.constants';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from './assistant-runtime.constants';
+import { assistantSchedulesOverlap } from './assistant-profile-schedule';
 
 @Injectable()
 export class AgentsRepository {
@@ -60,25 +61,59 @@ export class AgentsRepository {
     const rows = await database.select().from(assistantProfiles)
       .where(and(eq(assistantProfiles.organizationId, organizationId), eq(assistantProfiles.businessLineId, businessLineId)))
       .orderBy(assistantProfiles.direction, assistantProfiles.name, assistantProfiles.id);
-    return rows.map((row) => new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString(), row.outreachWindowStart, row.outreachWindowEnd, row.outreachTimeZone, row.outreachDailyFirstContactLimit, row.outreachAllowSaturday, row.outreachAllowSunday, row.outreachRespectHolidayCalendar));
+    const assignments = await database.select({ inboundId: messagingChannels.inboundAssistantProfileId, prospectingId: messagingChannels.outboundReplyAssistantProfileId, campaignId: messagingChannels.campaignReplyAssistantProfileId }).from(messagingChannels)
+      .where(and(eq(messagingChannels.organizationId, organizationId), eq(messagingChannels.businessLineId, businessLineId)));
+    const prospectingIds = new Set(assignments.flatMap((assignment) => assignment.prospectingId ? [assignment.prospectingId] : []));
+    const campaignIds = new Set(assignments.flatMap((assignment) => assignment.campaignId ? [assignment.campaignId] : []));
+    const inboundIds = new Set(assignments.flatMap((assignment) => assignment.inboundId ? [assignment.inboundId] : []));
+    return rows.map((row) => {
+      const storedContext = row.replyContext as 'inbound' | 'prospecting' | 'campaign';
+      const replyContext = storedContext === 'inbound' && !inboundIds.has(row.id)
+        ? campaignIds.has(row.id) ? 'campaign' : prospectingIds.has(row.id) ? 'prospecting' : storedContext
+        : storedContext;
+      return new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString(), row.outreachWindowStart, row.outreachWindowEnd, row.outreachTimeZone, row.outreachDailyFirstContactLimit, row.outreachAllowSaturday, row.outreachAllowSunday, row.outreachRespectHolidayCalendar, assistantProfileTypeSchema.parse(row.agentType ?? (row.direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply)), row.firstContactMessageVariants, replyContext);
+    });
   }
 
-  async saveAssistantProfile(input: AssistantProfileRepositoryDto): Promise<AssistantProfileDto | null | 'not_found'> {
+  async saveAssistantProfile(input: AssistantProfileRepositoryDto): Promise<AssistantProfileDto | null | 'not_found' | 'schedule_overlap' | 'context_in_use'> {
     return database.transaction(async (transaction) => {
       const [line] = await transaction.select({ id: businessLines.id }).from(businessLines)
         .where(and(eq(businessLines.organizationId, input.organizationId), eq(businessLines.id, input.input.businessLineId), eq(businessLines.status, 'active'))).for('update').limit(1);
       if (!line) return null;
+      const agentType = input.input.agentType ?? (input.input.direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply);
+      const assignedChannels = input.profileId ? await transaction.select({ inboundId: messagingChannels.inboundAssistantProfileId, prospectingId: messagingChannels.outboundReplyAssistantProfileId, campaignId: messagingChannels.campaignReplyAssistantProfileId, outboundId: messagingChannels.outboundAssistantProfileId }).from(messagingChannels)
+        .where(and(eq(messagingChannels.organizationId, input.organizationId), eq(messagingChannels.businessLineId, input.input.businessLineId), or(eq(messagingChannels.inboundAssistantProfileId, input.profileId), eq(messagingChannels.outboundReplyAssistantProfileId, input.profileId), eq(messagingChannels.campaignReplyAssistantProfileId, input.profileId), eq(messagingChannels.outboundAssistantProfileId, input.profileId))))
+        .orderBy(messagingChannels.id).for('update') : [];
+      if (input.profileId) {
+        for (const channel of assignedChannels) {
+          const replyContextMatches = (channel.inboundId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.reply && input.input.replyContext === 'inbound')
+            && (channel.prospectingId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.reply && input.input.replyContext === 'prospecting')
+            && (channel.campaignId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.reply && input.input.replyContext === 'campaign')
+            && (channel.outboundId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.firstContact && input.input.direction === 'outbound');
+          if (!replyContextMatches) return 'context_in_use';
+        }
+      }
+      if (input.profileId && agentType === ASSISTANT_AGENT_TYPE.reply) {
+        const otherProfileIds = [...new Set(assignedChannels.flatMap((channel) => [channel.inboundId, channel.prospectingId, channel.campaignId]).filter((profileId): profileId is string => profileId !== null && profileId !== input.profileId))];
+        if (otherProfileIds.length > 0) {
+          const otherProfiles = await transaction.select({ outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday }).from(assistantProfiles)
+            .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, input.input.businessLineId), inArray(assistantProfiles.id, otherProfileIds)));
+          for (const otherProfile of otherProfiles) {
+            if (assistantSchedulesOverlap({ outreachWindowStart: input.input.outreachWindowStart, outreachWindowEnd: input.input.outreachWindowEnd, outreachTimeZone: input.input.outreachTimeZone, outreachAllowSaturday: input.input.outreachAllowSaturday, outreachAllowSunday: input.input.outreachAllowSunday }, otherProfile)) return 'schedule_overlap';
+          }
+        }
+      }
       const updatedAt = new Date();
       let row: typeof assistantProfiles.$inferSelect | undefined;
       if (input.profileId) {
-        [row] = await transaction.update(assistantProfiles).set({ name: input.input.name, direction: input.input.direction, enabled: input.input.enabled, model: input.input.model, transcribeAudio: input.input.transcribeAudio, systemPrompt: input.input.systemPrompt, outreachWindowStart: input.input.outreachWindowStart, outreachWindowEnd: input.input.outreachWindowEnd, outreachTimeZone: input.input.outreachTimeZone, outreachDailyFirstContactLimit: input.input.outreachDailyFirstContactLimit, outreachAllowSaturday: input.input.outreachAllowSaturday, outreachAllowSunday: input.input.outreachAllowSunday, outreachRespectHolidayCalendar: input.input.outreachRespectHolidayCalendar, updatedByUserId: input.userId, updatedAt })
+        [row] = await transaction.update(assistantProfiles).set({ name: input.input.name, direction: input.input.direction, agentType, replyContext: input.input.replyContext, enabled: input.input.enabled, model: input.input.model, transcribeAudio: input.input.transcribeAudio, systemPrompt: input.input.systemPrompt, firstContactMessageVariants: input.input.firstContactMessageVariants, outreachWindowStart: input.input.outreachWindowStart, outreachWindowEnd: input.input.outreachWindowEnd, outreachTimeZone: input.input.outreachTimeZone, outreachDailyFirstContactLimit: input.input.outreachDailyFirstContactLimit, outreachAllowSaturday: input.input.outreachAllowSaturday, outreachAllowSunday: input.input.outreachAllowSunday, outreachRespectHolidayCalendar: input.input.outreachRespectHolidayCalendar, updatedByUserId: input.userId, updatedAt })
           .where(and(eq(assistantProfiles.id, input.profileId), eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, input.input.businessLineId))).returning();
         if (!row) return 'not_found';
       } else {
-        [row] = await transaction.insert(assistantProfiles).values({ organizationId: input.organizationId, businessLineId: input.input.businessLineId, direction: input.input.direction, name: input.input.name, enabled: input.input.enabled, model: input.input.model, transcribeAudio: input.input.transcribeAudio, systemPrompt: input.input.systemPrompt, outreachWindowStart: input.input.outreachWindowStart, outreachWindowEnd: input.input.outreachWindowEnd, outreachTimeZone: input.input.outreachTimeZone, outreachDailyFirstContactLimit: input.input.outreachDailyFirstContactLimit, outreachAllowSaturday: input.input.outreachAllowSaturday, outreachAllowSunday: input.input.outreachAllowSunday, outreachRespectHolidayCalendar: input.input.outreachRespectHolidayCalendar, updatedByUserId: input.userId, updatedAt }).returning();
+        [row] = await transaction.insert(assistantProfiles).values({ organizationId: input.organizationId, businessLineId: input.input.businessLineId, direction: input.input.direction, agentType, replyContext: input.input.replyContext, name: input.input.name, enabled: input.input.enabled, model: input.input.model, transcribeAudio: input.input.transcribeAudio, systemPrompt: input.input.systemPrompt, firstContactMessageVariants: input.input.firstContactMessageVariants, outreachWindowStart: input.input.outreachWindowStart, outreachWindowEnd: input.input.outreachWindowEnd, outreachTimeZone: input.input.outreachTimeZone, outreachDailyFirstContactLimit: input.input.outreachDailyFirstContactLimit, outreachAllowSaturday: input.input.outreachAllowSaturday, outreachAllowSunday: input.input.outreachAllowSunday, outreachRespectHolidayCalendar: input.input.outreachRespectHolidayCalendar, updatedByUserId: input.userId, updatedAt }).returning();
       }
-      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: input.profileId ? 'assistant.profile_updated' : 'assistant.profile_created', entityType: 'assistant_profile', entityId: row.id, correlationId: input.correlationId, afterState: { businessLineId: row.businessLineId, direction: row.direction, name: row.name, enabled: row.enabled, model: row.model, transcribeAudio: row.transcribeAudio, systemPromptLength: row.systemPrompt.length } });
-      return new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString(), row.outreachWindowStart, row.outreachWindowEnd, row.outreachTimeZone, row.outreachDailyFirstContactLimit, row.outreachAllowSaturday, row.outreachAllowSunday, row.outreachRespectHolidayCalendar);
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: input.profileId ? 'assistant.profile_updated' : 'assistant.profile_created', entityType: 'assistant_profile', entityId: row.id, correlationId: input.correlationId, afterState: { businessLineId: row.businessLineId, direction: row.direction, name: row.name, enabled: row.enabled, model: row.model, transcribeAudio: row.transcribeAudio, systemPromptLength: row.systemPrompt.length, firstContactMessageVariantCount: row.firstContactMessageVariants.length } });
+      return new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString(), row.outreachWindowStart, row.outreachWindowEnd, row.outreachTimeZone, row.outreachDailyFirstContactLimit, row.outreachAllowSaturday, row.outreachAllowSunday, row.outreachRespectHolidayCalendar, assistantProfileTypeSchema.parse(row.agentType ?? (row.direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply)), row.firstContactMessageVariants, row.replyContext as 'inbound' | 'prospecting' | 'campaign');
     });
   }
 
@@ -88,7 +123,7 @@ export class AgentsRepository {
         .where(and(eq(assistantProfiles.id, profileId), eq(assistantProfiles.organizationId, organizationId))).for('update').limit(1);
       if (!profile) return false;
       const [assignment] = await transaction.select({ id: messagingChannels.id }).from(messagingChannels)
-        .where(and(eq(messagingChannels.organizationId, organizationId), or(eq(messagingChannels.inboundAssistantProfileId, profileId), eq(messagingChannels.outboundAssistantProfileId, profileId)))).limit(1);
+        .where(and(eq(messagingChannels.organizationId, organizationId), or(eq(messagingChannels.inboundAssistantProfileId, profileId), eq(messagingChannels.campaignReplyAssistantProfileId, profileId), eq(messagingChannels.outboundAssistantProfileId, profileId), eq(messagingChannels.outboundReplyAssistantProfileId, profileId)))).limit(1);
       if (assignment) return 'assigned';
       await transaction.delete(assistantProfiles).where(and(eq(assistantProfiles.id, profileId), eq(assistantProfiles.organizationId, organizationId)));
       await transaction.insert(auditEvents).values({ organizationId, actorUserId: userId, actorType: 'user', action: 'assistant.profile_deleted', entityType: 'assistant_profile', entityId: profileId, correlationId, beforeState: { businessLineId: profile.businessLineId, direction: profile.direction, name: profile.name, enabled: profile.enabled, model: profile.model } });

@@ -9,6 +9,7 @@ import { ACCOUNT_SEGMENT_ERROR_CODE, ACCOUNT_SEGMENT_FILTER, api, ApiError, type
 import { ACCOUNT_CONTACT_ERROR_CODE, ACCOUNT_CONTACT_LIMITS, ACCOUNT_INDUSTRIES, ACCOUNT_MARKET_FILTER, ACCOUNT_MARKET_SEGMENTS, ACCOUNT_PERSON_STATUS, ACCOUNT_PROFILE_EMPTY_VALUE } from '../lib/accountConstants'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import i18n from '../lib/i18n'
 import './AccountsWorkspace.css'
 import './AccountProfile.css'
@@ -141,6 +142,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
     setProfileError('')
     try {
       await api.accounts.updateProfile(profileAccount.id, { marketSegment: profileMarketSegment === ACCOUNT_PROFILE_EMPTY_VALUE ? null : profileMarketSegment, studentCount: profileStudentCount, employeeCount: profileEmployeeCount, industry: profileIndustry === ACCOUNT_PROFILE_EMPTY_VALUE ? null : profileIndustry, legalName: profileLegalName.trim() || null, taxId: profileTaxId.replace(/\D/g, '') || null, phone: profilePhone.trim() || null, address: profileAddress.trim() || null, addressLine1: profileAddressLine1.trim() || null, addressLine2: profileAddressLine2.trim() || null, addressPostalCode: profileAddressPostalCode.trim() || null, addressCity: profileAddressCity.trim() || null, addressState: profileAddressState.trim() || null, addressCountry: profileAddressCountry.trim() || null })
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('accountProfileFields.profileSaved'))
       setProfileAccount(null)
       setRefresh((value) => value + 1)
     } catch { setProfileError(t('accountProfileFields.profileSaveFailed')) }

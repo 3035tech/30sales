@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import type { MessageAttachmentDto } from '../../lib/api'
 import { INBOX_AUDIO_PLAYER } from '../../lib/inboxConstants'
 
-function formatAudioTime(seconds: number): string {
+export function formatAudioTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < INBOX_AUDIO_PLAYER.minimumSeconds) return INBOX_AUDIO_PLAYER.emptyTime
   const totalSeconds = Math.floor(seconds)
   const hours = Math.floor(totalSeconds / INBOX_AUDIO_PLAYER.secondsPerHour)

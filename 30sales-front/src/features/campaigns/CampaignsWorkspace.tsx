@@ -16,7 +16,7 @@ import i18n from '../../lib/i18n'
 
 type CampaignTab = (typeof CAMPAIGN_WORKSPACE_TABS)[number]
 
-export function CampaignsWorkspace({ businessLineFilter, onOpenInbox }: { businessLineFilter: string; onOpenInbox: (conversationId: string) => void }) {
+export function CampaignsWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: string) => void }) {
   const { t } = useTranslation()
   const formatCampaignCount = (value: number) => new Intl.NumberFormat(i18n.language).format(value)
   const [campaignDraftsOpen, setCampaignDraftsOpen] = useState(false)

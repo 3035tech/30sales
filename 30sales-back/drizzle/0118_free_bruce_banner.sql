@@ -1,0 +1,1 @@
+ALTER TABLE "assistant_profiles" ADD COLUMN "first_contact_message_variants" text[] DEFAULT ARRAY[]::text[] NOT NULL;

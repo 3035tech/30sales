@@ -909,11 +909,11 @@ export class InboxRepository {
         if (campaignReservation.length) return 'lead_outreach_reserved';
         const matchingLeads = await transaction.select({ id: leads.id, status: leads.status, outreachDecision: leadContacts.outreachDecision }).from(leads)
           .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, conversation.personId)))
-          .where(and(eq(leads.organizationId, input.organizationId), eq(leads.accountId, conversation.accountId), eq(leads.businessLineId, channel.businessLineId ?? ''), inArray(leads.status, [LEAD_STATUS.ready, LEAD_STATUS.queued])))
+          .where(and(eq(leads.organizationId, input.organizationId), eq(leads.accountId, conversation.accountId), eq(leads.businessLineId, channel.businessLineId ?? '')))
           .orderBy(desc(leadContacts.isPrimary), leads.createdAt, leads.id).for('update', { of: leads }).limit(2);
         if (matchingLeads.length > 1) return 'lead_outreach_permission_required';
         const lead = matchingLeads[0];
-        if (lead?.status === LEAD_STATUS.queued) return 'lead_outreach_reserved';
+        if (lead && lead.status !== LEAD_STATUS.ready) return 'lead_outreach_reserved';
         if (lead?.status === LEAD_STATUS.ready) {
           if (lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
           const [claimedLead] = await transaction.update(leads).set({ status: LEAD_STATUS.queued, updatedAt: new Date() })

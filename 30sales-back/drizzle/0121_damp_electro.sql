@@ -1,0 +1,4 @@
+ALTER TABLE "assistant_profiles" ADD COLUMN "reply_context" text DEFAULT 'inbound' NOT NULL;--> statement-breakpoint
+ALTER TABLE "messaging_channels" ADD COLUMN "outbound_reply_assistant_profile_id" uuid;--> statement-breakpoint
+ALTER TABLE "messaging_channels" ADD CONSTRAINT "messaging_channels_outbound_reply_profile_scope_fk" FOREIGN KEY ("outbound_reply_assistant_profile_id","organization_id","business_line_id") REFERENCES "public"."assistant_profiles"("id","organization_id","business_line_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "assistant_profiles" ADD CONSTRAINT "assistant_profiles_reply_context_check" CHECK ("assistant_profiles"."reply_context" in ('inbound', 'prospecting', 'campaign'));

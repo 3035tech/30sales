@@ -13,7 +13,7 @@ import { breadcrumbGroupKeys, navigationGroupForPage, navigationPageGroups, page
 import { isErrorNotification, notificationTitleKeys } from './app/notifications'
 import { setPlatformOrganizationContext } from './lib/api/client'
 import i18n from './lib/i18n'
-import { getOrganizationRoles, ORGANIZATION_PROFILE_UPDATE_ROLES, ORGANIZATION_SEGMENT_MANAGEMENT_ROLES, PLATFORM_ROLE } from './lib/authorizationConstants'
+import { getOrganizationRoles, ORGANIZATION_PROFILE_UPDATE_ROLES, ORGANIZATION_ROLE, ORGANIZATION_SEGMENT_MANAGEMENT_ROLES, PLATFORM_ROLE } from './lib/authorizationConstants'
 import './App.css'
 import './polish.css'
 
@@ -452,7 +452,7 @@ export default function App() {
       <header>
         <div className="ui-visually-hidden"><span className="eyebrow">{t(`${pageTranslationKeys[page]}.eyebrow`)}</span><h1>{t(`${pageTranslationKeys[page]}.title`)}</h1></div>
         <div className="account">
-          <Button className="language-toggle" onClick={toggleLocale} aria-label={t('common.languageToggleLabel')}>{i18n.language === 'pt-BR' ? 'EN' : 'PT'}</Button>
+          <Button type="button" className="language-toggle" onClick={toggleLocale} aria-label={t('common.languageToggleLabel')} title={t('common.languageToggleLabel')}>{i18n.language === 'pt-BR' ? '🇺🇸' : '🇧🇷'}</Button>
           {current?.activeOrganizationId && <div className="notification-menu" ref={notificationMenuRef}>
             <Button className="notification-trigger" type="button" aria-label={t('systemNotifications.open', { count: unreadNotificationCount })} aria-expanded={notificationsOpen} aria-controls="system-notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}>
               <Bell size={18} />{unreadNotificationCount > 0 && <span className="notification-count">{unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}</span>}

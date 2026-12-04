@@ -6,3 +6,5 @@
 .imports-commit{padding:14px 18px;border-top:1px solid #eef2f6}
 .imports-file input.ui-file-field{position:absolute!important;width:1px!important;height:1px!important;max-width:1px!important;margin:-1px!important;padding:0!important;border:0!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;clip-path:inset(50%)!important;white-space:nowrap!important}
 .imports-upload,.imports-results{min-width:0;max-width:100%}
+.imports-table-wrap { max-width: 100%; scrollbar-width: thin; overscroll-behavior-inline: contain; }
+.imports-table-wrap:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }

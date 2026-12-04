@@ -11,6 +11,7 @@
 .data-table td { max-width: 420px; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 .data-table td code { overflow-wrap: anywhere; word-break: break-word; }
 .data-table-scroll { scrollbar-width: thin; overscroll-behavior-inline: contain; }
+.data-table-scroll:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
 .data-table-state { padding: 16px 18px !important; text-align: center; color: #64748b !important; white-space: normal; }
 .data-table-state > .workspace-state { border: 0; background: transparent; }
 .data-table-sort:disabled { cursor: default; opacity: .65; }

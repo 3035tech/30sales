@@ -1,5 +1,5 @@
 import { Button, SelectField } from './FormControls'
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from './WorkspaceState'
@@ -31,6 +31,7 @@ export type DataTableProps<T, SortKey extends string> = {
 
 export function DataTable<T, SortKey extends string>({ rows, columns, getRowId, sort, onSortChange, pagination, onPageChange, onPageSizeChange, filters, loading = false, emptyState, emptyStateKind = 'empty' }: DataTableProps<T, SortKey>) {
   const { t } = useTranslation()
+  const scrollHintId = useId()
   const page = Math.floor(pagination.offset / pagination.limit)
   const firstItem = pagination.total === 0 ? 0 : pagination.offset + 1
   const lastItem = Math.min(pagination.offset + pagination.limit, pagination.total)
@@ -44,7 +45,8 @@ export function DataTable<T, SortKey extends string>({ rows, columns, getRowId, 
   return <div className="data-table" aria-busy={loading}>
     {filters && <div className="data-table-filters">{filters}</div>}
     {loading && rows.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
-    <div className="data-table-scroll"><table>
+    <p id={scrollHintId} className="table-scroll-hint">{t('table.scrollHint')}</p>
+    <div className="data-table-scroll" role="region" tabIndex={0} aria-label={t('table.scrollRegion')} aria-describedby={scrollHintId}><table>
       <thead><tr>{columns.map((column) => {
         const active = sort.key === column.id
         const ariaSort = active ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none'

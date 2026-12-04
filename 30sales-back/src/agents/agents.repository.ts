@@ -60,7 +60,7 @@ export class AgentsRepository {
     const rows = await database.select().from(assistantProfiles)
       .where(and(eq(assistantProfiles.organizationId, organizationId), eq(assistantProfiles.businessLineId, businessLineId)))
       .orderBy(assistantProfiles.direction, assistantProfiles.name, assistantProfiles.id);
-    return rows.map((row) => new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString()));
+    return rows.map((row) => new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString(), row.outreachWindowStart, row.outreachWindowEnd, row.outreachTimeZone, row.outreachDailyFirstContactLimit, row.outreachAllowSaturday, row.outreachAllowSunday, row.outreachRespectHolidayCalendar));
   }
 
   async saveAssistantProfile(input: AssistantProfileRepositoryDto): Promise<AssistantProfileDto | null | 'not_found'> {
@@ -71,14 +71,14 @@ export class AgentsRepository {
       const updatedAt = new Date();
       let row: typeof assistantProfiles.$inferSelect | undefined;
       if (input.profileId) {
-        [row] = await transaction.update(assistantProfiles).set({ name: input.input.name, direction: input.input.direction, enabled: input.input.enabled, model: input.input.model, transcribeAudio: input.input.transcribeAudio, systemPrompt: input.input.systemPrompt, updatedByUserId: input.userId, updatedAt })
+        [row] = await transaction.update(assistantProfiles).set({ name: input.input.name, direction: input.input.direction, enabled: input.input.enabled, model: input.input.model, transcribeAudio: input.input.transcribeAudio, systemPrompt: input.input.systemPrompt, outreachWindowStart: input.input.outreachWindowStart, outreachWindowEnd: input.input.outreachWindowEnd, outreachTimeZone: input.input.outreachTimeZone, outreachDailyFirstContactLimit: input.input.outreachDailyFirstContactLimit, outreachAllowSaturday: input.input.outreachAllowSaturday, outreachAllowSunday: input.input.outreachAllowSunday, outreachRespectHolidayCalendar: input.input.outreachRespectHolidayCalendar, updatedByUserId: input.userId, updatedAt })
           .where(and(eq(assistantProfiles.id, input.profileId), eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, input.input.businessLineId))).returning();
         if (!row) return 'not_found';
       } else {
-        [row] = await transaction.insert(assistantProfiles).values({ organizationId: input.organizationId, businessLineId: input.input.businessLineId, direction: input.input.direction, name: input.input.name, enabled: input.input.enabled, model: input.input.model, transcribeAudio: input.input.transcribeAudio, systemPrompt: input.input.systemPrompt, updatedByUserId: input.userId, updatedAt }).returning();
+        [row] = await transaction.insert(assistantProfiles).values({ organizationId: input.organizationId, businessLineId: input.input.businessLineId, direction: input.input.direction, name: input.input.name, enabled: input.input.enabled, model: input.input.model, transcribeAudio: input.input.transcribeAudio, systemPrompt: input.input.systemPrompt, outreachWindowStart: input.input.outreachWindowStart, outreachWindowEnd: input.input.outreachWindowEnd, outreachTimeZone: input.input.outreachTimeZone, outreachDailyFirstContactLimit: input.input.outreachDailyFirstContactLimit, outreachAllowSaturday: input.input.outreachAllowSaturday, outreachAllowSunday: input.input.outreachAllowSunday, outreachRespectHolidayCalendar: input.input.outreachRespectHolidayCalendar, updatedByUserId: input.userId, updatedAt }).returning();
       }
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: input.profileId ? 'assistant.profile_updated' : 'assistant.profile_created', entityType: 'assistant_profile', entityId: row.id, correlationId: input.correlationId, afterState: { businessLineId: row.businessLineId, direction: row.direction, name: row.name, enabled: row.enabled, model: row.model, transcribeAudio: row.transcribeAudio, systemPromptLength: row.systemPrompt.length } });
-      return new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString());
+      return new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString(), row.outreachWindowStart, row.outreachWindowEnd, row.outreachTimeZone, row.outreachDailyFirstContactLimit, row.outreachAllowSaturday, row.outreachAllowSunday, row.outreachRespectHolidayCalendar);
     });
   }
 

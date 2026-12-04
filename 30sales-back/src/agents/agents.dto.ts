@@ -11,7 +11,9 @@ export type AssistConversationInputDto = z.infer<typeof assistConversationSchema
 
 export const assistantProfileDirectionSchema = z.enum(['inbound', 'outbound']);
 const assistantModelSchema = z.enum(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
-export const assistantProfileInputSchema = z.object({ businessLineId: z.string().uuid(), direction: assistantProfileDirectionSchema, name: z.string().trim().min(2).max(120), enabled: z.boolean(), model: assistantModelSchema, transcribeAudio: z.boolean(), systemPrompt: z.string().max(ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH) }).strict().superRefine((input, context) => {
+export const assistantProfileInputSchema = z.object({ businessLineId: z.string().uuid(), direction: assistantProfileDirectionSchema, name: z.string().trim().min(2).max(120), enabled: z.boolean(), model: assistantModelSchema, transcribeAudio: z.boolean(), systemPrompt: z.string().max(ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH), outreachWindowStart: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/).default('09:00'), outreachWindowEnd: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/).default('17:00'), outreachTimeZone: z.string().min(1).max(100).default('America/Sao_Paulo'), outreachDailyFirstContactLimit: z.number().int().min(1).default(60), outreachAllowSaturday: z.boolean().default(false), outreachAllowSunday: z.boolean().default(false), outreachRespectHolidayCalendar: z.boolean().default(true) }).strict().superRefine((input, context) => {
+  if (input.outreachWindowStart >= input.outreachWindowEnd) context.addIssue({ code: 'custom', path: ['outreachWindowEnd'], message: 'The end time must be after the start time.' });
+  try { new Intl.DateTimeFormat('en', { timeZone: input.outreachTimeZone }); } catch { context.addIssue({ code: 'custom', path: ['outreachTimeZone'], message: 'Enter a valid time zone.' }); }
   if (input.enabled && input.systemPrompt.trim().length < 100) context.addIssue({ code: 'custom', path: ['systemPrompt'], message: 'Add at least 100 characters of instructions before enabling this profile.' });
 });
 export type AssistantProfileInputDto = z.infer<typeof assistantProfileInputSchema>;
@@ -23,7 +25,7 @@ export class AssistantProfileDto {
     { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5', provider: 'Anthropic' },
     { id: 'claude-opus-5-5', name: 'Claude Opus 5', provider: 'Anthropic' },
   ];
-  constructor(readonly id: string, readonly businessLineId: string, readonly direction: 'inbound' | 'outbound', readonly name: string, readonly enabled: boolean, readonly model: string, readonly transcribeAudio: boolean, readonly systemPrompt: string, readonly updatedAt: string) {}
+  constructor(readonly id: string, readonly businessLineId: string, readonly direction: 'inbound' | 'outbound', readonly name: string, readonly enabled: boolean, readonly model: string, readonly transcribeAudio: boolean, readonly systemPrompt: string, readonly updatedAt: string, readonly outreachWindowStart = '09:00', readonly outreachWindowEnd = '17:00', readonly outreachTimeZone = 'America/Sao_Paulo', readonly outreachDailyFirstContactLimit = 60, readonly outreachAllowSaturday = false, readonly outreachAllowSunday = false, readonly outreachRespectHolidayCalendar = true) {}
 }
 export class AssistantProfileRepositoryDto { constructor(readonly organizationId: string, readonly userId: string, readonly input: AssistantProfileInputDto, readonly profileId: string | null = null, readonly correlationId: string | null = null) {} }
 

@@ -187,19 +187,9 @@ export function CampaignsWorkspace({ businessLineFilter, onOpenInbox }: { busine
           {campaignChannels.length === 0 && <p className="form-hint">{t('sdrPreview.noChannels')}</p>}
           <label>{t('campaignDrafts.openingMessage')}<TextareaField value={campaignDraftForm.openingMessage} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, openingMessage: event.target.value }))} minLength={1} maxLength={4096} rows={4} required /></label>
           <div className="campaign-draft-fields">
-            <label>{t('campaignDrafts.windowStart')}<TextField type="time" value={campaignDraftForm.windowStart} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, windowStart: event.target.value }))} required /></label>
-            <label>{t('campaignDrafts.windowEnd')}<TextField type="time" value={campaignDraftForm.windowEnd} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, windowEnd: event.target.value }))} required /></label>
-            <label>{t('campaignDrafts.dailyLimit')}<NumericField mode="integer" min={1} max={500} value={campaignDraftForm.dailyMessageLimit} onValueChange={(value) => setCampaignDraftForm((current) => ({ ...current, dailyMessageLimit: value ?? 0 }))} required /></label>
             <label>{t('campaignDrafts.minimumDelay')}<NumericField mode="integer" min={5} max={300} value={campaignDraftForm.minimumDelaySeconds} onValueChange={(value) => setCampaignDraftForm((current) => ({ ...current, minimumDelaySeconds: value ?? 0 }))} required /></label>
           </div>
-          <fieldset className="campaign-channel-options">
-            <legend>{t('campaignDrafts.allowedDays')}</legend>
-            <label><CheckboxField checked={campaignDraftForm.allowSaturday} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, allowSaturday: event.target.checked }))} /><span>{t('campaignDrafts.allowSaturday')}</span></label>
-            <label><CheckboxField checked={campaignDraftForm.allowSunday} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, allowSunday: event.target.checked }))} /><span>{t('campaignDrafts.allowSunday')}</span></label>
-            <label><CheckboxField checked={campaignDraftForm.respectHolidayCalendar} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, respectHolidayCalendar: event.target.checked }))} /><span>{t('campaignDrafts.respectHolidayCalendar')}</span></label>
-            <p className="form-hint">{t('campaignDrafts.allowedDaysHint')}</p>
-          </fieldset>
-          <label>{t('campaignDrafts.timeZone')}<TextField value={campaignDraftForm.timeZone} onChange={(event) => setCampaignDraftForm((current) => ({ ...current, timeZone: event.target.value }))} maxLength={80} required /></label>
+          <p className="form-hint">{t('campaignDrafts.outreachProfileScheduleHint')}</p>
           <Button type="submit" variant="primary" disabled={campaignDraftSaving || campaignDraftForm.channelIds.length === 0}>{campaignDraftSaving ? t('common.saving') : t('campaignDrafts.saveDraft')}</Button>
           <p className="form-hint">{t('campaignDrafts.draftOnly')}</p>
         </form>
@@ -208,8 +198,8 @@ export function CampaignsWorkspace({ businessLineFilter, onOpenInbox }: { busine
           <p className="form-hint">{t('campaignDrafts.pauseHint')}</p>
           {campaignStartedCount !== null && <p className="success-message" role="status">{t('campaignDrafts.started', { count: campaignStartedCount })}</p>}
           {!campaignDraftsLoading && campaignDrafts?.data.length === 0 ? <WorkspaceState kind="empty" message={t('campaignDrafts.empty')} /> : <ul>{campaignDrafts?.data.map((draft) => <li key={draft.id}>
-            <div><strong>{draft.name}</strong><span>{draft.channelLabels.join(', ')}</span><small>{t('campaignDrafts.schedule', { start: draft.windowStart, end: draft.windowEnd, timeZone: draft.timeZone })}</small><small>{t('campaignDrafts.sendingDaysSummary', { days: [t('campaignDrafts.weekdays'), ...(draft.allowSaturday ? [t('campaignDrafts.saturday')] : []), ...(draft.allowSunday ? [t('campaignDrafts.sunday')] : [])].join(', '), holidayPolicy: t(draft.respectHolidayCalendar ? 'campaignDrafts.holidaysBlocked' : 'campaignDrafts.holidaysAllowed') })}</small></div>
-            <div><span>{t('campaignDrafts.dailyLimitValue', { count: draft.dailyMessageLimit })}</span><span>{t('campaignDrafts.delayValue', { count: draft.minimumDelaySeconds })}</span><span>{t('campaignAudience.savedCount', { count: draft.audienceLeadCount })}</span><b>{t(`campaignDrafts.status.${draft.status}`)}</b>
+            <div><strong>{draft.name}</strong><span>{draft.channelLabels.join(', ')}</span><small>{t('campaignDrafts.outreachProfileScheduleHint')}</small></div>
+            <div><span>{t('campaignDrafts.delayValue', { count: draft.minimumDelaySeconds })}</span><span>{t('campaignAudience.savedCount', { count: draft.audienceLeadCount })}</span><b>{t(`campaignDrafts.status.${draft.status}`)}</b>
               <Button type="button" onClick={() => setCampaignReadinessDraft(draft)}>{t('campaignDrafts.checkReadiness')}</Button>
               {draft.status !== CAMPAIGN_DRAFT_STATUS.draft && <Button type="button" onClick={() => { if (campaignPerformanceDraftId === draft.id) { setCampaignPerformance(null); setCampaignLeadPerformance(null); setCampaignPerformanceDraftId('') } else void loadCampaignPerformance(draft.id) }}>{campaignPerformanceLoadingId === draft.id ? t('common.loading') : t('campaignPerformanceReport.performance')}</Button>}
               <Button type="button" onClick={() => setCampaignAudienceDraft(draft)} disabled={draft.status !== CAMPAIGN_DRAFT_STATUS.draft}>{t('campaignAudience.select')}</Button>

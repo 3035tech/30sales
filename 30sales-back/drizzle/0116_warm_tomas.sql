@@ -1,0 +1,2 @@
+ALTER TABLE "assistant_profiles" DROP CONSTRAINT "assistant_profiles_outreach_daily_limit_check";--> statement-breakpoint
+ALTER TABLE "assistant_profiles" ADD CONSTRAINT "assistant_profiles_outreach_daily_limit_check" CHECK ("assistant_profiles"."outreach_daily_first_contact_limit" >= 1);

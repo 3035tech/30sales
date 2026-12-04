@@ -140,6 +140,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [ownerFilter, setOwnerFilter] = useState('')
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [mobilePane, setMobilePane] = useState<'queue' | 'thread'>(() => initialConversationId ? 'thread' : 'queue')
   const [contactContextOpen, setContactContextOpen] = useState(false)
   const [conversationIdFilter, setConversationIdFilter] = useState(initialConversationId)
   const [pageSize, setPageSize] = useState(25)
@@ -163,6 +164,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setConversationIdFilter(initialConversationId)
     setOffset(0)
     setSelectedId(initialConversationId)
+    setMobilePane(initialConversationId ? 'thread' : 'queue')
   }, [initialConversationId])
   const [reconcileLeadId, setReconcileLeadId] = useState('')
   const [reconcileLead, setReconcileLead] = useState<{ id: string; accountName: string; contactName: string | null; phone: string | null } | null>(null)
@@ -923,7 +925,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     const container = messagesContainerRef.current
     if (container && selectedId && messagesConversationId === selectedId) saveMessageScrollPosition(selectedId, messageSearch, container)
     setSelectedId(conversationId)
-    if (window.matchMedia('(max-width: 760px)').matches) conversationThreadRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
+    setMobilePane('thread')
+    if (window.matchMedia('(max-width: 760px)').matches) window.requestAnimationFrame(() => conversationThreadRef.current?.focus())
   }
   const formatMessageDate = (date: Date): string => {
     const today = new Date()
@@ -976,7 +979,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
 
   const groupConversationName = selected?.conversationType === 'group' ? getGroupConversationName(selected.displayName, t('inbox.groupConversation')) : ''
 
-  return <section className={`inbox-page${contactContextOpen ? '' : ' inbox-context-collapsed'}${filtersOpen ? ' inbox-filters-open' : ''}`}>
+  return <section className={`inbox-page${contactContextOpen ? '' : ' inbox-context-collapsed'}${filtersOpen ? ' inbox-filters-open' : ''} inbox-mobile-${mobilePane}`}>
     <header className="inbox-heading"><div><h2>{t('inbox.title')}</h2></div>
       <Button className="refresh" disabled={sendingMessage} onClick={() => void refresh()} aria-label={t('inbox.refresh')}><RefreshCw size={16} /></Button>
     </header>
@@ -1007,9 +1010,9 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
           <div className="inbox-tag-manager"><strong>{t('inboxComposer.tagsLabel')}</strong><div className="inbox-tag-list">{selected.tags.map((tag) => <span key={tag.id} className={`inbox-tag-origin-${tag.origin} inbox-tag-sync-${tag.providerSyncState}`} title={tag.origin === 'local' ? t('inboxComposer.tagLocal') : tag.providerSyncState === 'provider_accepted' ? t('inboxComposer.tagProviderAccepted') : tag.providerSyncState === 'failed' ? t('inboxComposer.tagSyncFailed') : t('inboxComposer.tagWhatsapp')} style={{ '--tag-color': tag.color } as React.CSSProperties}>{tag.name}{canEditTags && <IconButton label={t('inboxComposer.removeTag', { name: tag.name })} disabled={tagBusy} onClick={() => void removeTag(tag.id)}><X size={12} aria-hidden="true" /></IconButton>}</span>)}</div>{canEditTags && <div className="inbox-tag-create"><TextField value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} maxLength={32} placeholder={t('inboxComposer.tagPlaceholder')} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addTag() } }} /><label className="inbox-tag-color"><span>{t('inboxComposer.tagColor')}</span><input type="color" value={tagColor} onChange={(event) => setTagColor(event.target.value)} aria-label={t('inboxComposer.tagColor')} /></label><Button type="button" disabled={tagBusy || tagDraft.trim().length < 2} onClick={() => void addTag()}>{tagBusy ? t('common.saving') : t('inboxComposer.addTag')}</Button></div>}</div>
         </>}
       </aside>
-      <section ref={conversationThreadRef} className="inbox-thread" aria-label={t('inbox.thread')}>
+      <section ref={conversationThreadRef} className="inbox-thread" aria-label={t('inbox.thread')} tabIndex={-1}>
         {!selected ? <WorkspaceState kind={loading ? 'loading' : 'empty'} message={loading ? t('common.loading') : t('inbox.selectConversation')} detail={t('inbox.readOnly')} /> : <>
-          <header className="inbox-thread-heading"><div><Button type="button" className="inbox-mobile-queue-nav" onClick={() => conversationQueueRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })}><ArrowLeft size={15} />{t('inbox.conversationList')}</Button><strong>{selected.conversationType === 'group' ? groupConversationName : selected.personName ?? selected.accountName ?? t('inbox.unknownContact')}</strong><span>{selected.conversationType === 'group' ? t('inbox.groupConversation') : selected.personPhone ?? selected.channelName ?? selected.provider}</span><small>{t('inbox.owner')}: {selected.ownerName ?? t('inbox.unassigned')} · {t('inbox.automation')}: {t(`inbox.modes.${selected.automationMode}`)}</small>{presenceState && <small>{presenceState === "composing" ? t("inbox.presenceTyping") : t("inbox.presenceRecording")}</small>}</div><div className="inbox-control-actions">
+          <header className="inbox-thread-heading"><div><Button type="button" className="inbox-mobile-queue-nav" onClick={() => { setMobilePane('queue'); window.requestAnimationFrame(() => conversationQueueRef.current?.focus()) }}><ArrowLeft size={15} />{t('inbox.conversationList')}</Button><strong>{selected.conversationType === 'group' ? groupConversationName : selected.personName ?? selected.accountName ?? t('inbox.unknownContact')}</strong><span>{selected.conversationType === 'group' ? t('inbox.groupConversation') : selected.personPhone ?? selected.channelName ?? selected.provider}</span><small>{t('inbox.owner')}: {selected.ownerName ?? t('inbox.unassigned')} · {t('inbox.automation')}: {t(`inbox.modes.${selected.automationMode}`)}</small>{presenceState && <small>{presenceState === "composing" ? t("inbox.presenceTyping") : t("inbox.presenceRecording")}</small>}</div><div className="inbox-control-actions">
             <Button type="button" variant="quiet" className="inbox-context-toggle" aria-controls="inbox-contact-context" aria-expanded={contactContextOpen} onClick={() => setContactContextOpen((open) => !open)}><UserRound size={15} />{t('inbox.leadDetails')}</Button>
             {(!selected.ownerUserId || selected.ownerUserId === currentUserId || isPlatformOrganizationContext) && assignees.length > 0 && <><label className="inbox-assignee-select"><span>{t('inbox.assignTo')}</span><SelectField value={assigneeTarget} onChange={(event) => setAssigneeTarget(event.target.value)} disabled={controlling}><option value="" disabled>{t('inbox.selectAssignee')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label><Button type="button" variant="primary" disabled={controlling || !assigneeTarget} onClick={() => void controlConversation('assign')}>{t('inbox.assign')}</Button></>}
             {!selected.ownerUserId && <Button type="button" variant="primary" disabled={controlling} onClick={() => void controlConversation('claim')}>{controlling ? t('inbox.claiming') : t('inbox.claim')}</Button>}
@@ -1043,7 +1046,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         </>}
       </section>
 
-      <aside ref={conversationQueueRef} className="inbox-conversations" aria-label={t('inbox.conversationList')}>
+      <aside ref={conversationQueueRef} className="inbox-conversations" aria-label={t('inbox.conversationList')} tabIndex={-1}>
         <div className="inbox-conversation-list-heading"><div><h3>{t('inbox.recentConversations')}</h3><span>{t('inbox.conversationCount', { count: conversationTotal })}</span></div><MessageSquareText size={17} /></div>
         <div className="inbox-quick-views" role="group" aria-label={t('inboxQuickViews.label')}>
           {(['all', 'mine', 'unassigned', 'unread', 'open'] as const).map((view) => <Button key={view} type="button" className={quickView === view ? 'selected' : ''} aria-pressed={quickView === view} disabled={view === 'mine' && !currentUserId} onClick={() => applyQuickView(view)}>{t(`inboxQuickViews.${view}`)}</Button>)}

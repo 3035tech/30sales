@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, SelectField, TextField } from '../components/ui/FormControls'
 import { Tabs } from '../components/ui/TabList'
@@ -20,6 +20,8 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
   const [monthlyRetry, setMonthlyRetry] = useState(0)
   const [selectedOwners, setSelectedOwners] = useState<string[]>([])
   const [hoveredDay, setHoveredDay] = useState<number | null>(null)
+  const [chartWidth, setChartWidth] = useState(860)
+  const chartContainerRef = useRef<HTMLDivElement>(null)
   const [channels, setChannels] = useState<ChannelDto[]>([])
   const [members, setMembers] = useState<TeamMemberDto[]>([])
   const [lineMembers, setLineMembers] = useState<Record<string, Array<{ userId: string; name: string }>>>({})
@@ -129,8 +131,17 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
   const monthlySeries = orderedMonthlySeries.filter((series) => selectedOwners.includes(series.seriesId))
   const monthlyMax = Math.max(1, ...monthlySeries.flatMap((series) => series.points.filter((point) => point.date <= series.throughDate).map((point) => point.count)))
   const daysInMonth = activeMonthlyTrend?.series[0]?.points.length ?? 31
-  const chartWidth = 1100
-  const chartHeight = 340
+  const chartHeight = 320
+  useEffect(() => {
+    if (view !== 'month') return
+    const element = chartContainerRef.current
+    if (!element) return
+    const updateWidth = () => setChartWidth(Math.max(860, Math.round(element.clientWidth)))
+    updateWidth()
+    const observer = new ResizeObserver(updateWidth)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [view, activeMonthlyTrend])
   const chartMargin = { top: 20, right: 24, bottom: 66, left: 74 }
   const plotWidth = chartWidth - chartMargin.left - chartMargin.right
   const plotHeight = chartHeight - chartMargin.top - chartMargin.bottom
@@ -169,7 +180,7 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
         <div className="daily-monthly-chart-heading"><div><h4>{t('dailyActivity.monthlyTitle', { month: monthLabel })}</h4><p>{t('dailyActivity.monthlyHint')}</p></div><strong>{monthlySeries.reduce((sum, series) => sum + series.points.filter((point) => point.date <= series.throughDate).reduce((total, point) => total + point.count, 0), 0)} {t('dailyActivity.newContactsTotal')}</strong></div>
         {monthlyError && <p role="alert" className="daily-activity-save-error">{t('dailyActivity.monthLoadFailed')} <Button type="button" onClick={() => setMonthlyRetry((current) => current + 1)}>{t('platform.retry')}</Button></p>}
         <>
-          <div className="daily-monthly-chart-scroll" role="img" aria-label={t('dailyActivity.chartDescription', { month: monthLabel, count: monthlySeries.length, owners: monthlySeries.map(seriesLabel).join(', ') })}><svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" aria-hidden="true" onPointerMove={chartDay} onPointerLeave={() => setHoveredDay(null)}>
+          <div ref={chartContainerRef} className="daily-monthly-chart-scroll" role="img" aria-label={t('dailyActivity.chartDescription', { month: monthLabel, count: monthlySeries.length, owners: monthlySeries.map(seriesLabel).join(', ') })}><svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" aria-hidden="true" onPointerMove={chartDay} onPointerLeave={() => setHoveredDay(null)}>
             {Array.from({ length: 5 }, (_, tick) => { const value = Math.round(yMax * tick / 4); const y = chartMargin.top + plotHeight - tick * plotHeight / 4; return <g key={tick}><line x1={chartMargin.left} x2={chartWidth - chartMargin.right} y1={y} y2={y} className="daily-monthly-grid" /><text x={chartMargin.left - 10} y={y + 4} textAnchor="end" className="daily-monthly-axis-label">{value}</text></g> })}
             {Array.from({ length: daysInMonth }, (_, index) => { const x = chartMargin.left + index / Math.max(1, daysInMonth - 1) * plotWidth; return <g key={index}><line x1={x} x2={x} y1={chartMargin.top} y2={chartMargin.top + plotHeight} className="daily-monthly-day-grid" /><text x={x} y={chartMargin.top + plotHeight + 19} textAnchor="middle" className="daily-monthly-axis-label daily-monthly-day-label">{index + 1}</text></g> })}
             <text x={chartMargin.left + plotWidth / 2} y={chartHeight - 10} textAnchor="middle" className="daily-monthly-axis-title">{t('dailyActivity.xAxisTitle')}</text>

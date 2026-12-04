@@ -1,10 +1,9 @@
 import { Button, CalendarField, CheckboxField, IconButton, SelectField, TextField, TextareaField } from '../../components/ui/FormControls'
-import { PaginationPages } from '../../components/ui/PaginationPages'
 import { InboxConversationAvatar, InboxLinkPreview, InboxMessageBody, InboxPollCard, InboxTranscript, extractFirstUrl, getGroupClass, getGroupConversationName } from './MessagePresentation'
 import { formatAudioTime, InboxAudioPlayer, InboxMediaAttachment } from './MessageMedia'
 import { PhoneField } from '../../components/ui/PhoneField'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Building2, CalendarClock, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CircleX, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, X } from 'lucide-react'
+import { ArrowLeft, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type ConversationDto, type MessageAttachmentDto, type MessageDto } from '../../lib/api'
@@ -86,6 +85,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const audioStartTimeRef = useRef(0)
   const audioCancelRequestedRef = useRef(false)
   const conversationQueueRef = useRef<HTMLElement>(null)
+  const conversationItemsRef = useRef<HTMLDivElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
   const messageScrollPositionsRef = useRef<Map<string, { top: number; atBottom: boolean }>>(new Map())
   const messageScrollRestoreKeyRef = useRef('')
@@ -144,9 +144,14 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [mobilePane, setMobilePane] = useState<'queue' | 'thread'>(() => initialConversationId ? 'thread' : 'queue')
   const [contactContextOpen, setContactContextOpen] = useState(false)
   const [conversationIdFilter, setConversationIdFilter] = useState(initialConversationId)
-  const [pageSize, setPageSize] = useState(25)
+  const pageSize = 50
   const [offset, setOffset] = useState(0)
   const [conversationTotal, setConversationTotal] = useState(0)
+  const [hasMoreConversations, setHasMoreConversations] = useState(false)
+  const [loadingMoreConversations, setLoadingMoreConversations] = useState(false)
+  const [loadMoreConversationsError, setLoadMoreConversationsError] = useState(false)
+  const loadMoreConversationsRef = useRef<HTMLDivElement>(null)
+  const loadMoreRequestRef = useRef(false)
   const [loading, setLoading] = useState(true)
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [messagesLoadError, setMessagesLoadError] = useState(false)
@@ -160,10 +165,9 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [leadSearch, setLeadSearch] = useState('')
   const [leadOptions, setLeadOptions] = useState<Array<{ id: string; accountName: string; contactName: string | null; phone: string | null }>>([])
 
-  useEffect(() => { setBusinessLineFilter(globalBusinessLineId); setChannelFilter(''); setOffset(0) }, [globalBusinessLineId])
+  useEffect(() => { setBusinessLineFilter(globalBusinessLineId); setChannelFilter('') }, [globalBusinessLineId])
   useEffect(() => {
     setConversationIdFilter(initialConversationId)
-    setOffset(0)
     setSelectedId(initialConversationId)
     setMobilePane(initialConversationId ? 'thread' : 'queue')
   }, [initialConversationId])
@@ -265,13 +269,24 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
 
   const refresh = useCallback(async (quiet = false) => {
     const sequence = ++refreshSequence.current
+    loadMoreRequestRef.current = false
+    setLoadingMoreConversations(false)
+    setLoadMoreConversationsError(false)
     if (!quiet) { setLoading(true); setError('') }
     try {
-      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, search: debouncedSearch || undefined, unreadOnly, limit: pageSize, offset })
+      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, search: debouncedSearch || undefined, unreadOnly, limit: pageSize, offset: 0 })
       if (sequence !== refreshSequence.current) return
-      setConversations(result.data)
+      setConversations((current) => {
+        if (!quiet) return result.data
+        const conversationsById = new Map([...current, ...result.data].map((conversation) => [conversation.id, conversation]))
+        return [...conversationsById.values()].sort((a, b) => Date.parse(b.lastMessageAt ?? '1970-01-01T00:00:00Z') - Date.parse(a.lastMessageAt ?? '1970-01-01T00:00:00Z'))
+      })
       setConversationTotal(result.pagination.total)
+      setHasMoreConversations(result.pagination.hasNextPage)
+      if (quiet) setOffset((current) => Math.max(current, result.data.length))
+      else setOffset(result.data.length)
       setSelectedId((current) => {
+        if (quiet) return current
         if (result.data.some((conversation) => conversation.id === current)) {
           skipUnreadAutoSelect.current = false
           return current
@@ -288,8 +303,47 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     } finally {
       if (sequence === refreshSequence.current) setLoading(false)
     }
-  }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, debouncedSearch, unreadOnly, pageSize, offset, t])
+  }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, debouncedSearch, unreadOnly, t])
   refreshRef.current = refresh
+
+  const loadMoreConversations = useCallback(async (retry = false) => {
+    if (loading || loadingMoreConversations || loadMoreRequestRef.current || error || loadMoreConversationsError && !retry || !hasMoreConversations) return
+    const sequence = refreshSequence.current
+    const nextOffset = offset
+    loadMoreRequestRef.current = true
+    setLoadMoreConversationsError(false)
+    setLoadingMoreConversations(true)
+    try {
+      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, search: debouncedSearch || undefined, unreadOnly, limit: pageSize, offset: nextOffset })
+      if (sequence !== refreshSequence.current) return
+      setOffset(nextOffset + result.data.length)
+      setConversations((current) => {
+        const existingIds = new Set(current.map((conversation) => conversation.id))
+        const additions = result.data.filter((conversation) => !existingIds.has(conversation.id))
+        return [...current, ...additions]
+      })
+      setConversationTotal(result.pagination.total)
+      setHasMoreConversations(result.pagination.hasNextPage)
+    } catch {
+      if (sequence === refreshSequence.current) setLoadMoreConversationsError(true)
+    } finally {
+      if (sequence === refreshSequence.current) {
+        loadMoreRequestRef.current = false
+        setLoadingMoreConversations(false)
+      }
+    }
+  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations, conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, debouncedSearch, unreadOnly, t])
+
+  useEffect(() => {
+    const sentinel = loadMoreConversationsRef.current
+    const root = conversationItemsRef.current
+    if (!sentinel || !root || loading || loadingMoreConversations || error || loadMoreConversationsError || !hasMoreConversations) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void loadMoreConversations()
+    }, { root, rootMargin: '160px 0px' })
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations, conversationTotal, loadMoreConversations])
 
   useEffect(() => { api.inbox.channels().then(setChannels).catch(() => setChannels([])) }, [])
   useEffect(() => { api.businessLines.list().then((result) => setBusinessLines(result.data.filter((line) => line.status === 'active'))).catch(() => setBusinessLines([])) }, [])
@@ -297,6 +351,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   useEffect(() => { api.inbox.assignees().then(setAssignees).catch(() => setAssignees([])) }, [])
   useEffect(() => { api.session.get().then((session) => setCurrentUserId(session.user.id)).catch(() => setCurrentUserId('')) }, [])
   useEffect(() => { const timer = window.setTimeout(() => setDebouncedSearch(conversationSearch.trim()), 250); return () => window.clearTimeout(timer) }, [conversationSearch])
+  useEffect(() => { if (conversationItemsRef.current) conversationItemsRef.current.scrollTop = 0 }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, debouncedSearch, unreadOnly])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { isAtBottomRef.current = true; setShowScrollButton(false); setScrollAwayCount(0); prevMessageCountRef.current = 0; messageScrollRestoreKeyRef.current = '' }, [selectedId, messageSearch])
   useEffect(() => {
@@ -454,9 +509,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setUnreadOnly(view === 'unread')
     setOwnerFilter(view === 'mine' ? currentUserId : view === 'unassigned' ? 'unassigned' : '')
     setStatusFilter(view === 'open' ? 'open' : statusFilter === 'open' ? '' : statusFilter)
-    setOffset(0)
   }
-  const clearConversationFilters = () => { setConversationIdFilter(''); setConversationSearch(''); setDebouncedSearch(''); setStatusFilter(''); setOwnerFilter(''); setUnreadOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); setOffset(0) }
+  const clearConversationFilters = () => { setConversationIdFilter(''); setConversationSearch(''); setDebouncedSearch(''); setStatusFilter(''); setOwnerFilter(''); setUnreadOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); }
   const canManageSelected = Boolean(selected && (isPlatformOrganizationContext || selected.ownerUserId === currentUserId))
   const canSend = Boolean(selected && canManageSelected && selected.automationMode === 'human' && selected.replyAvailable)
   const queueTypingPresence = (conversationId: string, state: 'composing' | 'paused') => {
@@ -675,11 +729,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     finally { setForwardingMessage(false) }
   }
   const draftReplyWithAssistant = async () => {
-    if (!selected || !canSend || draftingReply) return
+    if (!selected || !canSend || draftingReply || mediaDraft) return
     setDraftingReply(true); setMessageSendError('')
     try {
       const result = await api.agents.draftConversationReply(selected.id)
-      setComposerMode(INBOX_COMPOSER_MODE.reply); setMessageDraft(result.draftText); setMediaDraft(null)
+      setComposerMode(INBOX_COMPOSER_MODE.reply); setMessageDraft(result.draftText)
     } catch {
       setMessageSendError(t('inboxComposer.aiDraftFailed'))
     } finally {
@@ -1037,7 +1091,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             {composerMode === INBOX_COMPOSER_MODE.note && !canAddNote && <p className="inbox-composer-notice is-private" role="status">{t('inboxComposer.noteUnavailable')}</p>}
             {replyTarget && composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-reply-target"><span><strong>{t('inbox.replyingTo')}</strong>{replyTarget.bodyText != null ? (replyTarget.bodyText.length > 100 ? replyTarget.bodyText.slice(0, 100) + '…' : replyTarget.bodyText) : t('inbox.nonTextMessage')}</span><IconButton label={t('inbox.cancelReply')} onClick={() => setReplyTarget(null)}><X size={14} /></IconButton></div>}
             <TextareaField ref={messageDraftRef} value={messageDraft} onBlur={() => stopTypingPresence()} onChange={(event) => { const draft = event.target.value; messageDraftLiveRef.current = draft; if (selectedId) { if (draft) draftsByConversationRef.current.set(selectedId, draft); else draftsByConversationRef.current.delete(selectedId) } setMessageDraft(draft); updateTypingPresence(draft); setMessageSendError(mediaDraft?.type.startsWith(INBOX_AUDIO_MIME_PREFIX) && draft.trim() ? t('inboxComposer.audioCaptionUnsupported') : '') }} onKeyDown={(event) => { if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return; event.preventDefault(); event.currentTarget.form?.requestSubmit() }} maxLength={4096} placeholder={t(composerMode === INBOX_COMPOSER_MODE.note ? 'inboxComposer.notePlaceholder' : 'inbox.replyPlaceholder')} disabled={(composerMode === INBOX_COMPOSER_MODE.reply ? !canSend : !canAddNote) || sendingMessage || contactMode} aria-label={t(composerMode === INBOX_COMPOSER_MODE.note ? 'inboxComposer.notePlaceholder' : 'inbox.replyPlaceholder')} />
-            {composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-composer-tools"><details ref={composerEmojiPickerRef} className="inbox-composer-emoji-picker" onKeyDown={(event) => { if (event.key === 'Escape') { composerEmojiPickerRef.current && (composerEmojiPickerRef.current.open = false); event.preventDefault(); event.stopPropagation() } }}><summary aria-label={t('inboxComposer.insertEmoji')}><Smile size={17} aria-hidden="true" /></summary><div className="inbox-composer-emoji-grid" role="group" aria-label={t('inboxComposer.emojiOptions')} onKeyDown={(event) => { const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]; const idx = buttons.indexOf(event.target as HTMLButtonElement); if (idx === -1) return; const cols = 8; const delta: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }; if (event.key in delta) { event.preventDefault(); buttons[(idx + delta[event.key]! + buttons.length) % buttons.length]?.focus() } }}>{INBOX_COMPOSER_EMOJIS.map((emoji, index) => <button key={index} type="button" aria-label={t('inboxComposer.emojiOption', { emoji })} onClick={() => insertComposerEmoji(emoji)}>{emoji}</button>)}</div></details><input ref={attachmentInputRef} type="file" accept={INBOX_ATTACHMENT_ACCEPT} hidden onChange={selectMedia} /><Button type="button" className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || contactMode} onClick={() => void draftReplyWithAssistant()}><Sparkles size={15} />{draftingReply ? t('inboxComposer.aiDrafting') : t('inboxComposer.aiDraft')}</Button><Button type="button" className="inbox-media-action" disabled={!canSend || assistantConsultLoading || contactMode} onClick={() => { setAssistantConsultMode(ASSISTANT_CONVERSATION_ASSIST_MODE.summary); setAssistantQuestion(''); setAssistantQuestionValidationAttempted(false); setAssistantConsultResult(null); setAssistantConsultError(false); setAssistantConsultOpen(true) }}><MessageSquareText size={15} />{t('inboxComposer.aiConsult')}</Button><IconButton className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => attachmentInputRef.current?.click()} label={t('inboxComposer.attachFile')}><Paperclip size={17} aria-hidden="true" /></IconButton><IconButton className={`inbox-media-action${audioRecording ? ' is-recording' : ''}`} disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => audioRecording ? stopAudioRecording() : void startAudioRecording()} aria-pressed={audioRecording} label={t(audioRecording ? 'inboxComposer.stopAudioRecording' : 'inboxComposer.sendAudio')}>{audioRecording ? <Square size={16} aria-hidden="true" /> : <Mic size={17} aria-hidden="true" />}</IconButton><Button type="button" className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || Boolean(mediaDraft)} onClick={() => { setContactMode((active) => !active); setContactDraft({ fullName: '', phoneNumber: '', organization: '', email: '', url: '' }); setMessageDraft(''); setMessageSendError('') }}><UserRound size={15} />{t(contactMode ? 'inboxComposer.cancelContact' : 'inboxComposer.attachContact')}</Button>{mediaDraft && <span className="inbox-media-selection"><span>{mediaDraft.type.startsWith(INBOX_AUDIO_MIME_PREFIX) ? <Mic size={14} /> : <Paperclip size={14} />}{mediaDraft.name}</span><small>{(mediaDraft.size / 1024 / 1024).toFixed(1)} MiB</small><IconButton label={t('inboxComposer.removeAttachment')} disabled={sendingMessage} onClick={() => { setMediaDraft(null); setMessageSendError('') }}><X size={15} /></IconButton></span>}</div>}
+            {composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-composer-tools"><details ref={composerEmojiPickerRef} className="inbox-composer-emoji-picker" onKeyDown={(event) => { if (event.key === 'Escape') { composerEmojiPickerRef.current && (composerEmojiPickerRef.current.open = false); event.preventDefault(); event.stopPropagation() } }}><summary aria-label={t('inboxComposer.insertEmoji')}><Smile size={17} aria-hidden="true" /></summary><div className="inbox-composer-emoji-grid" role="group" aria-label={t('inboxComposer.emojiOptions')} onKeyDown={(event) => { const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]; const idx = buttons.indexOf(event.target as HTMLButtonElement); if (idx === -1) return; const cols = 8; const delta: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }; if (event.key in delta) { event.preventDefault(); buttons[(idx + delta[event.key]! + buttons.length) % buttons.length]?.focus() } }}>{INBOX_COMPOSER_EMOJIS.map((emoji, index) => <button key={index} type="button" aria-label={t('inboxComposer.emojiOption', { emoji })} onClick={() => insertComposerEmoji(emoji)}>{emoji}</button>)}</div></details><input ref={attachmentInputRef} type="file" accept={INBOX_ATTACHMENT_ACCEPT} hidden onChange={selectMedia} /><Button type="button" className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => void draftReplyWithAssistant()}><Sparkles size={15} />{draftingReply ? t('inboxComposer.aiDrafting') : t('inboxComposer.aiDraft')}</Button><Button type="button" className="inbox-media-action" disabled={!canSend || assistantConsultLoading || contactMode} onClick={() => { setAssistantConsultMode(ASSISTANT_CONVERSATION_ASSIST_MODE.summary); setAssistantQuestion(''); setAssistantQuestionValidationAttempted(false); setAssistantConsultResult(null); setAssistantConsultError(false); setAssistantConsultOpen(true) }}><MessageSquareText size={15} />{t('inboxComposer.aiConsult')}</Button><IconButton className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => attachmentInputRef.current?.click()} label={t('inboxComposer.attachFile')}><Paperclip size={17} aria-hidden="true" /></IconButton><IconButton className={`inbox-media-action${audioRecording ? ' is-recording' : ''}`} disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => audioRecording ? stopAudioRecording() : void startAudioRecording()} aria-pressed={audioRecording} label={t(audioRecording ? 'inboxComposer.stopAudioRecording' : 'inboxComposer.sendAudio')}>{audioRecording ? <Square size={16} aria-hidden="true" /> : <Mic size={17} aria-hidden="true" />}</IconButton><Button type="button" className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || Boolean(mediaDraft)} onClick={() => { setContactMode((active) => !active); setContactDraft({ fullName: '', phoneNumber: '', organization: '', email: '', url: '' }); setMessageDraft(''); setMessageSendError('') }}><UserRound size={15} />{t(contactMode ? 'inboxComposer.cancelContact' : 'inboxComposer.attachContact')}</Button>{mediaDraft && <span className="inbox-media-selection"><span>{mediaDraft.type.startsWith(INBOX_AUDIO_MIME_PREFIX) ? <Mic size={14} /> : <Paperclip size={14} />}{mediaDraft.name}</span><small>{(mediaDraft.size / 1024 / 1024).toFixed(1)} MiB</small><IconButton label={t('inboxComposer.removeAttachment')} disabled={sendingMessage} onClick={() => { setMediaDraft(null); setMessageSendError('') }}><X size={15} /></IconButton></span>}</div>}
             {audioRecording && <div className="inbox-audio-recording" role="status" aria-label={t('inboxComposer.audioRecordingInProgress')}><span className="inbox-audio-recording-live"><i aria-hidden="true" />{t('inboxComposer.audioRecordingInProgress')}</span><div className="inbox-audio-waveform" aria-hidden="true">{audioRecordingWaveform.map((height, index) => <span key={index} style={{ height: `${height}%` }} />)}</div><time>{formatAudioTime(audioRecordingDuration)}</time></div>}
             {mediaDraft?.type.startsWith(INBOX_AUDIO_MIME_PREFIX) && <div className="inbox-audio-preview"><span>{t("inbox.audioPreview")}</span><InboxAudioPlayer file={mediaDraft} label={mediaDraft.name} compact /></div>}
             {contactMode && <div className="inbox-contact-draft"><label>{t('inboxComposer.contactName')}<TextField required maxLength={160} value={contactDraft.fullName} onChange={(event) => setContactDraft((current) => ({ ...current, fullName: event.target.value }))} /></label><label>{t('inboxComposer.contactPhone')}<PhoneField required value={contactDraft.phoneNumber} onValueChange={(value) => setContactDraft((current) => ({ ...current, phoneNumber: value }))} placeholder="+55 11 99999-0000" requireInternational /></label><label>{t('inboxComposer.contactOrganization')}<TextField maxLength={160} value={contactDraft.organization} onChange={(event) => setContactDraft((current) => ({ ...current, organization: event.target.value }))} /></label><label>{t('inboxComposer.contactEmail')}<TextField type="email" maxLength={254} value={contactDraft.email} onChange={(event) => setContactDraft((current) => ({ ...current, email: event.target.value }))} /></label><label>{t('inboxComposer.contactUrl')}<TextField type="url" maxLength={2048} value={contactDraft.url} onChange={(event) => setContactDraft((current) => ({ ...current, url: event.target.value }))} placeholder="https://" /></label></div>}
@@ -1052,17 +1106,17 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         <div className="inbox-quick-views" role="group" aria-label={t('inboxQuickViews.label')}>
           {(['all', 'mine', 'unassigned', 'unread', 'open'] as const).map((view) => <Button key={view} type="button" className={quickView === view ? 'selected' : ''} aria-pressed={quickView === view} disabled={view === 'mine' && !currentUserId} onClick={() => applyQuickView(view)}>{t(`inboxQuickViews.${view}`)}</Button>)}
         </div>
-        <div className="inbox-conversation-filters"><label className="inbox-channel-filter">{t('inbox.searchConversations')}<span className="inbox-search-input-wrap"><TextField value={conversationSearch} onChange={(event) => { setConversationSearch(event.target.value); setOffset(0) }} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{conversationSearch && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setConversationSearch(''); setOffset(0) }}><X size={15} aria-hidden="true" /></button>}</span></label><Button type="button" className={`inbox-filter-toggle ${filtersOpen ? 'is-open' : ''}`} aria-expanded={filtersOpen} aria-controls={filtersOpen ? 'inbox-advanced-filters' : undefined} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t(filtersOpen ? 'inbox.hideFilters' : 'inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</Button>
-          {filtersOpen && <div id="inbox-advanced-filters" className="inbox-advanced-filters"><label className="inbox-channel-filter">{t('businessLines.title')}<SelectField value={businessLineFilter} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineFilter(nextLineId); setChannelFilter(''); setOffset(0); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
-            <label className="inbox-channel-filter">{t('inbox.filterStatus')}<SelectField value={statusFilter} onChange={(event) => { setStatusFilter((['open','pending','resolved','snoozed'] as const).find((status) => status === event.target.value) ?? ''); setOffset(0) }}><option value="">{t('inbox.allStatuses')}</option>{(['open','pending','resolved','snoozed'] as const).map((status) => <option key={status} value={status}>{t(`inbox.status.${status}`)}</option>)}</SelectField></label>
-            <label className="inbox-channel-filter">{t('inbox.filterOwner')}<SelectField value={ownerFilter} onChange={(event) => { setOwnerFilter(event.target.value); setOffset(0) }}><option value="">{t('inbox.allOwners')}</option><option value="unassigned">{t('inbox.unassigned')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label>
-            <label className="inbox-channel-filter">{t('channels.inboxFilter')}<SelectField value={channelFilter} onChange={(event) => { setChannelFilter(event.target.value); setOffset(0) }} disabled={sendingMessage}><option value="">{t('channels.allInboxChannels')}</option>{channels.filter((channel) => !businessLineFilter || channel.businessLineId === businessLineFilter).map((channel) => <option key={channel.id} value={channel.id}>{channel.displayName} · {channel.phoneNumber}</option>)}</SelectField></label>
-            <label className="inbox-channel-filter"><span className="inbox-tag-filter-label"><span style={{ background: tags.find((tag) => tag.id === tagFilter)?.color ?? undefined }} aria-hidden="true" />{t('inboxComposer.tagFilter')}</span><SelectField value={tagFilter} onChange={(event) => { setTagFilter(event.target.value); setOffset(0) }} disabled={sendingMessage}><option value="">{t('inboxComposer.allTags')}</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</SelectField></label>
-            <label className="inbox-unread-filter"><CheckboxField checked={unreadOnly} onChange={(event) => { setUnreadOnly(event.target.checked); setOffset(0) }} />{t('inbox.unreadOnly')}</label>
+        <div className="inbox-conversation-filters"><label className="inbox-channel-filter">{t('inbox.searchConversations')}<span className="inbox-search-input-wrap"><TextField value={conversationSearch} onChange={(event) => { setConversationSearch(event.target.value); }} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{conversationSearch && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setConversationSearch(''); }}><X size={15} aria-hidden="true" /></button>}</span></label><Button type="button" className={`inbox-filter-toggle ${filtersOpen ? 'is-open' : ''}`} aria-expanded={filtersOpen} aria-controls={filtersOpen ? 'inbox-advanced-filters' : undefined} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t(filtersOpen ? 'inbox.hideFilters' : 'inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</Button>
+          {filtersOpen && <div id="inbox-advanced-filters" className="inbox-advanced-filters"><label className="inbox-channel-filter">{t('businessLines.title')}<SelectField value={businessLineFilter} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineFilter(nextLineId); setChannelFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
+            <label className="inbox-channel-filter">{t('inbox.filterStatus')}<SelectField value={statusFilter} onChange={(event) => { setStatusFilter((['open','pending','resolved','snoozed'] as const).find((status) => status === event.target.value) ?? ''); }}><option value="">{t('inbox.allStatuses')}</option>{(['open','pending','resolved','snoozed'] as const).map((status) => <option key={status} value={status}>{t(`inbox.status.${status}`)}</option>)}</SelectField></label>
+            <label className="inbox-channel-filter">{t('inbox.filterOwner')}<SelectField value={ownerFilter} onChange={(event) => { setOwnerFilter(event.target.value); }}><option value="">{t('inbox.allOwners')}</option><option value="unassigned">{t('inbox.unassigned')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label>
+            <label className="inbox-channel-filter">{t('channels.inboxFilter')}<SelectField value={channelFilter} onChange={(event) => { setChannelFilter(event.target.value); }} disabled={sendingMessage}><option value="">{t('channels.allInboxChannels')}</option>{channels.filter((channel) => !businessLineFilter || channel.businessLineId === businessLineFilter).map((channel) => <option key={channel.id} value={channel.id}>{channel.displayName} · {channel.phoneNumber}</option>)}</SelectField></label>
+            <label className="inbox-channel-filter"><span className="inbox-tag-filter-label"><span style={{ background: tags.find((tag) => tag.id === tagFilter)?.color ?? undefined }} aria-hidden="true" />{t('inboxComposer.tagFilter')}</span><SelectField value={tagFilter} onChange={(event) => { setTagFilter(event.target.value); }} disabled={sendingMessage}><option value="">{t('inboxComposer.allTags')}</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</SelectField></label>
+            <label className="inbox-unread-filter"><CheckboxField checked={unreadOnly} onChange={(event) => { setUnreadOnly(event.target.checked); }} />{t('inbox.unreadOnly')}</label>
             {hasConversationFilters && <Button type="button" className="inbox-clear-all-filters" onClick={clearConversationFilters}>{t('inbox.clearConversationFilters')}</Button>}
           </div>}
         </div>
-        <div className="inbox-conversation-items">
+        <div ref={conversationItemsRef} className="inbox-conversation-items">
         {loading && conversations.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
         {error && conversations.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState>}
         {loading && conversations.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : conversations.length === 0 ? error ? <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : <WorkspaceState kind="empty" compact message={hasConversationFilters ? t('inbox.noMatchingConversations') : t('inbox.empty')} detail={hasConversationFilters ? t('inbox.noMatchesHint') : t('inbox.emptyHint')}>{hasConversationFilters && <Button type="button" onClick={clearConversationFilters}>{t('inbox.clearConversationFilters')}</Button>}</WorkspaceState> : conversations.map((conversation) => {
@@ -1071,8 +1125,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             <InboxConversationAvatar conversationId={conversation.id} label={label} enabled={conversation.provider === 'evolution' && conversation.conversationType === 'direct'} /><span className="inbox-conversation-copy"><span className="inbox-conversation-topline"><strong>{label}</strong>{conversation.lastMessageAt && <time dateTime={conversation.lastMessageAt}>{new Intl.DateTimeFormat(i18n.language, { hour: '2-digit', minute: '2-digit' }).format(new Date(conversation.lastMessageAt))}</time>}</span><small>{conversation.conversationType === 'group' ? conversation.lastMessageAuthorName ?? conversation.lastMessageAuthorPhone ?? t('inbox.groupConversation') : conversation.personPhone ?? '—'}</small><span className="inbox-conversation-preview">{conversation.lastMessageDirection === 'outbound' && <span className={`inbox-list-ticks ${conversation.lastMessageDeliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${conversation.lastMessageDeliveryState ?? 'unknown'}`)}>{conversation.lastMessageDeliveryState === 'requested' ? <Clock3 size={13} /> : conversation.lastMessageDeliveryState === 'delivered' || conversation.lastMessageDeliveryState === 'read' ? <CheckCheck size={14} /> : <Check size={14} />}</span>}{conversation.lastMessagePreviewKind === 'encrypted_reaction' ? t('inbox.encryptedReactionPreview') : conversation.lastMessagePreview ?? (conversation.lastMessagePreviewKind === 'non_text' ? t('inbox.mediaPreview') : t('inbox.noMessagesYet'))}</span></span>{conversation.unread && <span className="inbox-unread-indicator" aria-label={t('inbox.unread')} />}
           </Button>
         })}
+        {loadingMoreConversations && <WorkspaceState kind="loading" compact message={t('inbox.loadingOlderConversations')} />}
+        {loadMoreConversationsError && <WorkspaceState kind="error" compact message={t('inbox.loadMoreConversationsFailed')}><Button type="button" onClick={() => void loadMoreConversations(true)}>{t('platform.retry')}</Button></WorkspaceState>}
+        {!loading && conversations.length > 0 && <div className="inbox-conversation-load-status" aria-live="polite">{t('inbox.loadedConversationCount', { loaded: conversations.length, total: conversationTotal })}</div>}
+        <div ref={loadMoreConversationsRef} className="inbox-conversation-load-sentinel" aria-hidden="true" />
         </div>
-        <div className="inbox-list-pagination"><div className="inbox-pagination-summary"><span>{conversationTotal === 0 ? 0 : offset + 1}–{Math.min(offset + pageSize, conversationTotal)} / {conversationTotal}</span><label>{t('table.rowsPerPage')}<SelectField value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setOffset(0) }}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option></SelectField></label></div><div className="inbox-pagination-controls"><Button type="button" aria-label={t('table.previous')} disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(offset / pageSize) + 1} pageCount={Math.max(1, Math.ceil(conversationTotal / pageSize))} onPageChange={(page) => setOffset((page - 1) * pageSize)} disabled={loading} /><Button type="button" aria-label={t('table.next')} disabled={loading || offset + pageSize >= conversationTotal} onClick={() => setOffset(offset + pageSize)}><ChevronRight size={16} aria-hidden="true" /></Button></div></div>
       </aside>
 
 

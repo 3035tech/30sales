@@ -71,16 +71,6 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         return;
       }
       if (messageType === 'audio') {
-        if (!context.transcribeAudio) {
-          if (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY) {
-            processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
-            await this.repository.completeEvent(queueEvent);
-            return;
-          }
-          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
-          await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
-          return;
-        }
         if (!context.audioAttachment || ['pending', 'processing'].includes(context.audioAttachment.status)) {
           if (context.audioAttachment) {
             processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.deferEvent;
@@ -146,6 +136,16 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         if (!context.audioTranscript) {
           processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.saveTranscript;
           await this.repository.saveTranscript(context.event.organizationId, context.event.messageId, transcript);
+        }
+        if (!context.transcribeAudio) {
+          if (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY) {
+            processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
+            await this.repository.completeEvent(queueEvent);
+            return;
+          }
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
+          await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
+          return;
         }
         const audioContent = [context.event.bodyText, transcript].filter(Boolean).join('\n');
         const lastMessage = context.messages.at(-1);

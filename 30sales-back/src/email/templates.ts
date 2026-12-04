@@ -23,19 +23,19 @@ export async function sendInvitationEmail(data: { id: string; email: string; inv
  const greeting = `Você foi convidado para ${company}`;
  const message = `${inviter} convidou você para acessar o workspace ${company} no 30Sales.`;
  const footer = 'Se você não esperava este convite, pode ignorar esta mensagem.';
- await sendProductEmail({ to: data.email, subject: `Convite para ${company} no 30Sales`, text: `${message} Aceite o convite: ${link}\n\n${footer}`, html: renderEmail({ preheader: message, greeting, message, actionLabel: 'Aceitar convite', actionUrl: link, footer }) });
+ await sendProductEmail({ category: 'invitation', to: data.email, subject: `Convite para ${company} no 30Sales`, text: `${message} Aceite o convite: ${link}\n\n${footer}`, html: renderEmail({ preheader: message, greeting, message, actionLabel: 'Aceitar convite', actionUrl: link, footer }) });
 }
 
 export async function sendVerificationEmail(data: { user: { email: string; name: string }; url: string }) {
  const greeting = `Olá, ${data.user.name}`;
  const message = 'Confirme seu endereço de e-mail para concluir a configuração da sua conta no 30Sales.';
  const footer = 'Se você não criou uma conta no 30Sales, ignore esta mensagem.';
- await sendProductEmail({ to: data.user.email, subject: 'Confirme seu e-mail do 30Sales', text: `${greeting}. ${message} Confirme: ${data.url}\n\n${footer}`, html: renderEmail({ preheader: message, greeting, message, actionLabel: 'Confirmar e-mail', actionUrl: data.url, footer }) });
+ await sendProductEmail({ category: 'verification', to: data.user.email, subject: 'Confirme seu e-mail do 30Sales', text: `${greeting}. ${message} Confirme: ${data.url}\n\n${footer}`, html: renderEmail({ preheader: message, greeting, message, actionLabel: 'Confirmar e-mail', actionUrl: data.url, footer }) });
 }
 
 export async function sendPasswordResetEmail(data: { user: { email: string; name: string }; url: string }) {
  const greeting = `Olá, ${data.user.name}`;
  const message = 'Recebemos uma solicitação para redefinir a senha da sua conta do 30Sales.';
  const footer = 'Se você não solicitou esta alteração, ignore esta mensagem. Sua senha atual continuará funcionando.';
- await sendProductEmail({ to: data.user.email, subject: 'Redefina sua senha do 30Sales', text: `${greeting}. ${message} Redefina sua senha: ${data.url}\n\n${footer}`, html: renderEmail({ preheader: message, greeting, message, actionLabel: 'Redefinir senha', actionUrl: data.url, footer }) });
+ await sendProductEmail({ category: 'password_reset', to: data.user.email, subject: 'Redefina sua senha do 30Sales', text: `${greeting}. ${message} Redefina sua senha: ${data.url}\n\n${footer}`, html: renderEmail({ preheader: message, greeting, message, actionLabel: 'Redefinir senha', actionUrl: data.url, footer }) });
 }

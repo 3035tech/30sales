@@ -16,7 +16,14 @@ npm run db:migrate
 npm run start:dev
 ```
 
-A API escuta na porta `3000` por padrão e expõe `GET /health`. Não aplique migrations a bancos compartilhados ou de produção a partir do fluxo de desenvolvimento.
+A API escuta na porta `3000` por padrão e expõe `GET /api/v1/health`. Não aplique migrations a bancos compartilhados ou de produção a partir do fluxo de desenvolvimento.
+
+Uma instalação local limpa não cria empresa, usuário ou dados comerciais. O provisionamento de organizações e os convites pertencem ao fluxo de administração da plataforma; não existe cadastro público. Para auditorias visuais, há seeds sintéticos locais opcionais:
+
+- `db:seed:ux-demo` carrega dados de demonstração na organização Acme Brasil.
+- `db:seed:ux-demo-user` cria uma conta owner local para entrar na demonstração, depois da carga dos dados.
+
+Esses scripts aceitam somente o banco `30sales` em loopback na porta `55432`, exigem confirmações explícitas por variável de ambiente e recusam `NODE_ENV=production`. A conta criada usa `ux.demo@30sales.test`; a senha é gerada e exibida uma única vez no terminal. Veja os scripts em `scripts/` para os parâmetros completos. Use apenas um banco local descartável; nunca conecte os seeds a dados compartilhados.
 
 ## Configuração
 

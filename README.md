@@ -70,7 +70,7 @@ Inicie a API:
 npm run start:dev
 ```
 
-A API fica em `http://localhost:3000`; o endpoint de health check é `GET /health`.
+A API fica em `http://localhost:3000`; o endpoint de saúde é `GET /api/v1/health`.
 
 ### 2. Preparar a interface
 
@@ -83,6 +83,10 @@ npm run dev
 ```
 
 Abra o endereço local informado pelo Vite, normalmente `http://localhost:5173`. O proxy `/api` aponta para `http://localhost:3000`. Para outra origem de API durante o desenvolvimento, defina `VITE_API_PROXY_TARGET` antes de iniciar o Vite.
+
+### Primeiro acesso
+
+Subir a API e a interface não cria uma empresa, usuário ou dados de demonstração. O provisionamento de empresas é feito pela administração da plataforma e o acesso de usuários acontece por convite; não há cadastro público de empresas. Para explorar a interface localmente, o backend oferece scripts de carga sintética protegidos para um banco descartável específico. Consulte o [README do backend](30sales-back/README.md) antes de usá-los. Não use esses scripts em ambientes compartilhados ou de produção.
 
 ### Configurações de integração
 

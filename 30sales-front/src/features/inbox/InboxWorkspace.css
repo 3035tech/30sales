@@ -432,7 +432,7 @@
 
 .inbox-page,.inbox-layout,.inbox-thread,.inbox-thread-heading { min-width:0; }
 .inbox-layout { max-width:100%; }
-@media (min-width:761px) and (max-width:1400px) {
+@media (min-width:761px) {
   .inbox-page:not(.inbox-context-collapsed) .inbox-layout { height:max(680px,calc(100dvh - 200px)); grid-template-columns:minmax(230px,.8fr) minmax(0,1.2fr); grid-template-rows:minmax(0,1fr); grid-template-areas:"conversations thread"; }
   .inbox-page:not(.inbox-context-collapsed) .inbox-contact-panel { position:fixed; z-index:30; inset:76px 0 0 auto; grid-area:auto; width:min(440px,calc(100vw - 24px)); height:auto; max-height:none; overflow:auto; box-shadow:-12px 0 28px rgba(15,23,42,.12); border:0; border-left:1px solid var(--line,#e7e9ed); }
 }

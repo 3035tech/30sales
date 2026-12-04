@@ -79,9 +79,12 @@
 .daily-monthly-owner-filter{min-width:0;margin:0;padding:0;border:0}
 .daily-monthly-owner-filter legend{margin-bottom:7px;color:#64748b;font-size:var(--font-size-xs);font-weight:600}
 .daily-monthly-owner-filter>div{display:flex;flex-wrap:wrap;gap:7px}
-.daily-monthly-owner.ui-button{min-height:34px;gap:7px;padding:5px 10px;border:1px solid #dbe4ef;border-radius:999px;background:#fff;color:#53667f;font-size:var(--font-size-xs);white-space:normal}
+.daily-monthly-owner.ui-button{min-height:34px;gap:7px;padding:6px 10px;border:1px solid #dbe4ef;border-radius:18px;background:#fff;color:#53667f;font-size:var(--font-size-xs);white-space:normal}
 .daily-monthly-owner.ui-button.is-selected{border-color:#a8c4f5;background:#f3f7ff;color:#243b5a}
 .daily-monthly-owner svg{width:24px;height:8px;flex:none;overflow:visible}
+.daily-monthly-owner-copy{display:grid;gap:2px;min-width:0;text-align:left}
+.daily-monthly-owner-copy strong{font-weight:650}
+.daily-monthly-owner-channels,.daily-monthly-table-channels{display:block;color:#64748b;font-size:var(--font-size-xs);font-weight:500;line-height:1.35;overflow-wrap:anywhere}
 .daily-monthly-chart-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:14px}
 .daily-monthly-chart-heading h4{margin:0;color:#243b5a;font-size:var(--font-size-base)}
 .daily-monthly-chart-heading p{margin:4px 0 0;color:#64748b;font-size:var(--font-size-xs);line-height:1.5}
@@ -93,12 +96,12 @@
 .daily-monthly-grid{stroke:#e8eef6;stroke-width:1}
 .daily-monthly-day-grid{stroke:#f1f4f8;stroke-width:1}
 .daily-monthly-hover-guide{stroke:#94a3b8;stroke-width:1;stroke-dasharray:3 4}
-.daily-monthly-axis-label{fill:#64748b;font:12px var(--brand-ui-font, sans-serif)}
-.daily-monthly-day-label{font-size:10px}
-.daily-monthly-axis-title{fill:#475569;font:600 12px var(--brand-ui-font, sans-serif)}
+.daily-monthly-axis-label{fill:#64748b;font:400 var(--font-size-xs)/1.2 var(--brand-ui-font)}
+.daily-monthly-day-label{font-size:var(--font-size-xs)}
+.daily-monthly-axis-title{fill:#475569;font:600 var(--font-size-xs)/1.2 var(--brand-ui-font)}
 .daily-monthly-tooltip{fill:#fff;stroke:#cbd5e1;stroke-width:1;filter:drop-shadow(0 2px 5px #0f172a22)}
-.daily-monthly-tooltip-title{fill:#1e293b;font:600 12px var(--brand-ui-font, sans-serif)}
-.daily-monthly-tooltip-label{fill:#475569;font:11px var(--brand-ui-font, sans-serif)}
+.daily-monthly-tooltip-title{fill:#1e293b;font:600 var(--font-size-sm)/1.2 var(--brand-ui-font)}
+.daily-monthly-tooltip-label{fill:#475569;font:400 var(--font-size-xs)/1.2 var(--brand-ui-font)}
 .daily-monthly-data summary{width:max-content;max-width:100%;color:#1d4ed8;font-size:var(--font-size-sm);font-weight:650;cursor:pointer}
 .daily-monthly-table-scroll{margin-top:10px;border:1px solid #e4eaf2;border-radius:8px}
 .daily-monthly-table-scroll table{width:100%;border-collapse:collapse;text-align:left}

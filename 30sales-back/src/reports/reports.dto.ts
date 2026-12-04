@@ -65,7 +65,7 @@ export class DailyActivityPointDto {
 }
 export class DailyActivityReportDto { constructor(readonly date: string | null, readonly points: DailyActivityPointDto[], readonly generatedAt: string) {} }
 export class DailyActivityRepositoryQueryDto { constructor(readonly organizationId: string, readonly userId: string | null, readonly date: string | undefined, readonly businessLineIds: readonly string[] | null) {} }
-export class MonthlyContactTrendSeriesDto { constructor(readonly seriesId: string, readonly ownerUserId: string | null, readonly ownerName: string | null, readonly channelName: string | null, readonly throughDate: string, readonly channelCount: number, readonly points: Array<{ date: string; count: number }>) {} }
+export class MonthlyContactTrendSeriesDto { constructor(readonly seriesId: string, readonly ownerUserId: string | null, readonly ownerName: string | null, readonly channelName: string | null, readonly throughDate: string, readonly channelCount: number, readonly channels: Array<{ channelName: string; phoneNumber: string }>, readonly points: Array<{ date: string; count: number }>) {} }
 export class MonthlyContactTrendDto { constructor(readonly month: string, readonly series: MonthlyContactTrendSeriesDto[], readonly generatedAt: string) {} }
 export class MonthlyContactTrendRepositoryQueryDto { constructor(readonly organizationId: string, readonly month: string, readonly businessLineIds: readonly string[] | null) {} }
 export class AiUsagePointDto {

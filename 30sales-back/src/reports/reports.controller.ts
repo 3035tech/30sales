@@ -2,8 +2,8 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { dailyActivityQuerySchema, funnelReportQuerySchema } from './reports.dto';
-import type { DailyActivityQueryDto, FunnelReportQueryDto } from './reports.dto';
+import { dailyActivityQuerySchema, funnelReportQuerySchema, monthlyContactTrendQuerySchema } from './reports.dto';
+import type { DailyActivityQueryDto, FunnelReportQueryDto, MonthlyContactTrendQueryDto } from './reports.dto';
 import { ReportsService } from './reports.service';
 
 @Controller('api/v1/reports')
@@ -12,6 +12,10 @@ export class ReportsController {
   @Get('daily-activity')
   dailyActivity(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(dailyActivityQuerySchema)) query: DailyActivityQueryDto) {
     return this.reportsService.dailyActivity(request, query);
+  }
+  @Get('monthly-contact-trend')
+  monthlyContactTrend(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(monthlyContactTrendQuerySchema)) query: MonthlyContactTrendQueryDto) {
+    return this.reportsService.monthlyContactTrend(request, query);
   }
   @Get('funnel')
   funnel(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(funnelReportQuerySchema)) query: FunnelReportQueryDto) {

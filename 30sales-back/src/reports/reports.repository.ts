@@ -6,7 +6,7 @@ import { assistantRuns, businessLineMembers, businessLines, conversations, hando
 import { member, user as authUser } from '../db/auth-schema';
 import { LEAD_STATUS } from '../leads/constants';
 import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
-import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, SalesTrendPointDto } from './reports.dto';
+import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, SalesTrendPointDto } from './reports.dto';
 
 const terminalStages = ['won', 'lost'] as const;
 const [wonStage, lostStage] = terminalStages;
@@ -21,6 +21,60 @@ async function runQueriesInBatches<const Queries extends readonly PromiseLike<un
 
 @Injectable()
 export class ReportsRepository {
+  async monthlyContactTrend(input: MonthlyContactTrendRepositoryQueryDto): Promise<MonthlyContactTrendDto> {
+    const firstDate = `${input.month}-01`;
+    const [year, month] = input.month.split('-').map(Number);
+    const utcStart = new Date(Date.UTC(year, month - 1, 1) - 24 * 60 * 60 * 1000);
+    const utcEnd = new Date(Date.UTC(year, month, 1) + 24 * 60 * 60 * 1000);
+    const priorMessage = alias(messages, 'monthly_prior_conversation_message');
+    const priorHistory = exists(database.select({ id: priorMessage.id }).from(priorMessage)
+      .where(and(eq(priorMessage.organizationId, input.organizationId), eq(priorMessage.conversationId, conversations.id), inArray(priorMessage.direction, ['inbound', 'outbound']), lt(priorMessage.occurredAt, messages.occurredAt))));
+    const channels = await database.select({ ownerUserId: messagingChannels.activityOwnerUserId, ownerName: authUser.name })
+      .from(messagingChannels).leftJoin(authUser, eq(authUser.id, messagingChannels.activityOwnerUserId))
+      .where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds])));
+    const activity = await database.select({
+      ownerUserId: messagingChannels.activityOwnerUserId,
+      ownerName: authUser.name,
+      date: sql<string>`to_char((${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date, 'YYYY-MM-DD')`,
+      count: sql<number>`count(distinct ${conversations.id})::int`,
+    }).from(messages)
+      .innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId), eq(conversations.conversationType, 'direct')))
+      .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+      .leftJoin(authUser, eq(authUser.id, messagingChannels.activityOwnerUserId))
+      .where(and(
+        eq(messages.organizationId, input.organizationId),
+        gte(messages.occurredAt, utcStart),
+        lt(messages.occurredAt, utcEnd),
+        eq(messages.direction, 'outbound'),
+        inArray(messages.actorType, ['user', 'assistant']),
+        sql`(${messages.deliveryState} in ('accepted', 'delivered', 'read') or ${messages.providerMetadata}->'evolution'->>'source' = 'provider_echo')`,
+        sql`(${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date >= ${firstDate}::date`,
+        sql`(${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date < (${firstDate}::date + interval '1 month')`,
+        sql`not ${priorHistory}`,
+        eq(messagingChannels.organizationId, input.organizationId),
+        isNull(messagingChannels.deletedAt),
+        input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]),
+      ))
+      .groupBy(messagingChannels.activityOwnerUserId, authUser.name, sql`(${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`)
+      .orderBy(sql`(${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`);
+    const daysInMonth = new Date(Date.UTC(Number(input.month.slice(0, 4)), Number(input.month.slice(5, 7)), 0)).getUTCDate();
+    const dateList = Array.from({ length: daysInMonth }, (_, index) => `${input.month}-${String(index + 1).padStart(2, '0')}`);
+    const owners = new Map<string, { ownerUserId: string | null; ownerName: string | null; channelCount: number; counts: Map<string, number> }>();
+    for (const channel of channels) {
+      const key = channel.ownerUserId ?? 'unassigned';
+      const existing = owners.get(key);
+      if (existing) existing.channelCount += 1;
+      else owners.set(key, { ownerUserId: channel.ownerUserId, ownerName: channel.ownerName, channelCount: 1, counts: new Map() });
+    }
+    for (const row of activity) {
+      const key = row.ownerUserId ?? 'unassigned';
+      const owner = owners.get(key);
+      if (owner) owner.counts.set(row.date, Number(row.count));
+    }
+    const series = [...owners.values()].map((owner) => new MonthlyContactTrendSeriesDto(owner.ownerUserId, owner.ownerName, owner.channelCount, dateList.map((date) => ({ date, count: owner.counts.get(date) ?? 0 }))));
+    return new MonthlyContactTrendDto(input.month, series, new Date().toISOString());
+  }
+
   async dailyActivity(input: DailyActivityRepositoryQueryDto): Promise<DailyActivityReportDto> {
     const priorMessage = alias(messages, 'prior_activity_message');
     const priorConversationMessage = alias(messages, 'prior_conversation_message');

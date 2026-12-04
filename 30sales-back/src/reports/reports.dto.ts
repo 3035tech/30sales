@@ -6,7 +6,9 @@ export const funnelReportQuerySchema = z.object({
   businessLineId: z.string().uuid().optional(),
 }).strict().refine((query) => query.from <= query.to, { message: 'The start date must be before or equal to the end date.', path: ['from'] });
 export const dailyActivityQuerySchema = z.object({ date: z.string().date().optional(), businessLineId: z.string().uuid().optional(), scope: z.enum(['mine', 'team']).default('mine') }).strict();
+export const monthlyContactTrendQuerySchema = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), businessLineId: z.string().uuid().optional() }).strict();
 export type DailyActivityQueryDto = z.infer<typeof dailyActivityQuerySchema>;
+export type MonthlyContactTrendQueryDto = z.infer<typeof monthlyContactTrendQuerySchema>;
 export type FunnelReportQueryDto = z.infer<typeof funnelReportQuerySchema>;
 
 export class FunnelReportStageDto { constructor(readonly stage: string, readonly pipelineStageKey: string | null, readonly pipelineStageName: string | null, readonly count: number) {} }
@@ -63,6 +65,9 @@ export class DailyActivityPointDto {
 }
 export class DailyActivityReportDto { constructor(readonly date: string | null, readonly points: DailyActivityPointDto[], readonly generatedAt: string) {} }
 export class DailyActivityRepositoryQueryDto { constructor(readonly organizationId: string, readonly userId: string | null, readonly date: string | undefined, readonly businessLineIds: readonly string[] | null) {} }
+export class MonthlyContactTrendSeriesDto { constructor(readonly ownerUserId: string | null, readonly ownerName: string | null, readonly channelCount: number, readonly points: Array<{ date: string; count: number }>) {} }
+export class MonthlyContactTrendDto { constructor(readonly month: string, readonly series: MonthlyContactTrendSeriesDto[], readonly generatedAt: string) {} }
+export class MonthlyContactTrendRepositoryQueryDto { constructor(readonly organizationId: string, readonly month: string, readonly businessLineIds: readonly string[] | null) {} }
 export class AiUsagePointDto {
   constructor(readonly date: string, readonly operation: string, readonly status: string, readonly runCount: number, readonly averageLatencyMs: number | null, readonly latencySampleCount: number, readonly estimatedCostUsd: string | null, readonly unpricedRunCount: number, readonly audioDurationMs: number, readonly inputTokens: number, readonly outputTokens: number) {}
 }

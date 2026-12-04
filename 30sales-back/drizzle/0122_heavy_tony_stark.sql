@@ -1,0 +1,1 @@
+CREATE INDEX "messages_org_occurred_conversation_idx" ON "messages" USING btree ("organization_id","occurred_at","conversation_id");

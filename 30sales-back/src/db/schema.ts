@@ -849,6 +849,7 @@ export const messages = pgTable('messages', {
   unique('messages_conversation_external_unique').on(table.organizationId, table.conversationId, table.externalMessageId),
   unique('messages_conversation_idempotency_unique').on(table.organizationId, table.conversationId, table.idempotencyKey),
   index('messages_org_conversation_occurred_idx').on(table.organizationId, table.conversationId, table.occurredAt, table.id),
+  index('messages_org_occurred_conversation_idx').on(table.organizationId, table.occurredAt, table.conversationId),
   index('messages_org_conversation_direction_created_idx').on(table.organizationId, table.conversationId, table.direction, table.createdAt),
   index('messages_body_text_search_idx').using('gin', sql`to_tsvector(${sql.raw(`'${INBOX_MESSAGE_SEARCH_CONFIGURATION}'`)}, coalesce(${table.bodyText}, ''))`),
   index('messages_transcript_text_search_idx').using('gin', sql`to_tsvector(${sql.raw(`'${INBOX_MESSAGE_SEARCH_CONFIGURATION}'`)}, coalesce(${table.transcriptText}, ''))`),

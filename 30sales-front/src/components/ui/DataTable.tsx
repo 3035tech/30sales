@@ -3,6 +3,7 @@ import { useId, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from './WorkspaceState'
+import { PaginationPages } from './PaginationPages'
 import './DataTable.css'
 
 export type DataTableColumn<T, SortKey extends string> = {
@@ -65,9 +66,9 @@ export function DataTable<T, SortKey extends string>({ rows, columns, getRowId, 
         </SelectField></label>
       </div>
       <div className="data-table-footer-pagination">
-        <span className="data-table-page-label">{t('table.page', { page: page + 1, pages: pageCount })}</span>
         <div className="data-table-page-controls">
           <Button type="button" onClick={() => onPageChange(Math.max(0, pagination.offset - pagination.limit))} disabled={loading || pagination.offset === 0} aria-label={t('table.previous')}><ChevronLeft size={16} /></Button>
+          <PaginationPages page={page + 1} pageCount={pageCount} onPageChange={(nextPage) => onPageChange((nextPage - 1) * pagination.limit)} disabled={loading} />
           <Button type="button" onClick={() => onPageChange(pagination.offset + pagination.limit)} disabled={loading || !pagination.hasNextPage} aria-label={t('table.next')}><ChevronRight size={16} /></Button>
         </div>
       </div>

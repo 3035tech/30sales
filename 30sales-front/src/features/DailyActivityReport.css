@@ -89,13 +89,20 @@
 .daily-monthly-chart-scroll,.daily-monthly-table-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin}
 .daily-monthly-chart-scroll{border:1px solid #e4eaf2;border-radius:10px;background:#fff}
 .daily-monthly-chart-scroll:focus-visible,.daily-monthly-table-scroll:focus-visible{outline:2px solid #2563eb;outline-offset:-2px}
-.daily-monthly-chart-scroll svg{display:block;width:100%;min-width:640px;height:auto;min-height:240px}
+.daily-monthly-chart-scroll svg{display:block;width:100%;min-width:860px;height:auto;min-height:280px;touch-action:pan-x}
 .daily-monthly-grid{stroke:#e8eef6;stroke-width:1}
+.daily-monthly-day-grid{stroke:#f1f4f8;stroke-width:1}
+.daily-monthly-hover-guide{stroke:#94a3b8;stroke-width:1;stroke-dasharray:3 4}
 .daily-monthly-axis-label{fill:#64748b;font:12px var(--brand-ui-font, sans-serif)}
+.daily-monthly-day-label{font-size:10px}
+.daily-monthly-axis-title{fill:#475569;font:600 12px var(--brand-ui-font, sans-serif)}
+.daily-monthly-tooltip{fill:#fff;stroke:#cbd5e1;stroke-width:1;filter:drop-shadow(0 2px 5px #0f172a22)}
+.daily-monthly-tooltip-title{fill:#1e293b;font:600 12px var(--brand-ui-font, sans-serif)}
+.daily-monthly-tooltip-label{fill:#475569;font:11px var(--brand-ui-font, sans-serif)}
 .daily-monthly-data summary{width:max-content;max-width:100%;color:#1d4ed8;font-size:var(--font-size-sm);font-weight:650;cursor:pointer}
 .daily-monthly-table-scroll{margin-top:10px;border:1px solid #e4eaf2;border-radius:8px}
 .daily-monthly-table-scroll table{width:100%;border-collapse:collapse;text-align:left}
 .daily-monthly-table-scroll th,.daily-monthly-table-scroll td{padding:9px 12px;border-bottom:1px solid #eef2f6;font-size:var(--font-size-xs)}
 .daily-monthly-table-scroll thead th{color:#64748b;font-weight:600}
 .daily-monthly-table-scroll tbody th{color:#334155;font-weight:600}
-@media(max-width:640px){.daily-monthly-controls{grid-template-columns:1fr}.daily-monthly-chart-heading{align-items:flex-start;flex-direction:column}.daily-monthly-chart-heading>strong{align-self:flex-start}.daily-monthly-chart-scroll svg{min-width:600px;min-height:220px}}
+@media(max-width:640px){.daily-monthly-controls{grid-template-columns:1fr}.daily-monthly-chart-heading{align-items:flex-start;flex-direction:column}.daily-monthly-chart-heading>strong{align-self:flex-start}.daily-monthly-chart-scroll svg{min-width:860px;min-height:260px}}

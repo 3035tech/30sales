@@ -29,10 +29,11 @@ export class ReportsRepository {
     const priorMessage = alias(messages, 'monthly_prior_conversation_message');
     const priorHistory = exists(database.select({ id: priorMessage.id }).from(priorMessage)
       .where(and(eq(priorMessage.organizationId, input.organizationId), eq(priorMessage.conversationId, conversations.id), inArray(priorMessage.direction, ['inbound', 'outbound']), lt(priorMessage.occurredAt, messages.occurredAt))));
-    const channels = await database.select({ ownerUserId: messagingChannels.activityOwnerUserId, ownerName: authUser.name })
+    const channels = await database.select({ channelId: messagingChannels.id, channelName: messagingChannels.displayName, ownerUserId: messagingChannels.activityOwnerUserId, ownerName: authUser.name, localDate: sql<string>`to_char((now() at time zone ${messagingChannels.dailyLimitTimeZone})::date, 'YYYY-MM-DD')` })
       .from(messagingChannels).leftJoin(authUser, eq(authUser.id, messagingChannels.activityOwnerUserId))
       .where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds])));
     const activity = await database.select({
+      channelId: messagingChannels.id,
       ownerUserId: messagingChannels.activityOwnerUserId,
       ownerName: authUser.name,
       date: sql<string>`to_char((${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date, 'YYYY-MM-DD')`,
@@ -55,23 +56,26 @@ export class ReportsRepository {
         isNull(messagingChannels.deletedAt),
         input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]),
       ))
-      .groupBy(messagingChannels.activityOwnerUserId, authUser.name, sql`(${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`)
+      .groupBy(messagingChannels.id, messagingChannels.activityOwnerUserId, authUser.name, sql`(${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`)
       .orderBy(sql`(${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`);
     const daysInMonth = new Date(Date.UTC(Number(input.month.slice(0, 4)), Number(input.month.slice(5, 7)), 0)).getUTCDate();
+    const lastDate = `${input.month}-${String(daysInMonth).padStart(2, '0')}`;
     const dateList = Array.from({ length: daysInMonth }, (_, index) => `${input.month}-${String(index + 1).padStart(2, '0')}`);
-    const owners = new Map<string, { ownerUserId: string | null; ownerName: string | null; channelCount: number; counts: Map<string, number> }>();
+    const owners = new Map<string, { ownerUserId: string | null; ownerName: string | null; channelName: string | null; throughDate: string; channelCount: number; counts: Map<string, number> }>();
     for (const channel of channels) {
-      const key = channel.ownerUserId ?? 'unassigned';
+      const key = channel.ownerUserId ?? `channel:${channel.channelId}`;
       const existing = owners.get(key);
-      if (existing) existing.channelCount += 1;
-      else owners.set(key, { ownerUserId: channel.ownerUserId, ownerName: channel.ownerName, channelCount: 1, counts: new Map() });
+      if (existing) {
+        existing.channelCount += 1;
+        existing.throughDate = existing.throughDate > channel.localDate ? existing.throughDate : channel.localDate;
+      } else owners.set(key, { ownerUserId: channel.ownerUserId, ownerName: channel.ownerName, channelName: channel.ownerUserId ? null : channel.channelName, throughDate: channel.localDate > lastDate ? lastDate : channel.localDate, channelCount: 1, counts: new Map() });
     }
     for (const row of activity) {
-      const key = row.ownerUserId ?? 'unassigned';
+      const key = row.ownerUserId ?? `channel:${row.channelId}`;
       const owner = owners.get(key);
-      if (owner) owner.counts.set(row.date, Number(row.count));
+      if (owner) owner.counts.set(row.date, (owner.counts.get(row.date) ?? 0) + Number(row.count));
     }
-    const series = [...owners.values()].map((owner) => new MonthlyContactTrendSeriesDto(owner.ownerUserId, owner.ownerName, owner.channelCount, dateList.map((date) => ({ date, count: owner.counts.get(date) ?? 0 }))));
+    const series = [...owners.entries()].map(([seriesId, owner]) => new MonthlyContactTrendSeriesDto(seriesId, owner.ownerUserId, owner.ownerName, owner.channelName, owner.throughDate < firstDate ? firstDate : owner.throughDate > lastDate ? lastDate : owner.throughDate, owner.channelCount, dateList.map((date) => ({ date, count: owner.counts.get(date) ?? 0 }))));
     return new MonthlyContactTrendDto(input.month, series, new Date().toISOString());
   }
 

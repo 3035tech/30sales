@@ -1,0 +1,7 @@
+.ui-pagination-pages{display:flex;align-items:center;gap:4px}
+.ui-pagination-pages .ui-pagination-page.ui-button{width:36px;min-width:36px;min-height:36px;padding:6px;border:1px solid #d8e0e9;border-radius:6px;background:#fff;color:#334155;font-variant-numeric:tabular-nums}
+.ui-pagination-pages .ui-pagination-page.ui-button[aria-current=page]{border-color:#2563eb;background:#eff6ff;color:#1d4ed8;font-weight:700}
+.ui-pagination-pages .ui-pagination-page.ui-button[aria-current=page]:disabled{opacity:1;cursor:default}
+.ui-pagination-pages .ui-pagination-page.ui-button:disabled:not([aria-current=page]){opacity:.5}
+.ui-pagination-ellipsis{min-width:16px;text-align:center;color:#64748b}
+@media(max-width:480px){.ui-pagination-pages{gap:2px}.ui-pagination-pages .ui-pagination-page.ui-button{width:32px;min-width:32px;min-height:34px;padding:4px}}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PaginationPages } from '../components/ui/PaginationPages'
 import { Building2, Check, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, TextField } from '../components/ui/FormControls'
@@ -82,7 +83,7 @@ export function PlatformOrganizationPicker({ activeOrganizationId, activeOrganiz
                 {selected ? <span className="platform-picker-current"><Check size={15} aria-hidden="true" />{t('platform.currentCompany')}</span> : <span className="platform-picker-open">{selectingId === company.id ? t('common.loading') : t('platform.openWorkspace')}</span>}
               </Button></li>
             })}</ul>}
-      {total > 0 && <footer className="platform-picker-pagination"><span>{t('table.range', { from: offset + 1, to: rangeEnd, total })}</span><div><Button type="button" disabled={offset === 0 || loading} aria-label={t('common.previousPage')} onClick={() => setOffset((current) => Math.max(0, current - PLATFORM_ORGANIZATION_DEFAULT_PAGE_SIZE))}><ChevronLeft size={16} /></Button><Button type="button" disabled={!hasNextPage || loading} aria-label={t('common.nextPage')} onClick={() => setOffset((current) => current + PLATFORM_ORGANIZATION_DEFAULT_PAGE_SIZE)}><ChevronRight size={16} /></Button></div></footer>}
+      {total > 0 && <footer className="platform-picker-pagination"><span>{t('table.range', { from: offset + 1, to: rangeEnd, total })}</span><div><Button type="button" disabled={offset === 0 || loading} aria-label={t('common.previousPage')} onClick={() => setOffset((current) => Math.max(0, current - PLATFORM_ORGANIZATION_DEFAULT_PAGE_SIZE))}><ChevronLeft size={16} /></Button><PaginationPages page={Math.floor(offset / PLATFORM_ORGANIZATION_DEFAULT_PAGE_SIZE) + 1} pageCount={Math.max(1, Math.ceil(total / PLATFORM_ORGANIZATION_DEFAULT_PAGE_SIZE))} onPageChange={(page) => setOffset((page - 1) * PLATFORM_ORGANIZATION_DEFAULT_PAGE_SIZE)} disabled={loading} /><Button type="button" disabled={!hasNextPage || loading} aria-label={t('common.nextPage')} onClick={() => setOffset((current) => current + PLATFORM_ORGANIZATION_DEFAULT_PAGE_SIZE)}><ChevronRight size={16} /></Button></div></footer>}
       {loadError && <Button type="button" className="platform-picker-retry" onClick={() => setRefreshVersion((current) => current + 1)}>{t('platform.retry')}</Button>}
     </Modal>
   </>

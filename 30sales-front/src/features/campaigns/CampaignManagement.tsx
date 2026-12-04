@@ -1,4 +1,5 @@
 import { Button, CalendarField, CheckboxField, IconButton, TextField } from '../../components/ui/FormControls'
+import { PaginationPages } from '../../components/ui/PaginationPages'
 import { Modal } from '../../components/ui/Modal'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
@@ -59,7 +60,7 @@ export function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: Cam
           {lead.blockers.length === 0 ? <span className="campaign-audience-eligible">{t('campaignAudience.eligible')}</span> : <ul>{lead.blockers.map((blocker) => <li key={blocker}>{t(`sdrReadiness.blockers.${blocker}`)}</li>)}</ul>}
         </li>
       })}</ul>}
-      <div className="sdr-preview-pagination"><Button type="button" aria-label={t('table.previous')} disabled={offset === PAGINATION_OFFSET_START || loading} onClick={() => void load(Math.max(PAGINATION_OFFSET_START, offset - CAMPAIGN_AUDIENCE_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><span>{t('table.page', { page: Math.floor(offset / CAMPAIGN_AUDIENCE_PAGE_SIZE) + 1, pages: pageCount })}</span><Button type="button" aria-label={t('table.next')} disabled={!preview.pagination.hasNextPage || loading} onClick={() => void load(offset + CAMPAIGN_AUDIENCE_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
+      <div className="sdr-preview-pagination"><Button type="button" aria-label={t('table.previous')} disabled={offset === PAGINATION_OFFSET_START || loading} onClick={() => void load(Math.max(PAGINATION_OFFSET_START, offset - CAMPAIGN_AUDIENCE_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(offset / CAMPAIGN_AUDIENCE_PAGE_SIZE) + 1} pageCount={pageCount} onPageChange={(page) => void load((page - 1) * CAMPAIGN_AUDIENCE_PAGE_SIZE)} disabled={loading} /><Button type="button" aria-label={t('table.next')} disabled={!preview.pagination.hasNextPage || loading} onClick={() => void load(offset + CAMPAIGN_AUDIENCE_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
       <div className="campaign-audience-actions"><p className="form-hint">{t('campaignAudience.noSend')}</p><Button type="button" variant="primary" disabled={saving || loading} onClick={() => void save()}>{saving ? t('common.saving') : t('campaignAudience.save')}</Button></div>
     </>}
   </Modal>

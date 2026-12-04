@@ -8,6 +8,7 @@ import { Bot, Check, ChevronLeft, ChevronRight, Plus, RefreshCw, Search, Sparkle
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
+import { PaginationPages } from '../components/ui/PaginationPages'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
@@ -405,7 +406,7 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
         {sdrPreviewChannels.length === 0 && <p className="form-hint">{t('sdrPreview.noChannels')}</p>}
         <div className="sdr-preview-summary"><strong>{t('sdrPreview.pageCount', { count: sdrPreview.leads.length, total: sdrPreview.pagination.total })}</strong><span>{t('sdrPreview.withoutBlockers', { count: sdrPreview.pageSummary.withoutBlockers })}</span><span>{t('sdrPreview.blocked', { count: sdrPreview.pageSummary.blocked })}</span></div>
         {sdrPreview.leads.length === 0 ? <WorkspaceState kind="empty" message={t('sdrPreview.empty')} /> : <ul className="sdr-preview-list">{sdrPreview.leads.map((lead) => <li key={lead.leadId}><div><strong>{lead.accountName}</strong><small>{lead.contactName ?? t('leadContacts.noPrimary')} · {t(`leads.sources.${lead.source}`)}</small></div>{lead.blockers.length === 0 ? <span className="sdr-preview-ready">{t('sdrPreview.ready')}</span> : <ul>{lead.blockers.map((blocker) => <li key={blocker}>{t(`sdrReadiness.blockers.${blocker}`)}</li>)}</ul>}</li>)}</ul>}
-        <div className="sdr-preview-pagination"><Button aria-label={t('table.previous')} disabled={sdrPreview.pagination.offset === PAGINATION_OFFSET_START} onClick={() => void loadSdrPreview(Math.max(PAGINATION_OFFSET_START, sdrPreview.pagination.offset - sdrPreview.pagination.limit))}><ChevronLeft size={16} aria-hidden="true" /></Button><span>{t('table.page', { page: Math.floor(sdrPreview.pagination.offset / sdrPreview.pagination.limit) + 1, pages: Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil(sdrPreview.pagination.total / sdrPreview.pagination.limit)) })}</span><Button aria-label={t('table.next')} disabled={!sdrPreview.pagination.hasNextPage} onClick={() => void loadSdrPreview(sdrPreview.pagination.offset + sdrPreview.pagination.limit)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
+        <div className="sdr-preview-pagination"><Button aria-label={t('table.previous')} disabled={sdrPreview.pagination.offset === PAGINATION_OFFSET_START} onClick={() => void loadSdrPreview(Math.max(PAGINATION_OFFSET_START, sdrPreview.pagination.offset - sdrPreview.pagination.limit))}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(sdrPreview.pagination.offset / sdrPreview.pagination.limit) + 1} pageCount={Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil(sdrPreview.pagination.total / sdrPreview.pagination.limit))} onPageChange={(page) => void loadSdrPreview((page - 1) * sdrPreview.pagination.limit)} /><Button aria-label={t('table.next')} disabled={!sdrPreview.pagination.hasNextPage} onClick={() => void loadSdrPreview(sdrPreview.pagination.offset + sdrPreview.pagination.limit)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
         <p className="form-hint">{t('sdrPreview.noSend')}</p>
       </>}
     </Modal>
@@ -439,7 +440,7 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
           </ul> : <WorkspaceState kind="empty" message={t('leadContacts.noAccountContactsToLink')} />)}
           {accountContacts && accountContacts.pagination.total > LEAD_ACCOUNT_CONTACT_LIMITS.pageSize && <div className="lead-account-contact-pagination">
             <Button type="button" disabled={accountContactsOffset <= LEAD_ACCOUNT_CONTACT_LIMITS.offsetStart || accountContactsLoading} onClick={() => contactsLead && void loadAccountContacts(contactsLead.id, Math.max(LEAD_ACCOUNT_CONTACT_LIMITS.offsetStart, accountContactsOffset - LEAD_ACCOUNT_CONTACT_LIMITS.pageSize))}>{t('common.previousPage')}</Button>
-            <span>{t('leadContacts.accountContactsPage', { page: Math.floor(accountContactsOffset / LEAD_ACCOUNT_CONTACT_LIMITS.pageSize) + LEAD_ACCOUNT_CONTACT_LIMITS.pageStart })}</span>
+            <PaginationPages page={Math.floor(accountContactsOffset / LEAD_ACCOUNT_CONTACT_LIMITS.pageSize) + 1} pageCount={Math.max(1, Math.ceil(accountContacts.pagination.total / LEAD_ACCOUNT_CONTACT_LIMITS.pageSize))} onPageChange={(page) => contactsLead && void loadAccountContacts(contactsLead.id, (page - 1) * LEAD_ACCOUNT_CONTACT_LIMITS.pageSize)} disabled={accountContactsLoading} />
             <Button type="button" disabled={!accountContacts.pagination.hasNextPage || accountContactsLoading} onClick={() => contactsLead && void loadAccountContacts(contactsLead.id, accountContactsOffset + LEAD_ACCOUNT_CONTACT_LIMITS.pageSize)}>{t('common.nextPage')}</Button>
           </div>}
         </section>
@@ -500,7 +501,7 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
           </ol> : <WorkspaceState kind="empty" message={t('leadQualification.empty')} />)}
           {qualificationFacts && qualificationFacts.pagination.total > LEAD_QUALIFICATION_FACT_LIMITS.pageSize && <div className="lead-qualification-pagination">
             <Button type="button" disabled={qualificationFactsOffset <= LEAD_QUALIFICATION_FACT_LIMITS.offsetStart || qualificationFactsLoading} onClick={() => contactsLead && void loadQualificationFacts(contactsLead.id, Math.max(LEAD_QUALIFICATION_FACT_LIMITS.offsetStart, qualificationFactsOffset - LEAD_QUALIFICATION_FACT_LIMITS.pageSize))}>{t('common.previousPage')}</Button>
-            <span>{t('leadQualification.page', { page: Math.floor(qualificationFactsOffset / LEAD_QUALIFICATION_FACT_LIMITS.pageSize) + LEAD_QUALIFICATION_FACT_LIMITS.pageStart })}</span>
+            <PaginationPages page={Math.floor(qualificationFactsOffset / LEAD_QUALIFICATION_FACT_LIMITS.pageSize) + 1} pageCount={Math.max(1, Math.ceil(qualificationFacts.pagination.total / LEAD_QUALIFICATION_FACT_LIMITS.pageSize))} onPageChange={(page) => contactsLead && void loadQualificationFacts(contactsLead.id, (page - 1) * LEAD_QUALIFICATION_FACT_LIMITS.pageSize)} disabled={qualificationFactsLoading} />
             <Button type="button" disabled={!qualificationFacts.pagination.hasNextPage || qualificationFactsLoading} onClick={() => contactsLead && void loadQualificationFacts(contactsLead.id, qualificationFactsOffset + LEAD_QUALIFICATION_FACT_LIMITS.pageSize)}>{t('common.nextPage')}</Button>
           </div>}
           <form className="lead-qualification-form" onSubmit={saveQualificationFact}>

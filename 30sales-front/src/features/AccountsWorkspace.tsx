@@ -4,6 +4,7 @@ import { ArrowRight, Building2, RefreshCw, Search, SlidersHorizontal, Tags, User
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
+import { PaginationPages } from '../components/ui/PaginationPages'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { ACCOUNT_SEGMENT_ERROR_CODE, ACCOUNT_SEGMENT_FILTER, api, ApiError, type AccountMarketSegment, type AccountSegmentDto, type AccountSortBy, type LeadStatus } from '../lib/api'
 import { ACCOUNT_CONTACT_ERROR_CODE, ACCOUNT_CONTACT_LIMITS, ACCOUNT_INDUSTRIES, ACCOUNT_MARKET_FILTER, ACCOUNT_MARKET_SEGMENTS, ACCOUNT_PERSON_STATUS, ACCOUNT_PROFILE_EMPTY_VALUE } from '../lib/accountConstants'
@@ -211,7 +212,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
       </ul> : <WorkspaceState kind="empty" message={t('accountContacts.empty')} />)}
       {accountContacts && accountContacts.pagination.total > ACCOUNT_CONTACT_LIMITS.pageSize && <div className="account-contact-directory-pagination">
         <Button type="button" disabled={accountContactsOffset <= ACCOUNT_CONTACT_LIMITS.offsetStart || accountContactsLoading} onClick={() => contactsAccount && void loadAccountContacts(contactsAccount.id, Math.max(ACCOUNT_CONTACT_LIMITS.offsetStart, accountContactsOffset - ACCOUNT_CONTACT_LIMITS.pageSize))}>{t('common.previousPage')}</Button>
-        <span>{t('accountContacts.page', { page: Math.floor(accountContactsOffset / ACCOUNT_CONTACT_LIMITS.pageSize) + ACCOUNT_CONTACT_LIMITS.pageStart })}</span>
+        <PaginationPages page={Math.floor(accountContactsOffset / ACCOUNT_CONTACT_LIMITS.pageSize) + 1} pageCount={Math.max(1, Math.ceil(accountContacts.pagination.total / ACCOUNT_CONTACT_LIMITS.pageSize))} onPageChange={(page) => contactsAccount && void loadAccountContacts(contactsAccount.id, (page - 1) * ACCOUNT_CONTACT_LIMITS.pageSize)} disabled={accountContactsLoading} />
         <Button type="button" disabled={!accountContacts.pagination.hasNextPage || accountContactsLoading} onClick={() => contactsAccount && void loadAccountContacts(contactsAccount.id, accountContactsOffset + ACCOUNT_CONTACT_LIMITS.pageSize)}>{t('common.nextPage')}</Button>
       </div>}
     </Modal>

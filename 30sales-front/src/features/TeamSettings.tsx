@@ -1,4 +1,5 @@
 import { Button, SelectField, TextField } from '../components/ui/FormControls'
+import { PaginationPages } from '../components/ui/PaginationPages'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ChevronLeft, ChevronRight, Mail, RefreshCw, RotateCw, Trash2, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -217,7 +218,7 @@ export function TeamSettings({ organizationId, canManageTeam, isPlatformOrganiza
             </div>
           })}</div></>}
         </div>
-        {isSuperAdmin && invitationTotal > 0 && <footer className="team-invitation-pagination"><span>{t('table.range', { from: invitationTotal ? invitationOffset + 1 : 0, to: Math.min(invitationOffset + invitations.length, invitationTotal), total: invitationTotal })}</span><div><Button type="button" aria-label={t('table.previous')} disabled={loading || invitationOffset === 0} onClick={() => setInvitationOffset((offset) => Math.max(0, offset - TEAM_INVITATION_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><Button type="button" aria-label={t('table.next')} disabled={loading || !invitationHasNextPage} onClick={() => setInvitationOffset((offset) => offset + TEAM_INVITATION_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div></footer>}
+        {isSuperAdmin && invitationTotal > 0 && <footer className="team-invitation-pagination"><span>{t('table.range', { from: invitationTotal ? invitationOffset + 1 : 0, to: Math.min(invitationOffset + invitations.length, invitationTotal), total: invitationTotal })}</span><div><Button type="button" aria-label={t('table.previous')} disabled={loading || invitationOffset === 0} onClick={() => setInvitationOffset((offset) => Math.max(0, offset - TEAM_INVITATION_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(invitationOffset / TEAM_INVITATION_PAGE_SIZE) + 1} pageCount={Math.max(1, Math.ceil(invitationTotal / TEAM_INVITATION_PAGE_SIZE))} onPageChange={(page) => setInvitationOffset((page - 1) * TEAM_INVITATION_PAGE_SIZE)} disabled={loading} /><Button type="button" aria-label={t('table.next')} disabled={loading || !invitationHasNextPage} onClick={() => setInvitationOffset((offset) => offset + TEAM_INVITATION_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div></footer>}
       </section>
       <section className="team-panel invite-panel"><div className="panel-heading"><span className="card-icon"><Mail size={18} /></span><div><h3>{t('team.inviteTitle')}</h3><p>{t('team.inviteHint')}</p></div></div><Button className="primary" type="button" onClick={() => setInviteOpen(true)}><Mail size={16} />{t('team.sendInvite')}</Button></section>
     </div>

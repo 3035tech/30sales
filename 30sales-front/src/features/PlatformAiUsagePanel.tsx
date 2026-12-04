@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Activity, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, SelectField, TextField } from '../components/ui/FormControls'
+import { PaginationPages } from '../components/ui/PaginationPages'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { api } from '../lib/api'
 import { PLATFORM_AI_USAGE_DEFAULT_PAGE_OFFSET, PLATFORM_AI_USAGE_DEFAULT_PAGE_SIZE, PLATFORM_AI_USAGE_MAXIMUM_RANGE_DAYS, PLATFORM_AI_USAGE_MILLISECONDS_PER_DAY, PLATFORM_AI_USAGE_PAGE_SIZES } from '../lib/authorizationConstants'
@@ -136,7 +137,7 @@ export function PlatformAiUsagePanel() {
         <label>{t('platformAiUsage.itemsPerPage')}<SelectField value={pageSize} onChange={(event) => changePageSize(event.target.value)}>{PLATFORM_AI_USAGE_PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}</SelectField></label>
         <span className="platform-ai-usage-page-range">{t('platformAiUsage.pageRange', { first: number.format(firstItem), last: number.format(lastItem), total: number.format(report.pagination.total) })}</span>
         <span className="platform-ai-usage-page-number">{t('platformAiUsage.page', { current: currentPage, total: totalPages })}</span>
-        <div><Button type="button" aria-label={t('common.previousPage')} disabled={offset === PLATFORM_AI_USAGE_DEFAULT_PAGE_OFFSET} onClick={() => changePage(Math.max(PLATFORM_AI_USAGE_DEFAULT_PAGE_OFFSET, offset - pageSize))}><ChevronLeft size={17} /></Button><Button type="button" aria-label={t('common.nextPage')} disabled={!report.pagination.hasNextPage} onClick={() => changePage(offset + pageSize)}><ChevronRight size={17} /></Button></div>
+        <div><Button type="button" aria-label={t('common.previousPage')} disabled={offset === PLATFORM_AI_USAGE_DEFAULT_PAGE_OFFSET} onClick={() => changePage(Math.max(PLATFORM_AI_USAGE_DEFAULT_PAGE_OFFSET, offset - pageSize))}><ChevronLeft size={17} /></Button><PaginationPages page={currentPage} pageCount={totalPages} onPageChange={(page) => changePage((page - 1) * pageSize)} disabled={loading} /><Button type="button" aria-label={t('common.nextPage')} disabled={!report.pagination.hasNextPage} onClick={() => changePage(offset + pageSize)}><ChevronRight size={17} /></Button></div>
       </div>
     </> : report && !loading && !loadError ? <WorkspaceState kind="empty" compact message={t('platformAiUsage.empty')} /> : null}
   </section>

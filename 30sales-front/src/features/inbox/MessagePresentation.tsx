@@ -1,8 +1,9 @@
 import { Modal } from '../../components/ui/Modal'
 import { useEffect, useRef, useState } from 'react'
-import { MessageSquareText } from 'lucide-react'
+import { ChevronDown, ChevronUp, MessageSquareText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../lib/api'
+import { Button } from '../../components/ui/Button'
 
 const messageUrlPattern = /(https?:\/\/[^\s<>"']+)/gi
 const MSG_GROUP_THRESHOLD_MS = 5 * 60 * 1000
@@ -78,6 +79,20 @@ export function InboxMessageBody({ text }: { text: string }) {
       return <span key={index}>{part}</span>
     }
   })}</p>
+}
+
+export function InboxTranscript({ id, text }: { id: string; text: string }) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const canExpand = text.length > 60
+  const transcriptId = `inbox-transcript-${id}`
+  return <div className="inbox-transcript">
+    <strong>{t('inbox.transcript')}</strong>
+    <span id={transcriptId} className={`inbox-transcript-text${canExpand && !expanded ? ' is-collapsed' : ''}`}>{text}</span>
+    {canExpand && <Button type="button" variant="quiet" className="inbox-transcript-toggle" aria-controls={transcriptId} aria-expanded={expanded} onClick={() => setExpanded((current) => !current)}>
+      {expanded ? <><ChevronUp size={14} aria-hidden="true" />{t('inboxTranscript.collapse')}</> : <><ChevronDown size={14} aria-hidden="true" />{t('inboxTranscript.expand')}</>}
+    </Button>}
+  </div>
 }
 
 type InboxPoll = { title: string; options: string[]; resultsStatus?: 'pending' | 'available' | 'unsupported' | 'failed' | 'unavailable'; results?: { updatedAt: string; options: Array<{ name: string; count: number; voters: Array<{ id: string; name: string | null; phone: string | null }> }> } }

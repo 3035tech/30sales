@@ -231,7 +231,7 @@
 }
 
 .inbox-transcript{padding:8px 10px;border-left:2px solid var(--brand-primary,#287b51);background:rgba(40,123,81,.06);border-radius:0 6px 6px 0;white-space:pre-wrap;overflow-wrap:anywhere}.inbox-transcript strong{display:block;margin-bottom:3px;font-size:var(--font-size-xs)}
-.inbox-transcript-text{display:block}.inbox-transcript-text.is-collapsed{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden}.inbox-transcript-toggle{min-height:30px;margin:3px 0 0;padding:4px 0;font-size:var(--font-size-xs);color:var(--brand-primary,#287b51);gap:4px;text-align:left}
+.inbox-transcript-text{display:block}.inbox-transcript-text.is-collapsed{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.inbox-transcript-toggle{min-height:30px;margin:3px 0 0;padding:4px 0;font-size:var(--font-size-xs);color:var(--brand-primary,#287b51);gap:4px;text-align:left}
 .inbox-transcript-status{font-size:var(--font-size-xs);color:var(--text-muted,#687386)}.inbox-transcript-status.is-failed{border-left-color:var(--danger,#c2413b);background:rgba(194,65,59,.06);color:var(--danger,#9f302b)}
 
 .inbox-poll {

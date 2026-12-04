@@ -1,5 +1,5 @@
 import { Modal } from '../../components/ui/Modal'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, MessageSquareText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../lib/api'
@@ -84,11 +84,28 @@ export function InboxMessageBody({ text }: { text: string }) {
 export function InboxTranscript({ id, text }: { id: string; text: string }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const canExpand = text.length > 60
+  const [canExpand, setCanExpand] = useState(false)
+  const textRef = useRef<HTMLSpanElement>(null)
   const transcriptId = `inbox-transcript-${id}`
+  useLayoutEffect(() => {
+    if (expanded) return
+    const element = textRef.current
+    if (!element) return
+    const measureOverflow = () => {
+      if (element.clientWidth > 0) setCanExpand(element.scrollWidth > element.clientWidth + 1)
+    }
+    measureOverflow()
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measureOverflow)
+      observer.observe(element)
+      return () => observer.disconnect()
+    }
+    window.addEventListener('resize', measureOverflow)
+    return () => window.removeEventListener('resize', measureOverflow)
+  }, [expanded, text])
   return <div className="inbox-transcript">
     <strong>{t('inbox.transcript')}</strong>
-    <span id={transcriptId} className={`inbox-transcript-text${canExpand && !expanded ? ' is-collapsed' : ''}`}>{text}</span>
+    <span ref={textRef} id={transcriptId} className={`inbox-transcript-text${expanded ? '' : ' is-collapsed'}`}>{text}</span>
     {canExpand && <Button type="button" variant="quiet" className="inbox-transcript-toggle" aria-controls={transcriptId} aria-expanded={expanded} onClick={() => setExpanded((current) => !current)}>
       {expanded ? <><ChevronUp size={14} aria-hidden="true" />{t('inboxTranscript.collapse')}</> : <><ChevronDown size={14} aria-hidden="true" />{t('inboxTranscript.expand')}</>}
     </Button>}

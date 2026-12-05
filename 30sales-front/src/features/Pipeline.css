@@ -68,9 +68,14 @@
 .opportunity-proposal-form-heading { display: grid; gap: 0.25rem; }
 .opportunity-proposal-form-heading strong { color: #1e293b; font-size: var(--font-size-sm); }
 .opportunity-proposal-form-heading span,.opportunity-proposal-file-label small { color: #64748b; font-size: var(--font-size-xs); }
+.opportunity-proposal-fields { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(100px,.65fr) minmax(0,.9fr) minmax(0,1.15fr); align-items: start; gap: 12px; }
+.opportunity-proposal-fields>label { display: grid; min-width: 0; gap: 0.35rem; color: #334155; font-size: var(--font-size-sm); line-height: 1.4; }
+.opportunity-proposal-fields .ui-calendar-field,.opportunity-proposal-fields .ui-field-control,.opportunity-proposal-fields input,.opportunity-proposal-fields select { min-width: 0; width: 100%; }
 .opportunity-proposal-file-label { display: grid; gap: 0.4rem; color: #475569; font-size: var(--font-size-sm); font-weight: 600; }
 .opportunity-proposal-file-label input { max-width: 100%; color: #334155; font: inherit; font-size: var(--font-size-xs); }
 .opportunity-proposal-submit { justify-self: start; }
+@media(max-width:900px){.opportunity-proposal-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.opportunity-proposal-fields{grid-template-columns:minmax(0,1fr)}}
 @media (max-width: 640px) { .opportunity-proposal-row { align-items: flex-start; flex-direction: column; } .opportunity-proposal-submit { width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .opportunity-proposal-toggle svg { transition: none; } }
 

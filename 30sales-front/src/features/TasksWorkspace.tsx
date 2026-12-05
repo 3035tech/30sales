@@ -227,12 +227,6 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const leadPickerId = 'task-lead-search'
   const leadListId = 'task-lead-search-results'
   const leadResultsVisible = !selectedLead && leadQuery.trim().length >= 2
-  const openTaskFromCalendar = (selectedTaskId: string) => {
-    setPageView('list')
-    const next = new URLSearchParams(searchParams)
-    next.set('taskId', selectedTaskId)
-    setSearchParams(next, { replace: true })
-  }
   const changeBusinessLine = (nextBusinessLineId: string) => {
     setOffset(0)
     setSelectedLead(null)
@@ -338,7 +332,6 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
       businessLines={businessLines}
       businessLineId={businessLineId ?? ''}
       onRangeChange={(nextRange) => setCalendarRange(nextRange)}
-      onOpenTask={openTaskFromCalendar}
       onCreateTask={() => openCreateTask()}
       onCreateTaskAt={openCreateTask}
       onSearchChange={(value) => { setSearch(value); setOffset(0) }}

@@ -487,20 +487,22 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     const container = messagesContainerRef.current
     if (!selectedId || messagesConversationId !== selectedId || document.visibilityState !== 'visible' || !container) return
     const bounds = container.getBoundingClientRect()
-    const isAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 80
     const visibleInbound = [...container.querySelectorAll<HTMLElement>('.inbox-message[data-direction="inbound"][data-message-id]')]
       .filter((message) => { const rect = message.getBoundingClientRect(); return rect.bottom > bounds.top && rect.top < bounds.bottom })
     const lastVisible = visibleInbound.at(-1)?.dataset.messageId
     if (!lastVisible) return
-    const cursor = `${selectedId}:${lastVisible}:${isAtBottom ? 'latest' : 'visible'}`
+    const cursor = `${selectedId}:${lastVisible}`
     if (readCursorKey.current === cursor) return
     readCursorKey.current = cursor
-    // At the end of the thread, let the server advance through its newest inbound
-    // message. This also clears the unread badge when several messages arrived
-    // while the conversation was open.
-    api.inbox.markRead(selectedId, isAtBottom ? null : lastVisible).then(() => {
+    // Advance only through an inbound message present in the rendered viewport.
+    // Asking the server for its latest message could mark a concurrent arrival as read
+    // before the client has loaded or displayed it.
+    api.inbox.markRead(selectedId, lastVisible).then(() => {
       refreshAfterConversationRead(selectedId)
-    }).catch(() => { readCursorKey.current = ''; setError(t('inbox.readFailed')) })
+    }).catch(() => {
+      if (readCursorKey.current === cursor) readCursorKey.current = ''
+      if (selectedIdRef.current === selectedId) setError(t('inbox.readFailed'))
+    })
   }
   useEffect(() => {
     let active = true

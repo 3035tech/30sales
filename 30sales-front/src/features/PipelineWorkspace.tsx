@@ -411,7 +411,9 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     setActivityDetails('')
     setActivityResult('')
     setActivityOccurredAt(localDateTime())
-    openActivityForm()
+    setActiveTab(OPPORTUNITY_MODAL_TAB.history)
+    setActivityFormOpen(true)
+    setFocusActivityForm(true)
   }
   useEffect(() => {
     if (!focusActivityForm || activities === null || activeTab !== OPPORTUNITY_MODAL_TAB.history) return
@@ -628,7 +630,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     ? `${overdue ? `${t('pipeline.viewsList.overdue')} · ` : ''}${opportunity.nextAction ?? t('pipeline.actionMissing')} · ${formatDate(opportunity.nextActionAt)}`
     : t('pipeline.actionMissing')
   return <>
-    <article className={`opportunity-card opportunity-card-compact${overdue ? ' at-risk' : ''}`} draggable={opportunity.canUpdate && !terminal(opportunity.stage)} onDragStart={(event) => { const card = event.currentTarget; const rect = card.getBoundingClientRect(); const ghost = card.cloneNode(true) as HTMLElement; ghost.style.cssText = `position:fixed;top:-1000px;left:-1000px;width:${rect.width}px;transform:rotate(-2deg) scale(1.03);box-shadow:0 18px 36px #0f172a35;border-radius:10px;opacity:.98`; document.body.append(ghost); event.dataTransfer.setDragImage(ghost, Math.min(36, rect.width / 2), 24); window.setTimeout(() => ghost.remove(), 0); card.classList.add('is-dragging'); event.dataTransfer.setData('text/opportunity-id', opportunity.id); event.dataTransfer.effectAllowed = 'move' }} onDragEnd={(event) => event.currentTarget.classList.remove('is-dragging')}>
+    <article className={`opportunity-card opportunity-card-compact${overdue ? ' at-risk' : ''}`} draggable={opportunity.canUpdate && !terminal(opportunity.stage)} onDragStart={(event) => { if ((event.target as HTMLElement).closest('button')) { event.preventDefault(); return } const card = event.currentTarget; const rect = card.getBoundingClientRect(); const ghost = card.cloneNode(true) as HTMLElement; ghost.style.cssText = `position:fixed;top:-1000px;left:-1000px;width:${rect.width}px;transform:rotate(-2deg) scale(1.03);box-shadow:0 18px 36px #0f172a35;border-radius:10px;opacity:.98`; document.body.append(ghost); event.dataTransfer.setDragImage(ghost, Math.min(36, rect.width / 2), 24); window.setTimeout(() => ghost.remove(), 0); card.classList.add('is-dragging'); event.dataTransfer.setData('text/opportunity-id', opportunity.id); event.dataTransfer.effectAllowed = 'move' }} onDragEnd={(event) => event.currentTarget.classList.remove('is-dragging')}>
       <Button type="button" className="opportunity-card-open" onClick={() => setOpen(true)}>
         <span className="opportunity-card-top"><strong>{opportunityName}</strong>{stale && <span className="stale-flag">{t('pipeline.stale')}</span>}</span>
         <span className="opportunity-card-compact-meta">{[accountName, contactName ?? t('pipelineWorklist.unknownContact')].filter(Boolean).join(' · ')}</span>
@@ -639,6 +641,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
           <span>{nextActionLabel}</span>
         </span>
       </Button>
+      {opportunity.canUpdate && <IconButton className="opportunity-card-log-activity" label={t('pipeline.logActivity')} onClick={() => { setOpen(true); setActiveTab(OPPORTUNITY_MODAL_TAB.history); setQuickActivityMode(false); setActivityFormOpen(false) }}><MessageSquarePlus size={15} aria-hidden="true" /></IconButton>}
     </article>
     <Modal open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); if (!nextOpen) { setPendingDropKey(null); setEditing(false); setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setActiveTab(OPPORTUNITY_MODAL_TAB.overview) } }} title={opportunityName} description={modalDescription || undefined} closeLabel={t('common.close')} className="pipeline-opportunity-modal">
       {pendingDropKey && <p className="pipeline-drop-confirmation">{t('pipeline.dropConfirmation', { stage: availableStages.find((item) => item.key === pendingDropKey)?.name ?? t(`opportunityStages.${targetStage}`) })}</p>}

@@ -508,7 +508,7 @@ export default function App() {
               : page === 'reports' && current?.activeOrganizationId ? <FunnelReportWorkspace organizationId={current.activeOrganizationId} canManageActivity={activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managementRole) => managementRole === role))} />
                 : page === 'audit' ? <AuditWorkspace />
                   : page === 'imports' ? <ImportsWorkspace />
-            : <TodayWorkspace userId={current.user.id} navigate={navigateToPage} />}
+            : <TodayWorkspace userId={current.user.id} navigate={navigateToPage} allowedPages={current.platformOrganizationContext ? Object.keys(pagePaths) as Page[] : allowedPages} />}
         </Suspense>
         </div>
       </div>

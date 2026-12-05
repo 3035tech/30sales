@@ -359,7 +359,7 @@
 
 @media (max-width: 760px) {
   .business-line-context {
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
   .business-line-context > label {
@@ -367,12 +367,12 @@
   }
 
   .business-line-context .ui-select-field {
-    grid-column: 1 / -1;
+    grid-column: 2 / -1;
     grid-row: 2;
   }
 
   .business-line-context-count {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 1;
     justify-self: end;
   }
@@ -420,15 +420,20 @@
   }
 
   .business-line-setup-steps li {
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    align-items: start;
+    column-gap: 10px;
   }
 
   .business-line-setup-steps li > span:nth-child(2) {
-    min-width: calc(100% - 42px);
+    min-width: 0;
     line-height: 1.4;
   }
 
   .business-line-setup-steps li > button {
-    margin-left: 32px;
+    grid-column: 2;
+    justify-self: start;
+    margin: 4px 0 0;
   }
 }

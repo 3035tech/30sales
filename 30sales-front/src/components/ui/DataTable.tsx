@@ -37,6 +37,8 @@ export function DataTable<T, SortKey extends string>({ rows, columns, getRowId, 
   const firstItem = pagination.total === 0 ? 0 : pagination.offset + 1
   const lastItem = Math.min(pagination.offset + pagination.limit, pagination.total)
   const pageCount = Math.max(1, Math.ceil(pagination.total / pagination.limit))
+  const sortableColumns = columns.filter((column) => column.sortable !== false)
+  const selectedSortColumn = sortableColumns.find((column) => column.id === sort.key) ?? sortableColumns[0]
 
   const changeSort = (key: SortKey) => {
     const direction = sort.key === key && sort.direction === 'asc' ? 'desc' : 'asc'
@@ -45,6 +47,7 @@ export function DataTable<T, SortKey extends string>({ rows, columns, getRowId, 
 
   return <div className="data-table" aria-busy={loading}>
     {filters && <div className="data-table-filters">{filters}</div>}
+    {selectedSortColumn && <div className="data-table-mobile-sort"><label><span>{t('table.sortColumn')}</span><SelectField value={selectedSortColumn.id} disabled={loading} aria-label={t('table.sortBy', { column: selectedSortColumn.label, direction: t(`table.${sort.direction}`) })} onChange={(event) => { const selected = sortableColumns.find((column) => column.id === event.target.value); if (selected && selected.id !== sort.key) onSortChange(selected.id, 'asc') }}>{sortableColumns.map((column) => <option key={column.key ?? column.id} value={column.id}>{column.label}</option>)}</SelectField></label><Button type="button" className="data-table-mobile-sort-direction" disabled={loading} onClick={() => changeSort(selectedSortColumn.id)} aria-label={t('table.sortBy', { column: selectedSortColumn.label, direction: t(`table.${sort.direction === 'asc' ? 'desc' : 'asc'}`) })}>{sort.direction === 'asc' ? <ArrowUp size={15} aria-hidden="true" /> : <ArrowDown size={15} aria-hidden="true" />}</Button></div>}
     {loading && rows.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
     <p id={scrollHintId} className="table-scroll-hint">{t('table.scrollHint')}</p>
     <div className="data-table-scroll" role="region" tabIndex={0} aria-label={t('table.scrollRegion')} aria-describedby={scrollHintId}><table>
@@ -55,7 +58,7 @@ export function DataTable<T, SortKey extends string>({ rows, columns, getRowId, 
         return <th key={column.key ?? column.id} className={column.className} scope="col" aria-sort={column.sortable === false ? undefined : ariaSort}>{column.sortable === false ? column.label : <Button className="data-table-sort" type="button" disabled={loading} onClick={() => changeSort(column.id)} aria-label={t('table.sortBy', { column: column.label, direction: t(`table.${sort.direction}`) })}>{column.label}<SortIcon size={14} aria-hidden="true" /></Button>}</th>
       })}</tr></thead>
       <tbody>
-        {loading && rows.length === 0 ? <tr><td colSpan={columns.length} className="data-table-state"><WorkspaceState kind="loading" compact message={t('common.loading')} /></td></tr> : rows.length === 0 ? <tr><td colSpan={columns.length} className="data-table-state"><WorkspaceState kind={emptyStateKind} showIcon={false} compact>{emptyState}</WorkspaceState></td></tr> : rows.map((row) => <tr key={getRowId(row)}>{columns.map((column) => <td key={column.key ?? column.id} className={column.className}>{column.render(row)}</td>)}</tr>)}
+        {loading && rows.length === 0 ? <tr><td colSpan={columns.length} className="data-table-state"><WorkspaceState kind="loading" compact message={t('common.loading')} /></td></tr> : rows.length === 0 ? <tr><td colSpan={columns.length} className="data-table-state"><WorkspaceState kind={emptyStateKind} showIcon={false} compact>{emptyState}</WorkspaceState></td></tr> : rows.map((row) => <tr key={getRowId(row)}>{columns.map((column) => <td key={column.key ?? column.id} className={column.className} data-label={column.label} data-actions={column.key === 'actions' || column.id === 'actions' ? 'true' : undefined} aria-label={column.label}>{column.render(row)}</td>)}</tr>)}
       </tbody>
     </table></div>
     <footer className="data-table-footer">

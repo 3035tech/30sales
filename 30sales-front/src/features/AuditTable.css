@@ -17,3 +17,8 @@
 .audit-modal-correlation { display: grid; gap: 5px; margin: 16px 0 0; color: #64748b; font-size: var(--font-size-xs); }
 .audit-modal-correlation code { overflow-wrap: anywhere; }
 @media(max-width:640px) { .audit-change-columns { grid-template-columns: 1fr; }.audit-change-columns pre { max-height: 28vh; } }
+@media(max-width:600px) {
+  .audit-record,.audit-details { min-width: 0; max-width: none; }
+  .audit-record code,.audit-correlation code { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+  .audit-details > p { display: grid; gap: 3px; }
+}

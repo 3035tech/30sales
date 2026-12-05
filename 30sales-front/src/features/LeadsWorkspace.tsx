@@ -162,6 +162,7 @@ export function LeadsWorkspace({ initialSearch = '', onSearchInbox, onOpenInbox,
     setStartConversationLoading(true); setStartConversationError('')
     try {
       const result = await api.inbox.startFromLead(startConversationLead.id, startConversationChannelId)
+      notifySystemAlert(SYSTEM_ALERT_KIND.info, t(result.existing ? 'leads.startConversationExisting' : 'leads.startConversationCreated'))
       setStartConversationLead(null); setRefreshVersion((version) => version + 1); onOpenInbox(result.conversationId)
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : ''
@@ -427,7 +428,7 @@ export function LeadsWorkspace({ initialSearch = '', onSearchInbox, onOpenInbox,
     { id: 'segment', label: t('accounts.columns.segment'), render: (lead) => lead.accountSegmentName ?? t('accounts.unsegmented') },
     { id: 'status', label: t('common.status'), render: (lead) => <span className={`lead-status-value status-${lead.status}`}>{t(`leadStatuses.${lead.status}`)}</span> },
     { id: 'assignedTo', label: t('leadAssignment.assignee'), render: (lead) => <span className="lead-assignee-value">{lead.assignedToName ?? t('leadAssignment.unassigned')}</span> },
-    { id: 'nextActionAt', label: t('leads.nextAction'), render: (lead) => lead.nextActionAt ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(lead.nextActionAt)) : t('leads.noNextAction') },
+    { id: 'nextActionAt', label: t('leads.nextAction'), className: 'lead-next-action-column', render: (lead) => { const overdue = Boolean(lead.nextActionAt && new Date(lead.nextActionAt).getTime() < Date.now()); return lead.nextActionAt ? <span className={`lead-next-action${overdue ? ' is-overdue' : ''}`}><strong>{lead.nextActionTitle ?? t('leads.scheduledAction')}</strong><small className={overdue ? 'is-overdue' : ''}>{overdue ? `${t('leads.overdueAction')} · ` : ''}{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(lead.nextActionAt))}</small></span> : <span className="lead-next-action is-missing">{t('leads.noNextAction')}</span> } },
     { id: 'createdAt', label: t('leads.created'), render: (lead) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(lead.createdAt)) },
     { id: 'createdAt', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'lead-actions-column', render: (lead) => { const phoneDigits = lead.phone?.replace(/\D/g, '') ?? ''; const hasUsablePhone = phoneDigits.length >= 8 && phoneDigits.length <= 15; return <div className="lead-row-actions">{hasUsablePhone && <><IconButton className="lead-start-conversation" label={t('leads.startConversationFor', { company: lead.accountName })} onClick={() => void openStartConversation(lead)}><MessageCirclePlus size={15} /></IconButton><IconButton label={t('leads.openInboxFor', { company: lead.accountName, phone: lead.phone ?? '' })} onClick={() => onSearchInbox(lead.phone ?? '')}><MessageSquareText size={15} /></IconButton></>}<IconButton label={t('leadContacts.manage')} onClick={() => void openContacts(lead)}><Users size={15} /></IconButton><IconButton label={t('sdrReadiness.reviewFor', { company: lead.accountName })} onClick={() => void reviewSdrReadiness(lead)}><Bot size={15} /></IconButton>{isPlatformAdmin && <IconButton label={t('leads.deleteAction', { company: lead.accountName })} onClick={() => setLeadToDelete(lead)}><Trash2 size={15} /></IconButton>}</div> } },
   ]
@@ -467,7 +468,7 @@ export function LeadsWorkspace({ initialSearch = '', onSearchInbox, onOpenInbox,
       {startConversationLoading && startConversationChannels.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : <form className="lead-start-conversation-form" onSubmit={(event) => void startConversation(event)}>
         <p className="lead-start-conversation-contact"><strong>{startConversationLead?.contactName || startConversationLead?.accountName}</strong><span>{startConversationLead?.phone}</span></p>
         {startConversationChannels.length === 0 ? <WorkspaceState kind="empty" compact message={t('leads.startConversationNoChannels')} /> : <label>{t('leads.startConversationChannel')}<SelectField value={startConversationChannelId} onChange={(event) => setStartConversationChannelId(event.target.value)} required>{startConversationChannels.map((channel) => <option key={channel.id} value={channel.id}>{channel.displayName} · {channel.phoneNumber}</option>)}</SelectField></label>}
-        <p className="form-hint">{t('leads.startConversationOwnerHint')}</p>
+        <p className="lead-start-conversation-outcome">{t('leads.startConversationOwnerHint')}</p>
         {startConversationError && <p className="form-error" role="alert">{startConversationError}</p>}
         <Button type="submit" className="primary" disabled={!startConversationChannelId || startConversationLoading}><MessageCirclePlus size={16} />{startConversationLoading ? t('common.loading') : t('leads.startConversationAction')}</Button>
       </form>}

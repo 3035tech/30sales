@@ -221,13 +221,14 @@ function CompactOpportunityRow({ opportunity, columns, stageLabel, assignableClo
   const amountLabel = numericAmount !== null ? new Intl.NumberFormat(i18n.language, { style: 'currency', currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : 'BRL', maximumFractionDigits: 0 }).format(numericAmount) : null
   const activitySubject = displayValue(opportunity.lastActivity?.subject)
   const activityResult = displayValue(opportunity.lastActivity?.result)
+  const actionOverdue = Boolean(opportunity.nextActionAt && new Date(opportunity.nextActionAt).getTime() < Date.now() && !terminal(opportunity.stage))
   return <tr>
     <td data-label={columns[0].title}><details className="pipeline-compact-details" onToggle={(event) => setExpanded(event.currentTarget.open)}><summary><span>{displayValue(opportunity.name) ?? t('pipeline.unknownOpportunity')}</span>{amountLabel && <small className="pipeline-compact-value">{amountLabel}</small>}</summary>{expanded && <div className="pipeline-compact-expanded"><OpportunityCard opportunity={opportunity} stages={stages} pipelines={pipelines} canManagePipeline={canManagePipeline} assignableClosers={assignableClosers} onUpdated={onUpdated} /></div>}</details></td>
     <td data-label={columns[1].title}>{displayValue(opportunity.accountName) ?? '—'}</td>
     <td data-label={columns[2].title}><span className="pipeline-compact-contact">{displayValue(opportunity.contactName) ?? t('pipelineWorklist.unknownContact')}</span><OpportunityContactLinks email={opportunity.contactEmail} phone={opportunity.contactPhone} emailLabel={t('pipeline.contactEmailLink', { email: displayValue(opportunity.contactEmail) ?? '' })} phoneLabel={t('pipeline.contactPhoneLink', { phone: displayValue(opportunity.contactPhone) ?? '' })} /></td>
     <td data-label={columns[3].title}><span className={opportunity.stage === 'won' ? 'pipeline-stage-pill won' : opportunity.stage === 'lost' ? 'pipeline-stage-pill lost' : 'pipeline-stage-pill'}>{stageLabel}</span></td>
     <td data-label={columns[4].title}>{displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner')}</td>
-    <td data-label={columns[5].title}><span className={opportunity.nextActionAt && new Date(opportunity.nextActionAt).getTime() < Date.now() ? 'pipeline-overdue-text' : ''}>{displayValue(opportunity.nextAction) ?? t('pipeline.actionMissing')}</span><small className="pipeline-compact-secondary">{dateLabel(opportunity.nextActionAt)}</small><small className="pipeline-compact-secondary">{opportunity.lastActivity ? `${t(`activityTypes.${opportunity.lastActivity.type}`)}${activitySubject ? ` · ${activitySubject}` : ''} · ${new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(opportunity.lastActivity.occurredAt))}` : t('pipeline.noInteractions')}</small>{activityResult && <small className="pipeline-compact-secondary">{t('pipeline.activityResult')}: {activityResult}</small>}</td>
+    <td data-label={columns[5].title}><span className={actionOverdue ? 'pipeline-overdue-text' : ''}>{displayValue(opportunity.nextAction) ?? t('pipeline.actionMissing')}</span><small className={`pipeline-compact-secondary${actionOverdue ? ' pipeline-overdue-text' : ''}`}>{actionOverdue ? `${t('pipeline.viewsList.overdue')} · ` : ''}{dateLabel(opportunity.nextActionAt)}</small><small className="pipeline-compact-secondary">{opportunity.lastActivity ? `${t(`activityTypes.${opportunity.lastActivity.type}`)}${activitySubject ? ` · ${activitySubject}` : ''} · ${new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(opportunity.lastActivity.occurredAt))}` : t('pipeline.noInteractions')}</small>{activityResult && <small className="pipeline-compact-secondary">{t('pipeline.activityResult')}: {activityResult}</small>}</td>
   </tr>
 }
 
@@ -327,6 +328,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const [timelineRail, setTimelineRail] = useState<{ top: number; height: number } | null>(null)
   const timelineListRef = useRef<HTMLOListElement>(null)
   const [activityFormOpen, setActivityFormOpen] = useState(false)
+  const [quickActivityMode, setQuickActivityMode] = useState(false)
   const [focusActivityForm, setFocusActivityForm] = useState(false)
   const activityFormRef = useRef<HTMLFormElement>(null)
   const [activityType, setActivityType] = useState<ActivityType>('call')
@@ -388,9 +390,19 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     if (open && activeTab === OPPORTUNITY_MODAL_TAB.history && (history === null || activities === null) && !timelineLoading && !timelineError) void loadTimeline()
   }, [activeTab, activities, history, loadTimeline, open, timelineError, timelineLoading])
   const openActivityForm = () => {
+    setQuickActivityMode(false)
     setActiveTab(OPPORTUNITY_MODAL_TAB.history)
     setActivityFormOpen(true)
     setFocusActivityForm(true)
+  }
+  const openQuickActivity = (type: ActivityType, subject: string) => {
+    setQuickActivityMode(true)
+    setActivityType(type)
+    setActivitySubject(subject)
+    setActivityDetails('')
+    setActivityResult('')
+    setActivityOccurredAt(localDateTime())
+    openActivityForm()
   }
   useEffect(() => {
     if (!focusActivityForm || activities === null || activeTab !== OPPORTUNITY_MODAL_TAB.history) return
@@ -402,12 +414,12 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     event.preventDefault(); setActivitySaving(true); setError('')
     try {
       const activity = await api.opportunities.activities.create(opportunity.id, { type: activityType, subject: activitySubject.trim(), details: activityDetails.trim() || undefined, result: activityResult.trim() || undefined, occurredAt: new Date(activityOccurredAt).toISOString() })
-      setActivities((current) => [activity, ...(current ?? [])]); setActivitySubject(''); setActivityDetails(''); setActivityResult(''); setActivityOccurredAt(localDateTime()); setActivityFormOpen(false); onUpdated()
+      setActivities((current) => [activity, ...(current ?? [])]); setActivitySubject(''); setActivityDetails(''); setActivityResult(''); setActivityOccurredAt(localDateTime()); setActivityFormOpen(false); setQuickActivityMode(false); onUpdated()
     } catch { setError(t('errors.createActivity')) }
     finally { setActivitySaving(false) }
   }
   const cancelActivityForm = () => {
-    setActivitySubject(''); setActivityDetails(''); setActivityResult(''); setActivityOccurredAt(localDateTime()); setActivityFormOpen(false)
+    setActivitySubject(''); setActivityDetails(''); setActivityResult(''); setActivityOccurredAt(localDateTime()); setActivityFormOpen(false); setQuickActivityMode(false)
   }
   const deleteActivity = async () => {
     if (!activityToDelete) return
@@ -523,10 +535,15 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     </form> : null
   const timelineContent = activities !== null && <div className="opportunity-timeline">
       {opportunity.canUpdate && <>
-        <Button className="opportunity-edit opportunity-log-activity" aria-expanded={activityFormOpen} onClick={() => setActivityFormOpen((current) => !current)}><MessageSquarePlus size={14} />{t('pipeline.logActivity')}</Button>
+        <Button className="opportunity-edit opportunity-log-activity" aria-expanded={activityFormOpen} onClick={() => { if (activityFormOpen) cancelActivityForm(); else openActivityForm() }}><MessageSquarePlus size={14} />{t('pipeline.logActivity')}</Button>
+        <div className="pipeline-quick-activities" role="group" aria-label={t('pipeline.quickActivities')}>
+          <Button type="button" onClick={() => openQuickActivity('call', t('pipeline.quickCall'))}><Phone size={14} />{t('pipeline.quickCall')}</Button>
+          <Button type="button" onClick={() => openQuickActivity('meeting', t('pipeline.quickMeeting'))}><CalendarClock size={14} />{t('pipeline.quickMeeting')}</Button>
+          <Button type="button" onClick={() => openQuickActivity('message', t('pipeline.quickMessage'))}><Mail size={14} />{t('pipeline.quickMessage')}</Button>
+        </div>
         {activityFormOpen && <form ref={activityFormRef} className="activity-form" onSubmit={submitActivity}>
         <strong>{t('pipeline.logActivity')}</strong>
-      <div className="activity-form-fields"><label>{t('pipeline.activityType')}<SelectField value={activityType} onChange={(event) => { if (isActivityType(event.target.value)) setActivityType(event.target.value) }}>{activityTypes.map((type) => <option key={type} value={type}>{t(`activityTypes.${type}`)}</option>)}</SelectField></label><label>{t('pipeline.activitySubject')}<TextField value={activitySubject} onChange={(event) => setActivitySubject(event.target.value)} minLength={2} maxLength={240} required /></label><label>{t('pipeline.occurredAt')}<CalendarField mode="datetime-local" value={activityOccurredAt} onValueChange={(value) => setActivityOccurredAt(value)} required /></label><label>{t('pipeline.activityResult')}<TextField value={activityResult} onChange={(event) => setActivityResult(event.target.value)} maxLength={1000} /></label><label className="activity-details-field">{t('pipeline.activityDetails')}<TextareaField value={activityDetails} onChange={(event) => setActivityDetails(event.target.value)} maxLength={5000} /></label></div>
+      <div className={`activity-form-fields${quickActivityMode ? ' is-quick' : ''}`}>{!quickActivityMode && <label>{t('pipeline.activityType')}<SelectField value={activityType} onChange={(event) => { if (isActivityType(event.target.value)) setActivityType(event.target.value) }}>{activityTypes.map((type) => <option key={type} value={type}>{t(`activityTypes.${type}`)}</option>)}</SelectField></label>}<label>{t('pipeline.activitySubject')}<TextField value={activitySubject} onChange={(event) => setActivitySubject(event.target.value)} minLength={2} maxLength={240} required /></label>{!quickActivityMode && <label>{t('pipeline.occurredAt')}<CalendarField mode="datetime-local" value={activityOccurredAt} onValueChange={(value) => setActivityOccurredAt(value)} required /></label>}<label>{t('pipeline.activityResult')}<TextField value={activityResult} onChange={(event) => setActivityResult(event.target.value)} maxLength={1000} required={quickActivityMode} /></label>{!quickActivityMode && <label className="activity-details-field">{t('pipeline.activityDetails')}<TextareaField value={activityDetails} onChange={(event) => setActivityDetails(event.target.value)} maxLength={5000} /></label>}</div>
         {error && <p className="error">{error}</p>}<div className="activity-form-actions"><Button type="button" disabled={activitySaving} onClick={cancelActivityForm}>{t('common.cancel')}</Button><Button className="primary" disabled={activitySaving}>{activitySaving ? t('common.saving') : t('pipeline.saveActivity')}</Button></div>
       </form>}
       </>}
@@ -572,8 +589,9 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
       <Button type="button" className="opportunity-card-open" onClick={() => setOpen(true)} aria-label={t('pipeline.openOpportunity', { name: opportunityName })}>
         <span className="opportunity-card-top"><strong>{opportunityName}</strong>{stale && <span className="stale-flag">{t('pipeline.stale')}</span>}</span>
         <span className="opportunity-card-compact-meta">{[accountName, contactName ?? t('pipelineWorklist.unknownContact')].filter(Boolean).join(' · ')}</span>
+        <span className="opportunity-card-owner"><UserRound size={12} aria-hidden="true" />{opportunity.ownerName ?? t('pipeline.unassignedOwner')}</span>
         <span className="opportunity-card-compact-footer"><span className="pipeline-stage-pill">{stageLabel}</span>{amountLabel && <strong className="opportunity-value">{amountLabel}</strong>}</span>
-        <span className={`opportunity-card-compact-action${overdue || !opportunity.nextActionAt ? ' overdue' : ''}`}>{opportunity.nextActionAt ? `${opportunity.nextAction ?? t('pipeline.actionMissing')} · ${formatDate(opportunity.nextActionAt)}` : t('pipeline.actionMissing')}</span>
+        <span className={`opportunity-card-compact-action${overdue || !opportunity.nextActionAt ? ' overdue' : ''}`}>{opportunity.nextActionAt ? `${overdue ? `${t('pipeline.viewsList.overdue')} · ` : ''}${opportunity.nextAction ?? t('pipeline.actionMissing')} · ${formatDate(opportunity.nextActionAt)}` : t('pipeline.actionMissing')}</span>
       </Button>
     </article>
     <Modal open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); if (!nextOpen) { setPendingDropKey(null); setEditing(false); setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setActiveTab(OPPORTUNITY_MODAL_TAB.overview) } }} title={opportunityName} description={modalDescription || undefined} closeLabel={t('common.close')} className="pipeline-opportunity-modal">

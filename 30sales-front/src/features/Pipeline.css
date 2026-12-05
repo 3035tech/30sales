@@ -287,3 +287,16 @@
 .opportunity-modal-panel .ui-calendar-trigger {
   font-size: var(--font-size-sm);
 }
+
+.opportunity-card-compact { height: 160px; min-height: 160px; max-height: 160px; }
+.opportunity-card-open { grid-template-rows: auto auto auto auto 1fr; gap: 6px; }
+.opportunity-card-owner { display: flex; min-width: 0; align-items: center; gap: 5px; overflow: hidden; color: #64748b; font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
+.opportunity-card-owner svg { flex: 0 0 auto; }
+.pipeline-quick-activities { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 10px; }
+.pipeline-quick-activities > .ui-button { min-height: 30px; padding: 5px 8px; font-size: var(--font-size-xs); }
+.pipeline-quick-activities > .ui-button svg { flex: 0 0 auto; }
+@media (max-width: 640px) {
+  .opportunity-card-compact { height: 158px; min-height: 158px; max-height: 158px; }
+  .pipeline-quick-activities { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 3px; }
+  .pipeline-quick-activities > .ui-button { flex: 0 0 auto; }
+}

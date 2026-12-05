@@ -45,8 +45,8 @@ function mapDuplicates(rows: DuplicateRow[], input: LeadDuplicateCheckDto): Lead
   }))
 }
 
-function mapLead(row: { leadId: string; accountId: string; accountName: string; accountSegmentId: string | null; accountSegmentName: string | null; accountMarketSegment: LeadRecordDto['accountMarketSegment']; accountStudentCount: number | null; contactName: string | null; email: string | null; phone: string | null; source: string; status: LeadRecordDto['status']; lastContactedAt: Date | null; nextActionAt: Date | null; createdAt: Date; updatedAt: Date; assignedToUserId: string | null; assignedToName: string | null; businessLineId?: string | null }): LeadRecordDto {
-  return new LeadRecordDto(row.leadId, row.accountId, row.accountName, row.accountSegmentId, row.accountSegmentName, row.accountMarketSegment, row.accountStudentCount, row.contactName, row.email, row.phone, row.source, row.status, row.lastContactedAt?.toISOString() ?? null, row.nextActionAt?.toISOString() ?? null, row.createdAt.toISOString(), row.updatedAt.toISOString(), row.assignedToUserId, row.assignedToName, row.businessLineId ?? null);
+function mapLead(row: { leadId: string; accountId: string; accountName: string; accountSegmentId: string | null; accountSegmentName: string | null; accountMarketSegment: LeadRecordDto['accountMarketSegment']; accountStudentCount: number | null; contactName: string | null; email: string | null; phone: string | null; source: string; status: LeadRecordDto['status']; lastContactedAt: Date | null; nextActionAt: Date | null; createdAt: Date; updatedAt: Date; assignedToUserId: string | null; assignedToName: string | null; businessLineId?: string | null; nextActionTitle?: string | null }): LeadRecordDto {
+  return new LeadRecordDto(row.leadId, row.accountId, row.accountName, row.accountSegmentId, row.accountSegmentName, row.accountMarketSegment, row.accountStudentCount, row.contactName, row.email, row.phone, row.source, row.status, row.lastContactedAt?.toISOString() ?? null, row.nextActionAt?.toISOString() ?? null, row.createdAt.toISOString(), row.updatedAt.toISOString(), row.assignedToUserId, row.assignedToName, row.businessLineId ?? null, row.nextActionTitle ?? null);
 }
 function leadAccessCondition(access: LeadRepositoryAccessDto): SQL | undefined {
   if (access.canManageAll) return undefined;
@@ -354,11 +354,15 @@ export class LeadsRepository {
       createdAt: leads.createdAt,
     }[input.query.sortBy];
     const direction = input.query.sortDirection === 'asc' ? asc(sortColumn) : desc(sortColumn);
-    const base = database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
+    const nextTask = database.selectDistinctOn([tasks.organizationId, tasks.leadId], { organizationId: tasks.organizationId, leadId: tasks.leadId, title: tasks.title }).from(tasks)
+      .where(and(eq(tasks.organizationId, input.organizationId), eq(tasks.status, 'open')))
+      .orderBy(tasks.organizationId, tasks.leadId, asc(tasks.dueAt), asc(tasks.createdAt)).as('next_task');
+    const base = database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, nextActionTitle: nextTask.title, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
       .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
       .leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId)))
       .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
-      .leftJoin(authUser, eq(authUser.id, leads.assignedToUserId)).where(where);
+      .leftJoin(authUser, eq(authUser.id, leads.assignedToUserId))
+      .leftJoin(nextTask, and(eq(nextTask.organizationId, leads.organizationId), eq(nextTask.leadId, leads.id))).where(where);
     const [rows, totals] = await Promise.all([
       base.orderBy(direction, asc(leads.id)).limit(input.query.limit).offset(input.query.offset),
       database.select({ total: count() }).from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId))).leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId))).leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId))).where(where),

@@ -55,6 +55,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [messageSearchDraft, setMessageSearchDraft] = useState('')
   const [messageSearch, setMessageSearch] = useState('')
   const [messageDraft, setMessageDraft] = useState('')
+  const [quickRepliesOpen, setQuickRepliesOpen] = useState(false)
   const [replyTarget, setReplyTarget] = useState<MessageDto | null>(null)
   const [reactionBusyMessageId, setReactionBusyMessageId] = useState('')
   const [copiedMessageId, setCopiedMessageId] = useState('')
@@ -104,8 +105,17 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const messageDraftRef = useRef<HTMLTextAreaElement>(null)
   const draftsByConversationRef = useRef<Map<string, string>>(new Map())
   const messageDraftLiveRef = useRef('')
+  const insertQuickReply = (reply: string) => {
+    const nextDraft = [messageDraftLiveRef.current.trimEnd(), reply].filter(Boolean).join(messageDraftLiveRef.current.trim() ? '\n\n' : '')
+    messageDraftLiveRef.current = nextDraft
+    setMessageDraft(nextDraft)
+    if (selectedId) draftsByConversationRef.current.set(selectedId, nextDraft)
+    setQuickRepliesOpen(false)
+    window.requestAnimationFrame(() => { messageDraftRef.current?.focus(); messageDraftRef.current?.setSelectionRange(nextDraft.length, nextDraft.length) })
+  }
   const composerEmojiPickerRef = useRef<HTMLDetailsElement>(null)
   const [composerMode, setComposerMode] = useState<(typeof INBOX_COMPOSER_MODES)[number]>(INBOX_COMPOSER_MODE.reply)
+  useEffect(() => { setQuickRepliesOpen(false) }, [selectedId, composerMode])
   const [tagFilter, setTagFilter] = useState('')
   const [tagDraft, setTagDraft] = useState('')
   const [tagColor, setTagColor] = useState('#dbeafe')
@@ -1086,6 +1096,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
           </div>{showScrollButton && <button type="button" className="inbox-scroll-to-bottom" aria-label={t('inbox.scrollToBottom')} onClick={() => { const c = messagesContainerRef.current; if (c) c.scrollTop = c.scrollHeight; setShowScrollButton(false); setScrollAwayCount(0) }}><ChevronDown size={17} aria-hidden="true" />{scrollAwayCount > 0 && <span className="inbox-scroll-to-bottom-badge">{scrollAwayCount}</span>}</button>}</div>
           <form className="inbox-composer" onSubmit={sendMessage}>
             <div className="inbox-composer-header"><div className="inbox-composer-modes" role="group" aria-label={t('inboxComposer.composerMode')}><Button type="button" className={composerMode === INBOX_COMPOSER_MODE.reply ? 'active reply-active' : ''} aria-pressed={composerMode === INBOX_COMPOSER_MODE.reply} onClick={() => { setComposerMode(INBOX_COMPOSER_MODE.reply); setMessageSendError(''); messageDraftRef.current?.focus() }} disabled={sendingMessage}><MessageSquareText size={15} aria-hidden="true" />{t('inboxComposer.replyMode')}</Button><Button type="button" className={composerMode === INBOX_COMPOSER_MODE.note ? 'active note-active' : ''} aria-pressed={composerMode === INBOX_COMPOSER_MODE.note} onClick={() => { setComposerMode(INBOX_COMPOSER_MODE.note); setMessageSendError(''); messageDraftRef.current?.focus() }} disabled={sendingMessage || Boolean(mediaDraft) || contactMode}><ClipboardList size={15} aria-hidden="true" />{t('inboxComposer.noteMode')}</Button></div><span className={`inbox-composer-visibility ${composerMode === INBOX_COMPOSER_MODE.note ? 'is-private' : ''}`}>{t(composerMode === INBOX_COMPOSER_MODE.note ? 'inboxComposer.noteVisibility' : 'inboxComposer.replyVisibility')}</span></div>
+            {composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-quick-replies"><Button type="button" id="inbox-quick-replies-trigger" aria-expanded={quickRepliesOpen} aria-controls="inbox-quick-reply-options" disabled={!canSend || sendingMessage || contactMode} onClick={() => setQuickRepliesOpen((open) => !open)}><Reply size={14} aria-hidden="true" />{t('inboxComposer.quickReplies')}</Button>{quickRepliesOpen && <div id="inbox-quick-reply-options" className="inbox-quick-reply-options" role="group" aria-label={t('inboxComposer.quickReplies')} onKeyDown={(event) => { if (event.key === 'Escape') { setQuickRepliesOpen(false); document.getElementById('inbox-quick-replies-trigger')?.focus() } }}>{(['intro', 'discovery', 'schedule'] as const).map((key) => <Button type="button" key={key} onClick={() => insertQuickReply(t(`inboxComposer.quickReply.${key}`))}>{t(`inboxComposer.quickReply.${key}`)}</Button>)}</div>}</div>}
             {composerMode === INBOX_COMPOSER_MODE.reply && !canSend && <p className="inbox-composer-notice" role="status">{t('inbox.replyUnavailable')}</p>}
             {composerMode === INBOX_COMPOSER_MODE.note && !canAddNote && <p className="inbox-composer-notice is-private" role="status">{t('inboxComposer.noteUnavailable')}</p>}
             {replyTarget && composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-reply-target"><span><strong>{t('inbox.replyingTo')}</strong>{replyTarget.bodyText != null ? (replyTarget.bodyText.length > 100 ? replyTarget.bodyText.slice(0, 100) + '…' : replyTarget.bodyText) : t('inbox.nonTextMessage')}</span><IconButton label={t('inbox.cancelReply')} onClick={() => setReplyTarget(null)}><X size={14} /></IconButton></div>}
@@ -1169,7 +1180,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         {opportunityFacts.length > 0 && <div><strong>{t('inbox.opportunityCreation.facts')}</strong><ul>{opportunityFacts.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
         {opportunityUnknowns.length > 0 && <div><strong>{t('inbox.opportunityCreation.unknowns')}</strong><ul>{opportunityUnknowns.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
         <label>{t('inbox.opportunityCreation.nextAction')}<TextField value={opportunityNextAction} onChange={(event) => setOpportunityNextAction(event.target.value)} maxLength={500} /></label>
-        <label>{t('inbox.opportunityCreation.dueAt')}<input className="inbox-opportunity-due" type="datetime-local" value={opportunityDueAt} onChange={(event) => setOpportunityDueAt(event.target.value)} required /></label>
+        <label>{t('inbox.opportunityCreation.dueAt')}<CalendarField mode="datetime-local" value={opportunityDueAt} onValueChange={setOpportunityDueAt} required /></label>
         {opportunityError && <WorkspaceState kind="error" compact message={opportunityError} />}
         <Button type="submit" disabled={opportunitySaving || !reconcileLeadId || opportunitySummary.trim().length < 10 || opportunityNextAction.trim().length < 3 || !opportunityDueAt}>{opportunitySaving ? t('common.saving') : t('inbox.opportunityCreation.save')}</Button>
       </form>

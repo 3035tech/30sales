@@ -475,6 +475,7 @@ export class InboxRepository {
         .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, people.id), eq(leadContacts.isPrimary, true)))
         .where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, input.input.leadId))).for('update', { of: leads }).limit(1);
       if (!target) return 'not_found';
+      if (!target.businessLineId) return 'channel_unavailable';
       if (!input.canManageAll) {
         const [membership] = await transaction.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers)
           .innerJoin(authMember, and(eq(authMember.id, businessLineMembers.memberId), eq(authMember.organizationId, businessLineMembers.organizationId)))

@@ -2,7 +2,7 @@ import { Tabs } from '../components/ui/TabList'
 import { PaginationPages } from '../components/ui/PaginationPages'
 import { Button, CalendarField, IconButton, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, ListTodo, MessageSquareText, Plus, RefreshCw } from 'lucide-react'
+import { ArrowDown, ArrowUp, Building2, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, ListTodo, LoaderCircle, MessageSquareText, Phone, Plus, RefreshCw, Search, UserRound, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, type BusinessLineDto, type CampaignNoSendDateDto, type LeadDto, type TaskDto } from '../lib/api'
@@ -54,13 +54,16 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const [holidayCalendar, setHolidayCalendar] = useState<CampaignNoSendDateDto[]>([])
   const [holidayCalendarError, setHolidayCalendarError] = useState(false)
   const [leads, setLeads] = useState<LeadDto[]>([])
-  const [leadsState, setLeadsState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [leadResultTotal, setLeadResultTotal] = useState(0)
+  const [leadsState, setLeadsState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [leadQuery, setLeadQuery] = useState('')
+  const [selectedLead, setSelectedLead] = useState<LeadDto | null>(null)
+  const [activeLeadOption, setActiveLeadOption] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [createTaskOpen, setCreateTaskOpen] = useState(false)
   const [completionSaving, setCompletionSaving] = useState(false)
   const [error, setError] = useState('')
-  const [leadId, setLeadId] = useState('')
   const [title, setTitle] = useState('')
   const [taskTypeValue, setTaskTypeValue] = useState<TaskDto['type']>('general')
   const [dueAt, setDueAt] = useState('')
@@ -168,23 +171,32 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     return () => window.clearTimeout(timeout)
   }, [search])
   useEffect(() => {
+    const query = leadQuery.trim()
+    if (!createTaskOpen || query.length < 2 || selectedLead) {
+      setLeads([])
+      setLeadsState('idle')
+      return
+    }
     let active = true
     setLeadsState('loading')
-    api.leads.list({ businessLineId, limit: 100 })
-      .then((result) => { if (active) { setLeads(result); setLeadsState('ready') } })
-      .catch(() => { if (active) setLeadsState('error') })
-    return () => { active = false }
-  }, [businessLineId])
+    const timer = window.setTimeout(() => {
+      void api.leads.listPage({ businessLineId, search: query, limit: 10, offset: 0 })
+        .then((result) => { if (active) { setLeads(result.data); setLeadResultTotal(result.pagination.total); setActiveLeadOption(0); setLeadsState('ready') } })
+        .catch(() => { if (active) { setLeads([]); setLeadsState('error') } })
+    }, 250)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [businessLineId, createTaskOpen, leadQuery, selectedLead])
   useEffect(() => { if (completionTaskId) completionSelectRef.current?.focus() }, [completionTaskId])
 
   const createTask = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (!selectedLead) return
     const dueAtDate = new Date(dueAt)
     if (isNaN(dueAtDate.getTime())) return
     setSaving(true); setError('')
     try {
-      await api.tasks.create(leadId, { title: title.trim(), type: taskTypeValue, dueAt: dueAtDate.toISOString() })
-      setTitle(''); setTaskTypeValue('general'); setDueAt(''); setCreateTaskOpen(false); setOffset(0); setRefreshTick((tick) => tick + 1); setCalendarRefreshTick((tick) => tick + 1)
+      await api.tasks.create(selectedLead.id, { title: title.trim(), type: taskTypeValue, dueAt: dueAtDate.toISOString() })
+      setLeadQuery(''); setSelectedLead(null); setTitle(''); setTaskTypeValue('general'); setDueAt(''); setCreateTaskOpen(false); setOffset(0); setRefreshTick((tick) => tick + 1); setCalendarRefreshTick((tick) => tick + 1)
       notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.created'))
     } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('errors.saveTask')) }
     finally { setSaving(false) }
@@ -202,9 +214,19 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   }
   const dateLabel = (value: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
   const openCreateTask = (date?: Date) => {
+    setLeadQuery(''); setSelectedLead(null); setLeads([]); setLeadResultTotal(0); setLeadsState('idle')
     setDueAt(date ? toLocalDateTimeInput(date) : '')
     setCreateTaskOpen(true)
   }
+  const chooseLead = (lead: LeadDto) => {
+    setSelectedLead(lead)
+    setLeadQuery(`${lead.accountName}${lead.contactName ? ` — ${lead.contactName}` : ''}`)
+    setLeads([])
+    setLeadsState('idle')
+  }
+  const leadPickerId = 'task-lead-search'
+  const leadListId = 'task-lead-search-results'
+  const leadResultsVisible = !selectedLead && leadQuery.trim().length >= 2
   const openTaskFromCalendar = (selectedTaskId: string) => {
     setPageView('list')
     const next = new URLSearchParams(searchParams)
@@ -213,7 +235,8 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   }
   const changeBusinessLine = (nextBusinessLineId: string) => {
     setOffset(0)
-    setLeadId('')
+    setSelectedLead(null)
+    setLeadQuery('')
     setSearchParams((current) => {
       const next = new URLSearchParams(current)
       if (nextBusinessLineId) next.set('businessLineId', nextBusinessLineId)
@@ -239,11 +262,66 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     <Modal open={createTaskOpen} onOpenChange={setCreateTaskOpen} title={t('tasks.newTask')} description={t('tasks.newTaskHint')} closeLabel={t('common.close')} className="task-create-modal">
     <form className="task-form" onSubmit={createTask}>
       <div className="task-fields">
-        <label>{t('tasks.lead')}<SelectField value={leadId} onChange={(event) => setLeadId(event.target.value)} required disabled={leadsState !== 'ready'}><option value="">{t('tasks.chooseLead')}</option>{leads.map((lead) => <option key={lead.id} value={lead.id}>{lead.accountName}{lead.contactName ? ` — ${lead.contactName}` : ''}</option>)}</SelectField>{leadsState === 'loading' && <small aria-live="polite">{t('common.loading')}</small>}{leadsState === 'error' && <small className="ui-field-error" role="alert">{t('errors.loadLeads')}</small>}{leadsState === 'ready' && leads.length === 0 && <small>{t('tasks.noLeads')}</small>}</label>
+        <div className="task-lead-picker">
+          <label htmlFor={leadPickerId}>{t('tasks.lead')}</label>
+          <div className={`task-lead-picker-input${selectedLead ? ' has-selection' : ''}`}>
+            <Search size={16} aria-hidden="true" />
+            <TextField
+              id={leadPickerId}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={leadResultsVisible && leadsState === 'ready' && leads.length > 0}
+              aria-controls={leadResultsVisible && leadsState === 'ready' && leads.length > 0 ? leadListId : undefined}
+              aria-activedescendant={leadsState === 'ready' && leads[activeLeadOption] ? `task-lead-option-${leads[activeLeadOption].id}` : undefined}
+              value={leadQuery}
+              onChange={(event) => { setLeadQuery(event.target.value); setSelectedLead(null); setLeads([]); setLeadResultTotal(0); setActiveLeadOption(0) }}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowDown' && leadsState === 'ready' && leads.length) { event.preventDefault(); setActiveLeadOption((index) => Math.min(index + 1, leads.length - 1)) }
+                if (event.key === 'ArrowUp' && leadsState === 'ready' && leads.length) { event.preventDefault(); setActiveLeadOption((index) => Math.max(index - 1, 0)) }
+                if (event.key === 'Enter' && leadsState === 'ready' && leads[activeLeadOption] && leadResultsVisible) { event.preventDefault(); chooseLead(leads[activeLeadOption]) }
+                if (event.key === 'Escape' && leadResultsVisible) { setLeads([]); setLeadsState('idle') }
+              }}
+              maxLength={120}
+              placeholder={t('tasks.leadSearchPlaceholder')}
+              autoComplete="off"
+              required
+            />
+            {selectedLead && <IconButton className="task-lead-clear" label={t('tasks.clearLead')} onClick={() => { setSelectedLead(null); setLeadQuery(''); setLeads([]); setLeadsState('idle') }}><X size={15} aria-hidden="true" /></IconButton>}
+          </div>
+          {selectedLead && <small className="task-lead-selected">{selectedLead.businessLineId ? businessLines.find((line) => line.id === selectedLead.businessLineId)?.name : null}{selectedLead.phone ? ` · ${selectedLead.phone}` : ''}</small>}
+          {!selectedLead && leadQuery.trim().length < 2 && <small className="task-lead-hint">{t('tasks.leadSearchHint')}</small>}
+          {leadResultsVisible && <>
+            {leadsState === 'loading' && <div className="task-lead-results task-lead-result-state" role="status"><LoaderCircle size={15} aria-hidden="true" />{t('tasks.leadSearching')}</div>}
+            {leadsState === 'error' && <div className="task-lead-results task-lead-result-state is-error" role="alert">{t('errors.loadLeads')}</div>}
+            {leadsState === 'ready' && leads.length === 0 && <div className="task-lead-results task-lead-result-state">{t('tasks.leadSearchNoResults')}</div>}
+            {leadsState === 'ready' && leads.length > 0 && <div id={leadListId} className="task-lead-results" role="listbox" aria-label={t('tasks.leadSearchResults')}>
+            {leads.map((lead, index) => <Button
+              key={lead.id}
+              id={`task-lead-option-${lead.id}`}
+              type="button"
+              role="option"
+              aria-selected={index === activeLeadOption}
+              className={`task-lead-option${index === activeLeadOption ? ' is-active' : ''}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => chooseLead(lead)}
+            >
+              <span className="task-lead-option-copy">
+                <strong><Building2 size={14} aria-hidden="true" />{lead.accountName}</strong>
+                <small><UserRound size={13} aria-hidden="true" />{lead.contactName || t('tasks.noLeadContact')}</small>
+              </span>
+              <span className="task-lead-option-meta">
+                {lead.businessLineId ? businessLines.find((line) => line.id === lead.businessLineId)?.name : ''}
+                {lead.phone && <small><Phone size={12} aria-hidden="true" />{lead.phone}</small>}
+              </span>
+            </Button>)}
+            {leadsState === 'ready' && leadResultTotal > leads.length && <small className="task-lead-result-hint">{t('tasks.leadSearchRefine')}</small>}
+            </div>}
+          </>}
+        </div>
         <label>{t('tasks.action')}<TextField value={title} onChange={(event) => setTitle(event.target.value)} minLength={2} maxLength={240} placeholder={t('tasks.actionPlaceholder')} required /></label>
         <label>{t('tasks.typeLabel')}<SelectField value={taskTypeValue} onChange={(event) => setTaskTypeValue(event.target.value as TaskDto['type'])}>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField></label>
         <label>{t('tasks.dueAt')}<CalendarField mode="datetime-local" value={dueAt} onValueChange={(value) => setDueAt(value)} required /></label>
-        <Button className="primary" disabled={saving || leadsState !== 'ready' || !leads.length}>{saving ? t('common.saving') : t('tasks.addTask')}</Button>
+        <Button className="primary" disabled={saving || !selectedLead}>{saving ? t('common.saving') : t('tasks.addTask')}</Button>
       </div>
     </form>
     </Modal>

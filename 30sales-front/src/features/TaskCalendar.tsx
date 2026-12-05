@@ -1,10 +1,13 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import FullCalendar, { type CalendarRef } from '@fullcalendar/react'
+import classicThemePlugin from '@fullcalendar/react/themes/classic'
 import dayGridPlugin from '@fullcalendar/react/daygrid'
 import interactionPlugin from '@fullcalendar/react/interaction'
 import timeGridPlugin from '@fullcalendar/react/timegrid'
 import ptBrLocale from '@fullcalendar/react/locales/pt-br'
 import '@fullcalendar/react/skeleton.css'
+import '@fullcalendar/react/themes/classic/theme.css'
+import '@fullcalendar/react/themes/classic/palette.css'
 import { Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, SelectField, TextField } from '../components/ui/FormControls'
@@ -12,7 +15,7 @@ import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { TASK_TYPES, type BusinessLineDto, type CampaignNoSendDateDto, type TaskDto } from '../lib/api'
 import './TaskCalendar.css'
 
-const CALENDAR_PLUGINS = [dayGridPlugin, interactionPlugin, timeGridPlugin]
+const CALENDAR_PLUGINS = [classicThemePlugin, dayGridPlugin, interactionPlugin, timeGridPlugin]
 const TASK_CALENDAR_COLORS: Record<TaskDto['type'], string> = {
   general: '#496785',
   follow_up: '#16804a',
@@ -115,6 +118,7 @@ export function TaskCalendar({
       <span className="task-calendar-event-time">{info.timeText}</span>
       <strong>{info.event.title}</strong>
       <span className="task-calendar-event-account">{task.accountName}</span>
+      {task.businessLineName && <span className="task-calendar-event-line">{task.businessLineName}</span>}
       <span className="task-calendar-event-type">{t(`tasks.types.${task.type}`)}</span>
       {!compact && task.contactName && <span className="task-calendar-event-contact">{task.contactName}</span>}
     </div>

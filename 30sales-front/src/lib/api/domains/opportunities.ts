@@ -64,6 +64,7 @@ export const opportunitiesApi = {
       return request(`/api/v1/opportunities/summary?${search.toString()}`, opportunityPipelineSummarySchema);
     },
     transition: (id: string, input: { expectedPipelineId: string; pipelineId: string; expectedStage: OpportunityStage; expectedPipelineStageKey?: string; stage: OpportunityStage; pipelineStageKey?: string; reason?: string; nextAction?: string; nextActionAt?: string; amount?: string; currency?: string; closedAt?: string; lossReason?: string }) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/stage`, opportunitySchema, { method: 'PATCH', body: JSON.stringify(input) }),
+    updateNextAction: (id: string, input: { expectedUpdatedAt: string; nextAction: string; nextActionAt: string }) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/next-action`, z.object({ updated: z.literal(true) }), { method: 'PATCH', body: JSON.stringify(input) }),
     history: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/history`, z.array(opportunityHistorySchema)),
     conversationContexts: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/conversation-contexts`, z.array(opportunityConversationContextSchema)),
     activities: {

@@ -109,3 +109,6 @@
 .daily-monthly-table-scroll thead th{color:#64748b;font-weight:600}
 .daily-monthly-table-scroll tbody th{color:#334155;font-weight:600}
 @media(max-width:640px){.daily-monthly-controls{grid-template-columns:1fr}.daily-monthly-chart-heading{align-items:flex-start;flex-direction:column}.daily-monthly-chart-heading>strong{align-self:flex-start}}
+
+.daily-monthly-calendar-legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0 0 8px;color:#52627a;font-size:var(--font-size-xs)}.daily-monthly-calendar-legend span{display:inline-flex;align-items:center;gap:6px}.daily-monthly-calendar-legend i{width:18px;height:10px;border:1px solid #d8e4f2;border-radius:3px;background:#f1f6fc}.daily-monthly-calendar-legend i.is-saturday{border-color:#b8d5ef;background:#eaf4ff}.daily-monthly-calendar-legend i.is-sunday{border-color:#c9c5eb;background:#f0effb}.daily-monthly-calendar-legend i.is-holiday{border-color:#f2d28a;background:#fff4d6}.daily-monthly-calendar-band.is-saturday{fill:#eaf4ff;fill-opacity:.68}.daily-monthly-calendar-band.is-sunday{fill:#f0effb;fill-opacity:.72}.daily-monthly-calendar-band.is-holiday{fill:#fff0c2;fill-opacity:.72}.daily-monthly-tooltip-calendar{fill:#9a6700;font:600 var(--font-size-xs)/1.2 var(--brand-ui-font)}
+.daily-monthly-calendar-note{margin:0 0 8px;color:#9a6700;font-size:var(--font-size-xs)}

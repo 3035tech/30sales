@@ -4,8 +4,9 @@ import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
 import { accounts, activities, auditEvents, businessLineMembers, businessLines, leads, opportunities, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, userNotifications } from '../db/schema';
 import { member, user } from '../db/auth-schema';
-import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityConversationContextsQueryDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, type ProposalInputDto } from './opportunities.dto';
+import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityConversationContextsQueryDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto } from './opportunities.dto';
 import { ORGANIZATION_CLOSER_ROLES } from '../auth/authorization.constants';
+import { TERMINAL_OPPORTUNITY_STAGES } from './opportunities.constants';
 
 const owner = alias(user, 'opportunity_owner');
 const creator = alias(user, 'opportunity_creator');
@@ -317,6 +318,36 @@ export class OpportunitiesRepository {
       const [row] = await transaction.select({ id: opportunities.id, leadId: opportunities.leadId, name: opportunities.name, accountName: accounts.name, contactName: people.name, contactEmail: people.email, contactPhone: people.phone, pipelineId: opportunities.pipelineId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, pipelineStageName: customStage.name, stageChangedAt: opportunities.stageChangedAt, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, createdByType: opportunities.createdByType, createdByName: creator.name, amount: opportunities.amount, planInterest: opportunities.planInterest, sourceOrigin: opportunities.sourceOrigin, currency: opportunities.currency, closedAt: opportunities.closedAt, lossReason: opportunities.lossReason, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt, createdAt: opportunities.createdAt, updatedAt: opportunities.updatedAt })
         .from(opportunities).innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId))).leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId))).leftJoin(customStage, and(eq(customStage.organizationId, opportunities.organizationId), eq(customStage.pipelineId, opportunities.pipelineId), eq(customStage.key, opportunities.pipelineStageKey))).leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).leftJoin(creator, eq(creator.id, opportunities.createdByUserId)).where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId))).limit(1);
       return row ? mapOpportunity(row, true) : null;
+    });
+  }
+
+  async updateNextAction(input: OpportunityNextActionUpdateRepositoryDto): Promise<true | 'terminal_opportunity' | 'changed' | null> {
+    return database.transaction(async (transaction) => {
+      const [current] = await transaction.select({ businessLineId: pipelines.businessLineId, ownerUserId: opportunities.ownerUserId, stage: opportunities.stage, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt, updatedAt: opportunities.updatedAt })
+        .from(opportunities).leftJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+        .where(and(eq(opportunities.organizationId, input.organizationId), eq(opportunities.id, input.opportunityId))).for('update', { of: [opportunities] }).limit(1);
+      if (!current) return null;
+      if (TERMINAL_OPPORTUNITY_STAGES.includes(current.stage)) return 'terminal_opportunity';
+      if (!input.canManageAll && (current.ownerUserId !== input.actorUserId || !await this.lockLineMembership(transaction, input.organizationId, current.businessLineId, input.actorUserId))) return null;
+      if (current.updatedAt.getTime() !== new Date(input.input.expectedUpdatedAt).getTime()) return 'changed';
+      const nextActionAt = new Date(input.input.nextActionAt);
+      if (current.nextAction === input.input.nextAction && current.nextActionAt?.getTime() === nextActionAt.getTime()) return true;
+      const [updated] = await transaction.update(opportunities)
+        .set({ nextAction: input.input.nextAction, nextActionAt, updatedAt: new Date() })
+        .where(and(eq(opportunities.organizationId, input.organizationId), eq(opportunities.id, input.opportunityId))).returning({ id: opportunities.id });
+      if (!updated) return null;
+      await transaction.insert(auditEvents).values({
+        organizationId: input.organizationId,
+        actorUserId: input.actorUserId,
+        actorType: 'user',
+        action: 'opportunity.next_action_updated',
+        entityType: 'opportunity',
+        entityId: updated.id,
+        correlationId: input.correlationId,
+        beforeState: { nextAction: current.nextAction, nextActionAt: current.nextActionAt?.toISOString() ?? null },
+        afterState: { nextAction: input.input.nextAction, nextActionAt: nextActionAt.toISOString() },
+      });
+      return true;
     });
   }
 

@@ -4,7 +4,7 @@ import { Button, SelectField, TextField } from '../components/ui/FormControls'
 import { Tabs } from '../components/ui/TabList'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { ChartNoAxesCombined, ChevronDown, SlidersHorizontal } from 'lucide-react'
-import { api, type ChannelDto, type DailyActivityReportDto, type MonthlyContactTrendDto, type TeamMemberDto } from '../lib/api'
+import { api, type ChannelDto, type DailyActivityReportDto, type MonthlyContactTrendDto, type CampaignNoSendDateDto, type TeamMemberDto } from '../lib/api'
 import './DailyActivityReport.css'
 
 type Draft = { ownerUserId: string; dailyGoal: string; monthlyGoal: string }
@@ -15,6 +15,8 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
   const [view, setView] = useState<'day' | 'month'>('day')
   const [month, setMonth] = useState(date.slice(0, 7))
   const [monthlyTrend, setMonthlyTrend] = useState<MonthlyContactTrendDto | null>(null)
+  const [holidayCalendar, setHolidayCalendar] = useState<CampaignNoSendDateDto[]>([])
+  const [holidayCalendarUnavailable, setHolidayCalendarUnavailable] = useState(false)
   const [monthlyLoading, setMonthlyLoading] = useState(false)
   const [monthlyError, setMonthlyError] = useState(false)
   const [monthlyRetry, setMonthlyRetry] = useState(0)
@@ -88,6 +90,13 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
     return () => { active = false }
   }, [businessLineId, month, monthlyRetry, view])
 
+  useEffect(() => {
+    if (view !== 'month') return
+    let active = true
+    void api.campaigns.listNoSendDates().then((dates) => { if (active) { setHolidayCalendar(dates); setHolidayCalendarUnavailable(false) } }).catch(() => { if (active) { setHolidayCalendar([]); setHolidayCalendarUnavailable(true) } })
+    return () => { active = false }
+  }, [view])
+
   const saveChannel = async (channel: ChannelDto) => {
     const draft = drafts[channel.id]
     if (!draft) return
@@ -131,6 +140,14 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
   const monthlySeries = orderedMonthlySeries.filter((series) => selectedOwners.includes(series.seriesId))
   const monthlyMax = Math.max(1, ...monthlySeries.flatMap((series) => series.points.filter((point) => point.date <= series.throughDate).map((point) => point.count)))
   const daysInMonth = activeMonthlyTrend?.series[0]?.points.length ?? 31
+  const monthCalendar = useMemo(() => {
+    const holidaysByDate = new Map(holidayCalendar.map((holiday) => [holiday.date, holiday.name]))
+    return Array.from({ length: daysInMonth }, (_, index) => {
+      const date = new Date(`${month}-${String(index + 1).padStart(2, '0')}T12:00:00Z`)
+      const weekday = date.getUTCDay()
+      return { day: index + 1, weekday: new Intl.DateTimeFormat(i18n.language, { weekday: 'long', timeZone: 'UTC' }).format(date), weekend: weekday === 0 || weekday === 6, weekendKind: weekday === 6 ? 'saturday' : weekday === 0 ? 'sunday' : null, holiday: holidaysByDate.get(`${month}-${String(index + 1).padStart(2, '0')}`) ?? null }
+    })
+  }, [daysInMonth, holidayCalendar, i18n.language, month])
   const chartHeight = 320
   useEffect(() => {
     if (view !== 'month') return
@@ -180,13 +197,16 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
         <div className="daily-monthly-chart-heading"><div><h4>{t('dailyActivity.monthlyTitle', { month: monthLabel })}</h4><p>{t('dailyActivity.monthlyHint')}</p></div><strong>{monthlySeries.reduce((sum, series) => sum + series.points.filter((point) => point.date <= series.throughDate).reduce((total, point) => total + point.count, 0), 0)} {t('dailyActivity.newContactsTotal')}</strong></div>
         {monthlyError && <p role="alert" className="daily-activity-save-error">{t('dailyActivity.monthLoadFailed')} <Button type="button" onClick={() => setMonthlyRetry((current) => current + 1)}>{t('platform.retry')}</Button></p>}
         <>
-          <div ref={chartContainerRef} className="daily-monthly-chart-scroll" role="img" aria-label={t('dailyActivity.chartDescription', { month: monthLabel, count: monthlySeries.length, owners: monthlySeries.map(seriesLabel).join(', ') })}><svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" aria-hidden="true" onPointerMove={chartDay} onPointerLeave={() => setHoveredDay(null)}>
+          <div id="daily-monthly-calendar-legend" className="daily-monthly-calendar-legend" role="group" aria-label={t('dailyActivity.calendarLegend')}><span><i className="is-saturday" aria-hidden="true" />{t('dailyActivity.saturday')}</span><span><i className="is-sunday" aria-hidden="true" />{t('dailyActivity.sunday')}</span><span><i className="is-holiday" aria-hidden="true" />{t('dailyActivity.nationalHoliday')}</span></div>
+          {holidayCalendarUnavailable && <p className="daily-monthly-calendar-note" role="status">{t('dailyActivity.calendarUnavailable')}</p>}
+          <div ref={chartContainerRef} className="daily-monthly-chart-scroll" role="img" aria-describedby="daily-monthly-calendar-legend" aria-label={t('dailyActivity.chartDescription', { month: monthLabel, count: monthlySeries.length, owners: monthlySeries.map(seriesLabel).join(', ') })}><svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" aria-hidden="true" onPointerMove={chartDay} onPointerLeave={() => setHoveredDay(null)}>
+            {monthCalendar.map((item) => { if (!item.weekend && !item.holiday) return null; const interval = plotWidth / Math.max(1, daysInMonth - 1); const x = chartMargin.left + (item.day - 1) / Math.max(1, daysInMonth - 1) * plotWidth; return <g key={`calendar-${item.day}`}><rect x={Math.max(chartMargin.left, x - interval * .42)} y={chartMargin.top} width={Math.min(interval * .84, chartWidth - chartMargin.right - Math.max(chartMargin.left, x - interval * .42))} height={plotHeight} className={item.holiday ? 'daily-monthly-calendar-band is-holiday' : `daily-monthly-calendar-band is-${item.weekendKind}`}><title>{item.holiday ?? item.weekday}</title></rect></g> })}
             {Array.from({ length: 5 }, (_, tick) => { const value = Math.round(yMax * tick / 4); const y = chartMargin.top + plotHeight - tick * plotHeight / 4; return <g key={tick}><line x1={chartMargin.left} x2={chartWidth - chartMargin.right} y1={y} y2={y} className="daily-monthly-grid" /><text x={chartMargin.left - 10} y={y + 4} textAnchor="end" className="daily-monthly-axis-label">{value}</text></g> })}
             {Array.from({ length: daysInMonth }, (_, index) => { const x = chartMargin.left + index / Math.max(1, daysInMonth - 1) * plotWidth; return <g key={index}><line x1={x} x2={x} y1={chartMargin.top} y2={chartMargin.top + plotHeight} className="daily-monthly-day-grid" /><text x={x} y={chartMargin.top + plotHeight + 19} textAnchor="middle" className="daily-monthly-axis-label daily-monthly-day-label">{index + 1}</text></g> })}
             <text x={chartMargin.left + plotWidth / 2} y={chartHeight - 10} textAnchor="middle" className="daily-monthly-axis-title">{t('dailyActivity.xAxisTitle')}</text>
             <text x="17" y={chartMargin.top + plotHeight / 2} textAnchor="middle" className="daily-monthly-axis-title" transform={`rotate(-90 17 ${chartMargin.top + plotHeight / 2})`}>{t('dailyActivity.yAxisTitle')}</text>
             {monthlySeries.map((series) => { const index = orderedMonthlySeries.indexOf(series); const visiblePoints = series.points.filter((point) => point.date <= series.throughDate); const points = visiblePoints.map((point) => { const day = Number(point.date.slice(-2)) - 1; return `${chartMargin.left + day / Math.max(1, daysInMonth - 1) * plotWidth},${chartMargin.top + plotHeight - point.count / yMax * plotHeight}` }).join(' '); const total = visiblePoints.reduce((sum, point) => sum + point.count, 0); return <polyline key={series.seriesId} points={points} fill="none" stroke={trendColors[index % trendColors.length]} strokeDasharray={trendDashPatterns[index % trendDashPatterns.length] || undefined} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><title>{t('dailyActivity.seriesDescription', { name: `${seriesLabel(series)} · ${seriesChannelLabel(series)}`, count: total })}</title></polyline> })}
-            {hoveredDay !== null && <g pointerEvents="none"><line x1={chartMargin.left + hoveredDay / Math.max(1, daysInMonth - 1) * plotWidth} x2={chartMargin.left + hoveredDay / Math.max(1, daysInMonth - 1) * plotWidth} y1={chartMargin.top} y2={chartMargin.top + plotHeight} className="daily-monthly-hover-guide" /><g transform={`translate(${Math.min(chartWidth - chartMargin.right - 244, Math.max(chartMargin.left, chartMargin.left + hoveredDay / Math.max(1, daysInMonth - 1) * plotWidth + 12))} ${chartMargin.top + 8})`}><rect width="232" height={28 + monthlySeries.length * 21} rx="7" className="daily-monthly-tooltip" /><text x="12" y="19" className="daily-monthly-tooltip-title">{t('dailyActivity.tooltipDay', { day: hoveredDay + 1 })}</text>{monthlySeries.map((series, index) => { const point = series.points[hoveredDay]; const visible = point && point.date <= series.throughDate; return <g key={series.seriesId} transform={`translate(12 ${37 + index * 21})`}><line x1="0" x2="15" y1="-4" y2="-4" stroke={trendColors[orderedMonthlySeries.indexOf(series) % trendColors.length]} strokeWidth="2" strokeDasharray={trendDashPatterns[orderedMonthlySeries.indexOf(series) % trendDashPatterns.length] || undefined} /><text x="22" y="0" className="daily-monthly-tooltip-label">{seriesLabel(series)}: {visible ? point.count : '—'}</text></g> })}</g></g>}
+            {hoveredDay !== null && <g pointerEvents="none"><line x1={chartMargin.left + hoveredDay / Math.max(1, daysInMonth - 1) * plotWidth} x2={chartMargin.left + hoveredDay / Math.max(1, daysInMonth - 1) * plotWidth} y1={chartMargin.top} y2={chartMargin.top + plotHeight} className="daily-monthly-hover-guide" /><g transform={`translate(${Math.min(chartWidth - chartMargin.right - 244, Math.max(chartMargin.left, chartMargin.left + hoveredDay / Math.max(1, daysInMonth - 1) * plotWidth + 12))} ${chartMargin.top + 8})`}><rect width="232" height={49 + monthlySeries.length * 21} rx="7" className="daily-monthly-tooltip" /><text x="12" y="19" className="daily-monthly-tooltip-title">{t('dailyActivity.tooltipDayWeekday', { day: hoveredDay + 1, weekday: monthCalendar[hoveredDay]?.weekday })}</text>{(monthCalendar[hoveredDay]?.holiday || monthCalendar[hoveredDay]?.weekend) && <text x="12" y="39" className="daily-monthly-tooltip-calendar">{monthCalendar[hoveredDay]?.holiday ?? t('dailyActivity.weekendDay')}</text>}{monthlySeries.map((series, index) => { const point = series.points[hoveredDay]; const visible = point && point.date <= series.throughDate; return <g key={series.seriesId} transform={`translate(12 ${58 + index * 21})`}><line x1="0" x2="15" y1="-4" y2="-4" stroke={trendColors[orderedMonthlySeries.indexOf(series) % trendColors.length]} strokeWidth="2" strokeDasharray={trendDashPatterns[orderedMonthlySeries.indexOf(series) % trendDashPatterns.length] || undefined} /><text x="22" y="0" className="daily-monthly-tooltip-label">{seriesLabel(series)}: {visible ? point.count : '—'}</text></g> })}</g></g>}
           </svg></div>
           <details className="daily-monthly-data"><summary>{t('dailyActivity.showDataTable')}</summary><div className="daily-monthly-table-scroll" role="region" tabIndex={0} aria-label={t('dailyActivity.showDataTable')}><table><thead><tr><th scope="col">{t('dailyActivity.seller')}</th><th scope="col">{t('dailyActivity.monthDay')}</th><th scope="col">{t('dailyActivity.newConversationsToday')}</th></tr></thead><tbody>{monthlySeries.flatMap((series) => series.points.filter((point) => point.date <= series.throughDate).map((point) => <tr key={`${series.seriesId}-${point.date}`}><th scope="row">{seriesLabel(series)}<small className="daily-monthly-table-channels">{seriesChannelLabel(series)}</small></th><td>{new Intl.DateTimeFormat(i18n.language, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${point.date}T12:00:00Z`))}</td><td>{point.count}</td></tr>))}</tbody></table></div></details>
         </>

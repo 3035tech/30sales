@@ -12,6 +12,12 @@ export const proposalInputSchema = z.object({ amount: z.string().regex(/^\d{1,12
   if (new Date(value.sentAt).getTime() > Date.now()) context.addIssue({ code: 'custom', message: 'Proposal date cannot be in the future.', path: ['sentAt'] });
 });
 export type ProposalInputDto = z.infer<typeof proposalInputSchema>;
+export const updateOpportunityNextActionSchema = z.object({
+  expectedUpdatedAt: z.string().datetime({ offset: true }),
+  nextAction: z.string().trim().min(3).max(500),
+  nextActionAt: z.string().datetime({ offset: true }),
+}).strict();
+export type UpdateOpportunityNextActionInputDto = z.infer<typeof updateOpportunityNextActionSchema>;
 export class OpportunityProposalDto { constructor(readonly id: string, readonly version: number, readonly amount: string, readonly currency: string, readonly billingTerm: (typeof PROPOSAL_BILLING_TERMS)[number], readonly sentAt: string, readonly fileName: string, readonly fileSize: number, readonly createdByName: string, readonly createdAt: string) {} }
 
 export const opportunityStageSchema = z.enum(OPPORTUNITY_STAGES);
@@ -116,6 +122,7 @@ export class OpportunityPipelineSummaryDto {
 export class OpportunityHistoryRecordDto { constructor(readonly id: string, readonly fromStage: OpportunityStage | null, readonly fromPipelineStageKey: string | null, readonly fromPipelineStageName: string | null, readonly toStage: OpportunityStage, readonly toPipelineStageKey: string | null, readonly toPipelineStageName: string | null, readonly actorName: string, readonly reason: string | null, readonly occurredAt: string) {} }
 export class OpportunityRepositoryListDto { constructor(readonly organizationId: string, readonly userId: string, readonly canManageAll: boolean, readonly canEditOwned: boolean, readonly query: ListOpportunitiesQueryDto, readonly accessibleBusinessLineIds: string[] | null = null) {} }
 export class OpportunityRepositoryTransitionDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly actorUserId: string, readonly canManageAll: boolean, readonly input: TransitionOpportunityDto, readonly correlationId: string | null = null) {} }
+export class OpportunityNextActionUpdateRepositoryDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly actorUserId: string, readonly canManageAll: boolean, readonly input: UpdateOpportunityNextActionInputDto, readonly correlationId: string | null = null) {} }
 export class OpportunityAssigneeDto { constructor(readonly id: string, readonly name: string, readonly businessLineIds: string[]) {} }
 export class OpportunityRepositoryAssignOwnerDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly ownerUserId: string | null, readonly actorUserId: string, readonly correlationId: string | null = null) {} }
 export class OpportunityRepositoryHistoryDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly userId: string, readonly canManageAll: boolean) {} }

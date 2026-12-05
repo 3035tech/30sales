@@ -152,8 +152,9 @@ export function InboxMediaAttachment({ attachment, label, sent, load, onOpen, on
   }, [attachment, failed, load, src])
   useEffect(() => () => { if (src) URL.revokeObjectURL(src) }, [src])
   const isAudio = attachment.mediaType === 'audio'
-  return <div className={`inbox-inline-image${isAudio ? ' inbox-inline-audio' : ''}${sent ? ' is-sent' : ''}`} ref={containerRef}>
-    {src && attachment.mediaType === 'image' ? <button type="button" className="inbox-inline-image-preview" onClick={() => onOpen(attachment)} aria-label={t('inbox.openAttachment', { name: attachment.fileName ?? label })}><img src={src} alt={attachment.fileName ?? label} loading="lazy" /><span className="inbox-inline-image-open"><Eye size={15} aria-hidden="true" />{t('inbox.viewAttachment')}</span></button>
+  const isImage = attachment.mediaType === 'image' || attachment.mimeType?.toLowerCase().startsWith('image/') === true
+  return <div className={`inbox-inline-image${isImage ? ' is-image' : ''}${isAudio ? ' inbox-inline-audio' : ''}${sent ? ' is-sent' : ''}`} ref={containerRef}>
+    {src && isImage ? <button type="button" className="inbox-inline-image-preview" onClick={() => onOpen(attachment)} aria-label={t('inbox.openAttachment', { name: attachment.fileName ?? label })}><img src={src} alt={attachment.fileName ?? label} loading="lazy" /><span className="inbox-inline-image-open"><Eye size={15} aria-hidden="true" />{t('inbox.viewAttachment')}</span></button>
       : src && attachment.mediaType === 'video' ? <video className="inbox-inline-video" src={src} controls preload="metadata" aria-label={attachment.fileName ?? label} />
       : src && isAudio ? <div className="inbox-inline-audio-row"><InboxAudioPlayer src={src} label={t('inbox.mediaTypes.audio')} compact /><a className="inbox-audio-download" href={src} download={attachment.fileName ?? 'audio'} aria-label={t('inbox.downloadAttachment', { name: t('inbox.mediaTypes.audio') })} title={t('inbox.download')}><Download size={15} aria-hidden="true" /></a></div>
       : <span className="inbox-inline-image-placeholder">{isAudio ? failed ? t('inbox.attachmentDownloadFailed') : t('inbox.mediaTypes.audio') : failed ? label : attachment.fileName ?? label}</span>}

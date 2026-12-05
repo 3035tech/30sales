@@ -4,8 +4,8 @@ import { z } from 'zod';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { assignOpportunityOwnerSchema, createPipelineSchema, createPipelineStageSchema, listOpportunitiesSchema, proposalInputSchema, reorderPipelineStagesSchema, transitionOpportunitySchema, updatePipelineSchema, updatePipelineStageSchema } from './opportunities.dto';
-import type { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, ProposalInputDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdatePipelineDto, UpdatePipelineStageDto } from './opportunities.dto';
+import { assignOpportunityOwnerSchema, createPipelineSchema, createPipelineStageSchema, listOpportunitiesSchema, proposalInputSchema, reorderPipelineStagesSchema, transitionOpportunitySchema, updateOpportunityNextActionSchema, updatePipelineSchema, updatePipelineStageSchema } from './opportunities.dto';
+import type { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, ProposalInputDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdateOpportunityNextActionInputDto, UpdatePipelineDto, UpdatePipelineStageDto } from './opportunities.dto';
 import { OpportunitiesService } from './opportunities.service';
 import { createActivitySchema } from './activities.dto';
 import type { CreateActivityDto } from './activities.dto';
@@ -89,5 +89,9 @@ export class OpportunitiesController {
   @Patch(':id/stage')
   transition(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Body(new ZodValidationPipe(transitionOpportunitySchema)) dto: TransitionOpportunityDto) {
     return this.opportunitiesService.transition(request, opportunityId, dto);
+  }
+  @Patch(':id/next-action')
+  updateNextAction(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Body(new ZodValidationPipe(updateOpportunityNextActionSchema)) dto: UpdateOpportunityNextActionInputDto) {
+    return this.opportunitiesService.updateNextAction(request, opportunityId, dto);
   }
 }

@@ -13,6 +13,8 @@ import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_MANAGEMENT
 import { MEDIA_STORAGE, type MediaStorage } from '../attachments/media-storage';
 import type { IncomingMediaFile } from '../inbox/outbound-media';
 import type { OpportunityProposalDto, ProposalInputDto } from './opportunities.dto';
+import { OpportunityNextActionUpdateRepositoryDto } from './opportunities.dto';
+import type { UpdateOpportunityNextActionInputDto } from './opportunities.dto';
 const PROPOSAL_FILE_MAX_BYTES = 16 * 1024 * 1024;
 const PDF_MIME_TYPE = 'application/pdf';
 @Injectable()
@@ -216,6 +218,16 @@ export class OpportunitiesService {
     if (result === 'different_business_line') throw new ConflictException({ code: 'OPPORTUNITY_CROSS_BUSINESS_LINE_MOVE_FORBIDDEN', message: 'An opportunity cannot be moved to a pipeline from another business line.' });
     if (!result) throw new ConflictException({ code: 'OPPORTUNITY_CHANGED', message: 'The opportunity changed or is not assigned to you. Refresh the pipeline and retry.' });
     return result;
+  }
+  async updateNextAction(request: ApiRequestDto, opportunityId: string, dto: UpdateOpportunityNextActionInputDto): Promise<{ updated: true }> {
+    const context = await this.tenantAccess.require(request, 'update', 'pipeline');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'CLOSER_ROLE_REQUIRED', message: 'Only closers and sales managers can update an opportunity next action.' });
+    await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
+    const result = await this.repository.updateNextAction(new OpportunityNextActionUpdateRepositoryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), dto, request.correlationId));
+    if (result === 'terminal_opportunity') throw new ConflictException({ code: 'OPPORTUNITY_TERMINAL', message: 'A closed opportunity cannot receive a next action.' });
+    if (result === 'changed') throw new ConflictException({ code: 'OPPORTUNITY_CHANGED', message: 'The opportunity changed. Refresh the pipeline and retry.' });
+    if (!result) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
+    return { updated: true };
   }
   async history(request: ApiRequestDto, opportunityId: string): Promise<OpportunityHistoryRecordDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');

@@ -2,12 +2,12 @@
 
 Versão 1.0 — 14/11/2026. Esta especificação registra a visão, as regras e o backlog que orientam a evolução do produto. Ela não é um retrato automático do código ou do ambiente publicado: vários fluxos descritos já têm implementação, e o estado deve ser confirmado no repositório e nos registros de release/migrations.
 
-Esta documentação define o blueprint de produto para o **30Sales**, aplicação comercial única de BDR, SDR e closer. **Sofia** é a assistente SDR virtual que opera dentro do 30Sales, não o nome da plataforma.
+Esta documentação define o blueprint de produto para o **30Sales**, aplicação comercial única de BDR, SDR e closer. Agentes de IA são recursos configuráveis por organização; “Sofia” foi apenas um nome de demonstração e não representa um agente padrão do produto.
 
 ## Decisão de marca
 
 - Produto: **30Sales**
-- Assistente SDR: **Sofia**
+- Agentes de IA: configuráveis por organização e por função operacional
 - Empresa: **3035Tech**
 - Família atual: **30Pay**, **30Grow**, **30Studio** e **30Sales**
 
@@ -21,13 +21,13 @@ Esta documentação define o blueprint de produto para o **30Sales**, aplicaçã
 6. [Backlog, critérios de aceite e plano de entrega](06_backlog_aceite_entrega.md)
 7. [Oportunidades de produto pelo olhar de quem usa](07_oportunidades_e_valor_para_usuario.md)
 8. [Portfólio e linhas de negócio](11_portfolio_linhas_negocio.md)
-9. [Fechamento de paridade funcional com a Sofia](12_fechamento_paridade_sofia.md)
+9. [Fechamento de paridade com a operação legada](12_fechamento_paridade_sofia.md)
 
 ## Premissas adotadas
 
 - O 30Sales nasce como SaaS multi-tenant: cada empresa cliente tem uma organização isolada e seus próprios usuários, dados, integrações e políticas. A 3035Tech/30Pay pode ser o primeiro tenant, sem tratamento especial no modelo. Billing/white-label podem vir depois; isolamento e membership entram no primeiro schema.
 - 30Sales será o Inbox e CRM operacional; conecta diretamente à Evolution API ou à WhatsApp Business Cloud API oficial. Chatwoot não será dependência nem executor do produto. Dados legados podem ser importados durante a migração, se necessário.
-- BDR prepara contas e prospecção; Sofia/SDR conversa e qualifica; closer conduz diagnóstico, proposta, negociação e fechamento. Em equipe pequena, um usuário pode acumular papéis.
+- BDR prepara contas e listas; SDR humano faz o primeiro contato manual ou um agente configurado executa a prospecção outbound; closer conduz diagnóstico, proposta, negociação e fechamento. Em equipe pequena, um usuário pode acumular papéis.
 - Agenda integrada é necessária para afirmar “reunião confirmada”. Até integração, compromissos manuais devem ter tipo e status próprios.
 - Regras de canal, consentimento/opt-out, horário, quota e ownership são determinísticas. Modelo de IA não pode sobrepô-las.
 - Valores e métricas históricos da documentação existente não formam uma baseline uniforme. Metas numéricas serão parametrizadas após captura da linha de base.
@@ -42,7 +42,7 @@ Esta documentação define o blueprint de produto para o **30Sales**, aplicaçã
 - **Oportunidade:** processo comercial com etapa e resultado; pode ter várias por conta.
 - **Atividade:** tarefa, ligação, reunião, nota ou evento com responsável e timestamps.
 - **Execução:** trabalho técnico assíncrono (webhook, envio, sync, IA, transcrição) que pode falhar sem alterar falsamente o estado comercial.
-- **Handoff:** transferência explícita de ownership e pacote de contexto entre Sofia/SDR e closer.
+- **Handoff:** transferência explícita de ownership e pacote de contexto entre SDR (humano ou agente) e closer.
 
 ## Como ler
 

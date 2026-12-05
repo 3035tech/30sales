@@ -75,6 +75,7 @@ export default function App() {
   const inboxConversationSeed = page === 'inbox' ? searchParams.get('conversationId') ?? '' : ''
   const [notifications, setNotifications] = useState<UserNotificationDto[]>([])
   const [notificationToast, setNotificationToast] = useState<UserNotificationDto | null>(null)
+  const [notificationToastQueue, setNotificationToastQueue] = useState<UserNotificationDto[]>([])
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
   const [unreadConversationCount, setUnreadConversationCount] = useState(0)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -135,6 +136,7 @@ export default function App() {
     notificationIdsRef.current = new Set()
     setNotifications([])
     setNotificationToast(null)
+    setNotificationToastQueue([])
     setUnreadNotificationCount(0)
     setUnreadConversationCount(0)
     setNotificationsOpen(false)
@@ -225,11 +227,11 @@ export default function App() {
       notificationRequestsInFlight.current.set(organizationId, requestId)
       const revision = ++notificationRefreshRevision.current
       if (!notificationsLoadedRef.current) setNotificationsLoading(true)
-      api.notifications.list().then((page) => {
+      api.notifications.list(50).then((page) => {
         if (active && revision === notificationRefreshRevision.current) {
           if (notificationsLoadedRef.current) {
-            const newest = page.data.find((notification) => !notificationIdsRef.current.has(notification.id))
-            if (newest) setNotificationToast(newest)
+            const newNotifications = page.data.filter((notification) => !notificationIdsRef.current.has(notification.id)).reverse()
+            if (newNotifications.length > 0) setNotificationToastQueue((queue) => [...queue, ...newNotifications])
           }
           notificationIdsRef.current = new Set(page.data.map((notification) => notification.id))
           setNotifications(page.data); setUnreadNotificationCount(page.unreadCount); setNotificationsError(false); notificationsLoadedRef.current = true
@@ -245,6 +247,12 @@ export default function App() {
     document.addEventListener('visibilitychange', refresh)
     return () => { active = false; window.clearInterval(interval); document.removeEventListener('visibilitychange', refresh); requestNotificationRefreshRef.current = () => {}; requestUnreadConversationRefreshRef.current = () => {} }
   }, [current?.activeOrganizationId])
+
+  useEffect(() => {
+    if (notificationToast || notificationToastQueue.length === 0) return
+    setNotificationToast(notificationToastQueue[0])
+    setNotificationToastQueue((queue) => queue.slice(1))
+  }, [notificationToast, notificationToastQueue])
 
   useEffect(() => {
     if (!notificationToast) return
@@ -318,6 +326,8 @@ export default function App() {
       if (scopeRevision !== notificationScopeRevision.current) return
       notificationRefreshRevision.current += 1
       setNotifications([])
+      setNotificationToast(null)
+      setNotificationToastQueue([])
       setUnreadNotificationCount(0)
       setNotificationsError(false)
       notificationsLoadedRef.current = true
@@ -448,7 +458,7 @@ export default function App() {
       </div>
     </aside>
     <section className="main">
-      {notificationToast && <div className={`notification-toast${isErrorNotification(notificationToast.notificationType) ? ' is-error' : ''}`} role={isErrorNotification(notificationToast.notificationType) ? 'alert' : 'status'}>{notificationToast.notificationType === USER_NOTIFICATION_TYPE.inboxNewMessage ? <MessageSquareText size={18} /> : <Bell size={17} />}<Button type="button" className="notification-toast-content" onClick={() => { void openNotification(notificationToast); setNotificationToast(null) }}><strong>{t(notificationTitleKeys[notificationToast.notificationType])}</strong><small className="notification-toast-contact">{[(notificationToast.contactName ?? notificationToast.accountName ?? notificationToast.summary) || t('systemNotifications.unknownContact'), notificationToast.contactPhone].filter(Boolean).join(' · ')}</small>{notificationToast.notificationType === USER_NOTIFICATION_TYPE.inboxNewMessage && <small className="notification-message-preview">{notificationToast.messagePreview ?? t('systemNotifications.noTextPreview')}</small>}</Button><Button type="button" aria-label={t('common.close')} onClick={() => setNotificationToast(null)}><X size={15} /></Button></div>}
+      {notificationToast && <div className={`notification-toast${isErrorNotification(notificationToast.notificationType) ? ' is-error' : ''}`} role={isErrorNotification(notificationToast.notificationType) ? 'alert' : 'status'}>{notificationToast.taskId ? <ListTodo size={18} /> : notificationToast.notificationType === USER_NOTIFICATION_TYPE.inboxNewMessage ? <MessageSquareText size={18} /> : <Bell size={17} />}<Button type="button" className="notification-toast-content" onClick={() => { void openNotification(notificationToast); setNotificationToast(null) }}><strong>{t(notificationTitleKeys[notificationToast.notificationType])}</strong><small className="notification-toast-contact">{notificationToast.taskId ? [notificationToast.taskTitle ?? notificationToast.summary, notificationToast.contactName, notificationToast.accountName].filter(Boolean).join(' · ') : [(notificationToast.contactName ?? notificationToast.accountName ?? notificationToast.summary) || t('systemNotifications.unknownContact'), notificationToast.contactPhone].filter(Boolean).join(' · ')}</small>{notificationToast.notificationType === USER_NOTIFICATION_TYPE.inboxNewMessage && <small className="notification-message-preview">{notificationToast.messagePreview ?? t('systemNotifications.noTextPreview')}</small>}</Button><Button type="button" aria-label={t('common.close')} onClick={() => setNotificationToast(null)}><X size={15} /></Button></div>}
       <header>
         <div className="ui-visually-hidden"><span className="eyebrow">{t(`${pageTranslationKeys[page]}.eyebrow`)}</span><h1>{t(`${pageTranslationKeys[page]}.title`)}</h1></div>
         <div className="account">
@@ -464,7 +474,7 @@ export default function App() {
               {notificationsError && notifications.length > 0 && <WorkspaceState kind="error" compact message={t('systemNotifications.loadFailed')} detail={t('table.resultsRetained')}><Button type="button" onClick={() => requestNotificationRefreshRef.current()}>{t('platform.retry')}</Button></WorkspaceState>}
               {notificationsLoading && notifications.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : notifications.length === 0 ? notificationsError ? <WorkspaceState kind="error" compact message={t('systemNotifications.loadFailed')}><Button type="button" onClick={() => requestNotificationRefreshRef.current()}>{t('platform.retry')}</Button></WorkspaceState> : <WorkspaceState kind="empty" compact message={t('systemNotifications.empty')} /> : notifications.map((notification) => <Button className="notification-item" key={notification.id} type="button" onClick={() => void openNotification(notification)}>
                 <span className={`notification-item-title${notification.notificationType === USER_NOTIFICATION_TYPE.inboxNewMessage || notification.notificationType === USER_NOTIFICATION_TYPE.conversationAssigned ? ' is-inbox' : isErrorNotification(notification.notificationType) ? ' is-error' : ''}`}>{t(notificationTitleKeys[notification.notificationType])}</span>
-                <span>{notification.notificationType === 'inbox_new_message' || notification.notificationType === USER_NOTIFICATION_TYPE.handoffRequested ? [(notification.contactName ?? notification.accountName ?? notification.summary) || t('systemNotifications.unknownContact'), notification.contactPhone].filter(Boolean).join(' · ') : notification.notificationType === 'conversation_assigned' ? [notification.contactName, notification.accountName].filter(Boolean).join(' · ') || notification.summary : notification.notificationType === 'task_overdue' ? [notification.taskTitle, notification.contactName, notification.accountName].filter(Boolean).join(' · ') || notification.summary : notification.handoffId ? [notification.contactName, notification.accountName, notification.summary].filter(Boolean).join(' · ') : notification.opportunityId ? [notification.contactName, notification.accountName, notification.summary].filter(Boolean).join(' · ') : notification.accountName ?? notification.summary}</span>
+                <span>{notification.taskId ? [notification.taskTitle ?? notification.summary, notification.contactName, notification.accountName].filter(Boolean).join(' · ') : notification.notificationType === 'inbox_new_message' || notification.notificationType === USER_NOTIFICATION_TYPE.handoffRequested ? [(notification.contactName ?? notification.accountName ?? notification.summary) || t('systemNotifications.unknownContact'), notification.contactPhone].filter(Boolean).join(' · ') : notification.notificationType === 'conversation_assigned' ? [notification.contactName, notification.accountName].filter(Boolean).join(' · ') || notification.summary : notification.handoffId ? [notification.contactName, notification.accountName, notification.summary].filter(Boolean).join(' · ') : notification.opportunityId ? [notification.contactName, notification.accountName, notification.summary].filter(Boolean).join(' · ') : notification.accountName ?? notification.summary}</span>
                 {notification.notificationType === USER_NOTIFICATION_TYPE.inboxNewMessage && <span className="notification-message-preview">{notification.messagePreview ?? t('systemNotifications.noTextPreview')}</span>}
                 <small>{notification.eventType ? `${t(`closerEventTypes.${notification.eventType}`)} · ` : ''}{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(notification.dueAt ?? notification.createdAt))}</small>
                 <span className="notification-open">{notification.channelId ? t('systemNotifications.openChannels') : notification.taskId ? t('systemNotifications.openTask') : notification.handoffId ? t('systemNotifications.openHandoff') : notification.opportunityId ? t('systemNotifications.openOpportunity') : t('systemNotifications.openConversation')} <ArrowRight size={13} /></span>

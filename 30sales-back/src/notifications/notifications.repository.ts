@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
 import { accounts, businessLineMembers, businessLines, closerEvents, conversations, handoffs, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
@@ -36,7 +36,7 @@ export class NotificationsRepository {
       or(isNull(closerEvents.conversationId), channelLineAccess),
     );
     const lineAccess = input.canManageAll ? undefined : or(
-      and(eq(userNotifications.notificationType, USER_NOTIFICATION_TYPE.taskOverdue), taskLineAccess),
+      and(inArray(userNotifications.notificationType, [USER_NOTIFICATION_TYPE.taskOverdue, USER_NOTIFICATION_TYPE.taskReminderOneHour, USER_NOTIFICATION_TYPE.taskReminderThirtyMinutes, USER_NOTIFICATION_TYPE.taskReminderOneMinute]), taskLineAccess),
       and(inArray(userNotifications.notificationType, conversationTypes), channelLineAccess),
       and(eq(userNotifications.notificationType, USER_NOTIFICATION_TYPE.channelDisconnected), channelLineAccess),
       and(inArray(userNotifications.notificationType, opportunityTypes), opportunityLineAccess),
@@ -53,7 +53,7 @@ export class NotificationsRepository {
       channelId: userNotifications.channelId,
       taskTitle: tasks.title,
       eventType: closerEvents.eventType,
-      summary: sql<string>`case when ${userNotifications.notificationType} = 'task_overdue' then coalesce(${tasks.title}, '') when ${userNotifications.notificationType} in ('inbox_new_message', 'handoff_requested', 'message_delivery_failed', 'media_download_failed', 'conversation_assigned', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted') then coalesce(${people.name}, ${accounts.name}, '') when ${userNotifications.notificationType} in ('handoff_accepted', 'opportunity_assigned') then coalesce(${opportunities.name}, '') when ${userNotifications.notificationType} = 'handoff_returned' then coalesce(${handoffs.returnReason}, '') when ${userNotifications.notificationType} = 'channel_disconnected' then coalesce(${messagingChannels.displayName}, '') else ${closerEvents.summary} end`,
+      summary: sql<string>`case when ${userNotifications.notificationType} in ('task_overdue', 'task_reminder_1h', 'task_reminder_30m', 'task_reminder_1m') then coalesce(${tasks.title}, '') when ${userNotifications.notificationType} in ('inbox_new_message', 'handoff_requested', 'message_delivery_failed', 'media_download_failed', 'conversation_assigned', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted') then coalesce(${people.name}, ${accounts.name}, '') when ${userNotifications.notificationType} in ('handoff_accepted', 'opportunity_assigned') then coalesce(${opportunities.name}, '') when ${userNotifications.notificationType} = 'handoff_returned' then coalesce(${handoffs.returnReason}, '') when ${userNotifications.notificationType} = 'channel_disconnected' then coalesce(${messagingChannels.displayName}, '') else ${closerEvents.summary} end`,
       accountName: accounts.name,
       contactName: people.name,
       contactPhone: people.phone,
@@ -139,6 +139,47 @@ export class NotificationsRepository {
             idempotencyKey: `task-overdue:${task.id}:${task.recipientUserId}:${task.dueAt.toISOString()}`,
           }))).onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] }).returning({ id: userNotifications.id });
         return created.length;
+      });
+    }
+    return createdCount;
+  }
+
+  async processTaskReminderNotifications(limit = 100): Promise<number> {
+    const organizations = await database.selectDistinct({ organizationId: authMember.organizationId }).from(authMember);
+    let createdCount = 0;
+    const reminders = [
+      { offsetMinutes: 60, notificationType: USER_NOTIFICATION_TYPE.taskReminderOneHour, key: '1h' },
+      { offsetMinutes: 30, notificationType: USER_NOTIFICATION_TYPE.taskReminderThirtyMinutes, key: '30m' },
+      { offsetMinutes: 1, notificationType: USER_NOTIFICATION_TYPE.taskReminderOneMinute, key: '1m' },
+    ] as const;
+    for (const { organizationId } of organizations) {
+      createdCount += await database.transaction(async (transaction) => {
+        let organizationCreatedCount = 0;
+        const recipientUserId = sql<string>`coalesce(${tasks.assignedToUserId}, ${tasks.createdByUserId})`;
+        const taskLineMembership = exists(transaction.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers)
+          .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
+          .where(and(eq(businessLineMembers.organizationId, organizationId), eq(businessLineMembers.businessLineId, leads.businessLineId), eq(businessLineMembers.memberId, authMember.id), eq(businessLines.status, 'active'))));
+        const eligibleRecipient = or(sql`${authMember.role} ~ '(^|,)(owner|admin|manager)(,|$)'`, taskLineMembership);
+        for (const reminder of reminders) {
+          const reminderTime = sql`now() + (${reminder.offsetMinutes} * interval '1 minute')`;
+          const grace = reminder.offsetMinutes === 1 ? sql`now()` : sql`${reminderTime} - interval '5 minutes'`;
+          const dueTasks = await transaction.select({ id: tasks.id, organizationId: tasks.organizationId, recipientUserId, dueAt: tasks.dueAt })
+            .from(tasks)
+            .innerJoin(authMember, and(eq(authMember.organizationId, tasks.organizationId), eq(authMember.userId, recipientUserId)))
+            .innerJoin(leads, and(eq(leads.id, tasks.leadId), eq(leads.organizationId, tasks.organizationId)))
+            .where(and(eq(tasks.organizationId, organizationId), eq(tasks.status, 'open'), gt(tasks.dueAt, grace), lte(tasks.dueAt, reminderTime), eligibleRecipient))
+            .orderBy(asc(tasks.dueAt), asc(tasks.id)).limit(limit).for('update', { of: tasks, skipLocked: true });
+          if (!dueTasks.length) continue;
+          const created = await transaction.insert(userNotifications).values(dueTasks.map((task) => ({
+            organizationId: task.organizationId,
+            recipientUserId: task.recipientUserId,
+            taskId: task.id,
+            notificationType: reminder.notificationType,
+            idempotencyKey: `task-reminder-${reminder.key}:${task.id}:${task.recipientUserId}:${task.dueAt.toISOString()}`,
+          }))).onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] }).returning({ id: userNotifications.id });
+          organizationCreatedCount += created.length;
+        }
+        return organizationCreatedCount;
       });
     }
     return createdCount;

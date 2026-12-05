@@ -1,6 +1,6 @@
 # 1. 30Sales — visão, escopo, papéis e navegação
 
-O **30Sales** é uma plataforma SaaS multi-tenant. Cada empresa cliente é uma organização isolada, com seus próprios usuários e dados; um usuário pode pertencer a mais de uma organização. **Sofia** é a SDR virtual integrada ao produto. O tenant ativo é resolvido e autorizado pelo backend em toda operação.
+O **30Sales** é uma plataforma SaaS multi-tenant. Cada empresa cliente é uma organização isolada, com seus próprios usuários e dados; um usuário pode pertencer a mais de uma organização. Cada organização pode configurar agentes de IA para funções operacionais, como prospecção outbound e chamadas. “Sofia” foi um nome de demonstração, não uma identidade fixa do produto. O tenant ativo é resolvido e autorizado pelo backend em toda operação.
 
 ## Objetivo e resultado operacional
 
@@ -9,8 +9,8 @@ O 30Sales deve ser a ferramenta de trabalho única da operação comercial: impo
 ### Fluxo comercial e vocabulário
 
 - **LDR é entrada de dados, não um papel de usuário:** arquivos e integrações importam empresas e contatos, com validação, deduplicação e rastreio da origem. A importação não inicia contato por si só.
-- **SDR é a IA de prospecção:** recebe leads elegíveis da base importada, aborda pelo canal configurado, registra toda mensagem e resposta no Inbox, qualifica fatos e lacunas e pede ajuda humana quando necessário.
-- **BDR e closer são pessoas da operação:** revisam exceções, assumem conversas quando necessário, conduzem reuniões, atualizam a oportunidade no pipeline e mantêm a próxima ação visível.
+- **SDR é uma função humana e também pode ser automatizada:** SDRs humanos trabalham listas de leads da base, fazem o primeiro contato, registram tentativas e qualificam; agentes configurados podem executar partes do outbound, como chamadas, sob políticas e limites aprovados.
+- **BDR e closer são funções comerciais distintas:** BDR prepara e prioriza contas/listas; closer conduz diagnóstico, proposta, negociação e fechamento. Uma mesma pessoa pode acumular papéis conforme a organização.
 - **Inbox é a superfície principal de comunicação:** lista de conversas, thread, contexto do lead e ações de atendimento ficam acessíveis juntos. Texto, imagem, documento e áudio enviados/recebidos pertencem à mesma timeline com estado de entrega.
 - **Pipeline é o quadro de acompanhamento da venda:** etapas e oportunidades precisam estar visíveis, ter nomes claros e abrir o histórico/ações sem esconder o estado atual.
 - **Reunião é uma atividade rastreável:** criar horário, participantes e link/local, enviar convite, acompanhar aceite, alteração, cancelamento, realização ou ausência no histórico da conversa e oportunidade.
@@ -35,7 +35,7 @@ Há dois níveis de identidade e autorização. O **superadmin** pertence à pla
 
 Uma empresa pode ter vários usuários `closer`. O papel define capacidades e visão inicial; atribuição/ownership define quais registros comerciais entram na carteira individual. O responsável da empresa continua vendo o conjunto autorizado do tenant. A mesma pessoa pode ser `owner` em uma empresa e `closer` em outra.
 
-O agente SDR é uma identidade de automação do tenant, não uma pessoa que precisa de convite/login. Operações com impacto externo guardam canal, destinatário, execução da IA e estado de entrega, e podem ser assumidas por BDR/closer conforme a política.
+Cada agente é uma identidade de automação configurada no tenant, não uma pessoa que precisa de convite/login. Agentes podem ter objetivos e canais distintos; operações com impacto externo guardam agente, canal, destinatário, execução e estado de entrega, e podem ser assumidas por um humano conforme a política.
 
 O perfil controla a experiência do dia a dia, não apenas o menu: início/cockpit, navegação, ações e filtros padrão mudam por papel. Exemplos: closer inicia em **Minha central**; responsável inicia em **Visão da equipe**; superadmin entra no console de empresas sem precisar selecionar um tenant. URLs protegidas e chamadas diretas continuam sendo autorizadas no backend.
 
@@ -44,8 +44,8 @@ O perfil controla a experiência do dia a dia, não apenas o menu: início/cockp
 | Papel | Pode ver | Pode alterar | Não pode por padrão |
 | --- | --- | --- | --- |
 | BDR | Contas atribuídas/fila de pesquisa, campanhas e atividades próprias/equipe | Enriquecer conta/contato, preparar listas, lançar tentativa/resultado, solicitar abordagem | Marcar ganho, editar política global, remover opt-out |
-| SDR humano | Inbox e qualificações atribuídas, ficha do lead | Conversar, qualificar, agendar retorno, criar/atualizar handoff | Marcar ganho sem papel comercial autorizado; alterar limites de canal |
-| Sofia (ator de sistema) | Contexto permitido da conversa e conhecimento publicado | Propor/solicitar ações autorizadas; registrar decisão e execução | Ignorar bloqueios, remover opt-out, assumir conversa humana, confirmar reunião sem agenda/resposta |
+| SDR humano | Listas e leads atribuídos, Inbox e qualificações | Fazer primeiro contato manual, registrar tentativas, conversar, qualificar e agendar retorno | Marcar ganho sem papel comercial autorizado; alterar limites de canal |
+| Agente de IA configurado (ator de sistema) | Leads elegíveis, contexto e conhecimento autorizados para sua configuração | Executar ações outbound autorizadas, registrar tentativas/execuções e solicitar apoio humano | Ignorar bloqueios, remover opt-out, assumir ownership humano ou declarar contato/reunião bem-sucedidos sem confirmação |
 | Closer | Oportunidades atribuídas, conversas e brief | Diagnóstico, atividade, etapa, proposta, resultado, motivo de perda | Editar origem original/consentimento sem revisão; alterar execução técnica ou consultar automaticamente a carteira de colegas |
 | Responsável/gestor | Dados da empresa e visões da equipe autorizadas | Atribuição, prioridade, metas, roteamento e permissões permitidas | Alterar histórico auditado ou apagar evidência |
 | Admin de operação | Integrações, filas, configurações e logs operacionais | Credenciais, canais, políticas, publicação e recuperação | Acessar/mostrar segredo em texto claro; reprocessar efeitos externos sem idempotência |
@@ -67,7 +67,7 @@ Menu lateral contextual ao papel:
 6. **Pipeline** — oportunidades do closer.
 7. **Agenda** — compromissos, disponibilidade e tarefas.
 8. **Relatórios** — funil, produtividade, canal e qualidade.
-9. **Conhecimento Sofia** — playbooks e versões.
+9. **Agentes e conhecimento** — configurações, playbooks e versões por organização.
 10. **Operação** — integrações, saúde, execuções e auditoria (admin).
 11. **Configurações** — usuários, equipes, calendários e políticas.
 

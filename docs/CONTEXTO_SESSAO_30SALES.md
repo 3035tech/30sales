@@ -1,3 +1,10 @@
+## Lembretes de tarefas e continuidade da Central — 05/12/2026
+
+- Implementado em aberto localmente: notificações persistentes de tarefas nos marcos de 1 hora, 30 minutos e 1 minuto antes do prazo, com deduplicação por tarefa/usuário/marco e notificações do sino/toast; migration `0123_cooing_virginia_dare.sql` ainda não aplicada. Builds frontend/backend e `git diff --check` passaram na implementação dos lembretes; sem testes, commit, push ou deploy.
+- Continuidade desta sessão: a Central do closer mantém `businessLineId` e o tipo de item (`queueKind`) na URL; a busca por texto permanece fora da URL para não expor nomes de leads em histórico/links. Itens mostram responsável quando o DTO já fornece esse dado (o DTO de tarefa ainda não expõe responsável). Build frontend e `git diff --check` passaram antes desse último ajuste; refazer build.
+- Permanecem no working tree as melhorias recentes do calendário, definição de agentes configuráveis/SDRs humanos nos documentos de produto e mudanças dos lembretes; preservar tudo.
+- Próximo recorte: enriquecer contexto do closer (conversa, fatos, compromissos e próxima ação juntos) e seguir para relatórios acionáveis do gestor e saúde operacional com recuperação guiada. Antes de alterar escopos ou consultas, revisar a autorização do backend e manter filtros da linha de negócio.
+
 # Padrão visual de abas — 02/12/2026
 
 - Usar o componente compartilhado `Tabs` em todas as telas com abas. O padrão visual é navegação textual em linha, com divisor discreto e sublinhado azul na aba ativa; não usar estilo de botão. Preservar rótulos localizados, semântica tab/tablist/tabpanel, teclado, foco visível e rolagem horizontal em telas estreitas.

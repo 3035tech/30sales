@@ -20,7 +20,7 @@ const ACTIVE_CONVERSATION_STATUSES = ['open', 'pending', 'snoozed'] as const
 type WorkFilter = WorkKind | typeof CLOSER_QUEUE_EVENT_FILTER | typeof CLOSER_QUEUE_TASK_FILTER | typeof CLOSER_QUEUE_UNREAD_FILTER | ''
 function isWorkKind(value: string): value is WorkKind { return CLOSER_QUEUE_WORK_KINDS.some((kind) => kind === value) }
 type SortKey = 'priority' | 'account' | 'event' | 'deadline'
-type WorkItem = { id: string; kind: WorkKind; accountName: string; contactName: string; title: string; context: string; occurredAt: string; deadline: string | null; handoff?: HandoffDto; event?: CloserEventDto; task?: TaskDto; conversation?: ConversationDto }
+type WorkItem = { id: string; kind: WorkKind; accountName: string; contactName: string; ownerName: string | null; title: string; context: string; occurredAt: string; deadline: string | null; handoff?: HandoffDto; event?: CloserEventDto; task?: TaskDto; conversation?: ConversationDto }
 type CloserEventActionInput = { action: 'snooze' | 'resolve' | 'reassign'; snoozedUntil?: string; assignedToUserId?: string }
 type OpportunityPage = Awaited<ReturnType<typeof api.opportunities.list>>
 
@@ -92,7 +92,7 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
   const { t, i18n } = useTranslation()
   const dateLabel = (value: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
   const elapsedSince = (value: string) => { const minutes = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 60_000)); if (minutes < 60) return t('closerQueue.elapsed.minutes', { count: minutes }); const hours = Math.floor(minutes / 60); if (hours < 24) return t('closerQueue.elapsed.hours', { count: hours }); return t('closerQueue.elapsed.days', { days: Math.floor(hours / 24), hours: hours % 24 }) }
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const businessLineId = searchParams.get('businessLineId') ?? undefined
   const [handoffs, setHandoffs] = useState<HandoffDto[]>([])
   const [acceptedHandoffs, setAcceptedHandoffs] = useState<HandoffDto[]>([])
@@ -103,7 +103,8 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
   const [slaNotifications, setSlaNotifications] = useState<CloserSlaNotificationDto[]>([])
   const [eventAssignees, setEventAssignees] = useState<Array<{ id: string; name: string }>>([])
   const [query, setQuery] = useState('')
-  const [kindFilter, setKindFilter] = useState<WorkFilter>('')
+  const savedKindFilter = searchParams.get('queueKind') ?? ''
+  const kindFilter: WorkFilter = savedKindFilter === '' || savedKindFilter === CLOSER_QUEUE_EVENT_FILTER || savedKindFilter === CLOSER_QUEUE_TASK_FILTER || savedKindFilter === CLOSER_QUEUE_UNREAD_FILTER || isWorkKind(savedKindFilter) ? savedKindFilter : ''
   const [sortKey, setSortKey] = useState<SortKey>('priority')
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
   const [limit, setLimit] = useState(25)
@@ -129,6 +130,16 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
     }
     setRefresh((version) => version + 1)
   }, [])
+
+  const updateQueueFilters = (kind: WorkFilter) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      if (kind) next.set('queueKind', kind)
+      else next.delete('queueKind')
+      return next
+    }, { replace: true })
+    setOffset(0)
+  }
 
   useEffect(() => {
     mountedRef.current = true
@@ -232,15 +243,16 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
       const handoff = ['qualified_handoff', 'human_requested'].includes(event.eventType) ? handoffByOpportunity.get(event.opportunityId) : undefined
       return handoff ? [handoff.id] : []
     }))
-    const work: WorkItem[] = handoffs.filter((handoff) => !linkedHandoffIds.has(handoff.id)).map((handoff) => ({ id: `handoff:${handoff.id}`, kind: 'handoff', accountName: handoff.accountName, contactName: handoff.contactName ?? t('pipelineWorklist.unknownContact'), title: handoff.reason, context: handoff.evidence, occurredAt: handoff.requestedAt, deadline: handoff.nextStepAt, handoff }))
+    const work: WorkItem[] = handoffs.filter((handoff) => !linkedHandoffIds.has(handoff.id)).map((handoff) => ({ id: `handoff:${handoff.id}`, kind: 'handoff', accountName: handoff.accountName, contactName: handoff.contactName ?? t('pipelineWorklist.unknownContact'), ownerName: handoff.closerName, title: handoff.reason, context: handoff.evidence, occurredAt: handoff.requestedAt, deadline: handoff.nextStepAt, handoff }))
     work.push(...closerEvents.map((event) => {
       const handoff = ['qualified_handoff', 'human_requested'].includes(event.eventType) ? handoffByOpportunity.get(event.opportunityId) : undefined
-      return { id: handoff ? `handoff:${handoff.id}` : `event:${event.id}`, kind: handoff ? 'handoff' as const : 'lead_reply' as const, accountName: event.accountName ?? event.summary, contactName: event.contactName ?? '', title: handoff?.reason ?? t(`closerEventTypes.${event.eventType}`), context: handoff?.evidence ?? event.evidence ?? '', occurredAt: handoff?.requestedAt ?? event.occurredAt, deadline: event.dueAt ?? handoff?.nextStepAt ?? null, handoff, event }
+      const ownerName = eventAssignees.find((assignee) => assignee.id === event.assignedToUserId)?.name ?? null
+      return { id: handoff ? `handoff:${handoff.id}` : `event:${event.id}`, kind: handoff ? 'handoff' as const : 'lead_reply' as const, accountName: event.accountName ?? event.summary, contactName: event.contactName ?? '', ownerName: handoff?.closerName ?? ownerName, title: handoff?.reason ?? t(`closerEventTypes.${event.eventType}`), context: handoff?.evidence ?? event.evidence ?? '', occurredAt: handoff?.requestedAt ?? event.occurredAt, deadline: event.dueAt ?? handoff?.nextStepAt ?? null, handoff, event }
     }))
     work.push(...waitingForFirstActivity.flatMap((handoff) => {
       if (!handoff.acceptedAt) return []
       const acceptedAt = handoff.acceptedAt
-      return [{ id: `accepted-handoff:${handoff.id}`, kind: 'awaiting_first_activity' as const, accountName: handoff.accountName, contactName: handoff.contactName ?? t('pipelineWorklist.unknownContact'), title: t('closerQueue.awaitingFirstActivity'), context: `${handoff.evidence} · ${t('closerQueue.waitingElapsed', { duration: elapsedSince(acceptedAt) })}`, occurredAt: acceptedAt, deadline: null, handoff }]
+      return [{ id: `accepted-handoff:${handoff.id}`, kind: 'awaiting_first_activity' as const, accountName: handoff.accountName, contactName: handoff.contactName ?? t('pipelineWorklist.unknownContact'), ownerName: handoff.closerName, title: t('closerQueue.awaitingFirstActivity'), context: `${handoff.evidence} · ${t('closerQueue.waitingElapsed', { duration: elapsedSince(acceptedAt) })}`, occurredAt: acceptedAt, deadline: null, handoff }]
     }))
     const terminalStages = new Set(['won', 'lost'])
     for (const opportunity of opportunities) {
@@ -248,15 +260,15 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
       const due = opportunity.nextActionAt ? new Date(opportunity.nextActionAt).getTime() : null
       if (due !== null && due > Date.now()) continue
       const kind: WorkKind = due === null ? 'no_action' : 'overdue'
-      work.push({ id: `opportunity:${opportunity.id}`, kind, accountName: opportunity.accountName, contactName: opportunity.contactName ?? t('pipelineWorklist.unknownContact'), title: opportunity.nextAction ?? (opportunity.stage === 'custom' ? opportunity.pipelineStageName ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${opportunity.stage}`)), context: `${opportunity.name} · ${kind === 'overdue' && opportunity.nextActionAt ? t('closerQueue.overdueContext', { date: dateLabel(opportunity.nextActionAt) }) : t('closerQueue.noActionContext')}`, occurredAt: opportunity.updatedAt, deadline: opportunity.nextActionAt ?? null })
+      work.push({ id: `opportunity:${opportunity.id}`, kind, accountName: opportunity.accountName, contactName: opportunity.contactName ?? t('pipelineWorklist.unknownContact'), ownerName: opportunity.ownerName, title: opportunity.nextAction ?? (opportunity.stage === 'custom' ? opportunity.pipelineStageName ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${opportunity.stage}`)), context: `${opportunity.name} · ${kind === 'overdue' && opportunity.nextActionAt ? t('closerQueue.overdueContext', { date: dateLabel(opportunity.nextActionAt) }) : t('closerQueue.noActionContext')}`, occurredAt: opportunity.updatedAt, deadline: opportunity.nextActionAt ?? null })
     }
     work.push(...openTasks.map((task) => {
       const isOverdue = new Date(task.dueAt).getTime() < Date.now()
-      return { id: `task:${task.id}`, kind: isOverdue ? 'overdue' as const : 'task' as const, accountName: task.accountName, contactName: task.contactName ?? '', title: task.title, context: isOverdue ? t('closerQueue.taskOverdueContext') : t('closerQueue.taskDueContext'), occurredAt: task.dueAt, deadline: task.dueAt, task }
+      return { id: `task:${task.id}`, kind: isOverdue ? 'overdue' as const : 'task' as const, accountName: task.accountName, contactName: task.contactName ?? '', ownerName: null, title: task.title, context: isOverdue ? t('closerQueue.taskOverdueContext') : t('closerQueue.taskDueContext'), occurredAt: task.dueAt, deadline: task.dueAt, task }
     }))
-    work.push(...unreadConversations.map((conversation) => ({ id: `conversation:${conversation.id}`, kind: 'unread_conversation' as const, accountName: conversation.accountName ?? conversation.channelName ?? conversation.provider, contactName: conversation.personName ?? '', title: t('closerQueue.unreadConversationTitle'), context: t('closerQueue.unreadConversationContext', { status: t(`inbox.status.${conversation.status}`) }), occurredAt: conversation.lastMessageAt ?? conversation.createdAt, deadline: null, conversation })))
+    work.push(...unreadConversations.map((conversation) => ({ id: `conversation:${conversation.id}`, kind: 'unread_conversation' as const, accountName: conversation.accountName ?? conversation.channelName ?? conversation.provider, contactName: conversation.personName ?? '', ownerName: conversation.ownerName, title: t('closerQueue.unreadConversationTitle'), context: t('closerQueue.unreadConversationContext', { status: t(`inbox.status.${conversation.status}`) }), occurredAt: conversation.lastMessageAt ?? conversation.createdAt, deadline: null, conversation })))
     return work
-  }, [handoffs, acceptedHandoffs, opportunities, closerEvents, openTasks, unreadConversations, userId, t, i18n.language])
+  }, [handoffs, acceptedHandoffs, opportunities, closerEvents, openTasks, unreadConversations, eventAssignees, userId, t, i18n.language])
 
   const items = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase()
@@ -280,7 +292,7 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
 
   const columns: DataTableColumn<WorkItem, SortKey>[] = [
     { id: 'priority', label: t('closerQueue.columns.priority'), render: (item) => <span className={`closer-priority closer-priority-${item.event?.priority ?? item.kind}`}>{item.event?.priority === 'urgent' ? <ShieldAlert size={14} /> : item.task ? <ListTodo size={14} /> : item.conversation ? <MessageCircle size={14} /> : item.kind === 'handoff' || item.kind === 'lead_reply' ? <UserRoundCheck size={14} /> : <Clock3 size={14} />}{item.event ? t(`closerEventKinds.${item.event.eventType}`) : t(`closerQueue.kinds.${item.kind}`)}</span> },
-    { id: 'account', label: t('closerQueue.columns.accountContact'), render: (item) => <div className="closer-account-cell"><strong>{item.accountName}</strong><small>{item.contactName}</small></div> },
+    { id: 'account', label: t('closerQueue.columns.accountContact'), render: (item) => <div className="closer-account-cell"><strong>{item.accountName}</strong><small>{item.contactName}</small>{item.ownerName && <small>{t('closerQueue.owner', { name: item.ownerName })}</small>}</div> },
     { id: 'event', label: t('closerQueue.columns.context'), render: (item) => {
       const event = item.event
       return <div className="closer-event-cell">
@@ -320,7 +332,7 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
         type="button"
         className={`closer-unread-link${kindFilter === CLOSER_QUEUE_UNREAD_FILTER ? ' is-active' : ''}`}
         aria-pressed={kindFilter === CLOSER_QUEUE_UNREAD_FILTER}
-        onClick={() => { setKindFilter((current) => current === CLOSER_QUEUE_UNREAD_FILTER ? '' : CLOSER_QUEUE_UNREAD_FILTER); setOffset(0) }}
+        onClick={() => updateQueueFilters(kindFilter === CLOSER_QUEUE_UNREAD_FILTER ? '' : CLOSER_QUEUE_UNREAD_FILTER)}
       >
         <MessageCircle size={16} />
         <span>{t('closerQueue.unreadCountLabel', { count: summaryValue(unreadConversationCount) })}</span>
@@ -328,19 +340,19 @@ export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOp
       </Button>
     </div>
     <div className="closer-queue-summary" role="group" aria-label={t('closerQueue.summary.label')}>
-      <Button type="button" className={`summary-handoffs${kindFilter === 'handoff' ? ' is-active' : ''}`} aria-pressed={kindFilter === 'handoff'} onClick={() => { setKindFilter((current) => current === 'handoff' ? '' : 'handoff'); setOffset(0) }}><span><UserRoundCheck size={15} />{t('closerQueue.summary.handoffs')}</span><strong>{summaryValue(handoffCount)}</strong></Button>
-      <Button type="button" className={`summary-replies${kindFilter === CLOSER_QUEUE_EVENT_FILTER ? ' is-active' : ''}`} aria-pressed={kindFilter === CLOSER_QUEUE_EVENT_FILTER} onClick={() => { setKindFilter((current) => current === CLOSER_QUEUE_EVENT_FILTER ? '' : CLOSER_QUEUE_EVENT_FILTER); setOffset(0) }}><span><MessageCircle size={15} />{t('closerEventActions.eventsSummary')}</span><strong>{summaryValue(replyCount)}</strong></Button>
-      <Button type="button" className={kindFilter === CLOSER_QUEUE_TASK_FILTER ? 'summary-tasks is-active' : 'summary-tasks'} aria-pressed={kindFilter === CLOSER_QUEUE_TASK_FILTER} onClick={() => { setKindFilter((current) => current === CLOSER_QUEUE_TASK_FILTER ? '' : CLOSER_QUEUE_TASK_FILTER); setOffset(0) }}><span><ListTodo size={15} />{t('closerQueue.summary.openTasks')}</span><strong>{summaryValue(openTaskCount)}</strong></Button>
-      <Button type="button" className={`summary-overdue${kindFilter === 'overdue' ? ' is-active' : ''}`} aria-pressed={kindFilter === 'overdue'} onClick={() => { setKindFilter((current) => current === 'overdue' ? '' : 'overdue'); setOffset(0) }}><span><Clock3 size={15} />{t('closerQueue.summary.overdue')}</span><strong>{summaryValue(overdueCount)}</strong></Button>
-      <Button type="button" className={`summary-waiting${kindFilter === 'awaiting_first_activity' ? ' is-active' : ''}`} aria-pressed={kindFilter === 'awaiting_first_activity'} onClick={() => { setKindFilter((current) => current === 'awaiting_first_activity' ? '' : 'awaiting_first_activity'); setOffset(0) }}><span><Clock3 size={15} />{t('closerQueue.summary.waitingFirstActivity')}</span><strong>{summaryValue(waitingFirstActivityCount)}</strong></Button>
-      <Button type="button" className={kindFilter === 'no_action' ? 'is-active' : ''} aria-pressed={kindFilter === 'no_action'} onClick={() => { setKindFilter((current) => current === 'no_action' ? '' : 'no_action'); setOffset(0) }}><span><ShieldAlert size={15} />{t('closerQueue.summary.noAction')}</span><strong>{summaryValue(noActionCount)}</strong></Button>
+      <Button type="button" className={`summary-handoffs${kindFilter === 'handoff' ? ' is-active' : ''}`} aria-pressed={kindFilter === 'handoff'} onClick={() => updateQueueFilters(kindFilter === 'handoff' ? '' : 'handoff')}><span><UserRoundCheck size={15} />{t('closerQueue.summary.handoffs')}</span><strong>{summaryValue(handoffCount)}</strong></Button>
+      <Button type="button" className={`summary-replies${kindFilter === CLOSER_QUEUE_EVENT_FILTER ? ' is-active' : ''}`} aria-pressed={kindFilter === CLOSER_QUEUE_EVENT_FILTER} onClick={() => updateQueueFilters(kindFilter === CLOSER_QUEUE_EVENT_FILTER ? '' : CLOSER_QUEUE_EVENT_FILTER)}><span><MessageCircle size={15} />{t('closerEventActions.eventsSummary')}</span><strong>{summaryValue(replyCount)}</strong></Button>
+      <Button type="button" className={kindFilter === CLOSER_QUEUE_TASK_FILTER ? 'summary-tasks is-active' : 'summary-tasks'} aria-pressed={kindFilter === CLOSER_QUEUE_TASK_FILTER} onClick={() => updateQueueFilters(kindFilter === CLOSER_QUEUE_TASK_FILTER ? '' : CLOSER_QUEUE_TASK_FILTER)}><span><ListTodo size={15} />{t('closerQueue.summary.openTasks')}</span><strong>{summaryValue(openTaskCount)}</strong></Button>
+      <Button type="button" className={`summary-overdue${kindFilter === 'overdue' ? ' is-active' : ''}`} aria-pressed={kindFilter === 'overdue'} onClick={() => updateQueueFilters(kindFilter === 'overdue' ? '' : 'overdue')}><span><Clock3 size={15} />{t('closerQueue.summary.overdue')}</span><strong>{summaryValue(overdueCount)}</strong></Button>
+      <Button type="button" className={`summary-waiting${kindFilter === 'awaiting_first_activity' ? ' is-active' : ''}`} aria-pressed={kindFilter === 'awaiting_first_activity'} onClick={() => updateQueueFilters(kindFilter === 'awaiting_first_activity' ? '' : 'awaiting_first_activity')}><span><Clock3 size={15} />{t('closerQueue.summary.waitingFirstActivity')}</span><strong>{summaryValue(waitingFirstActivityCount)}</strong></Button>
+      <Button type="button" className={kindFilter === 'no_action' ? 'is-active' : ''} aria-pressed={kindFilter === 'no_action'} onClick={() => updateQueueFilters(kindFilter === 'no_action' ? '' : 'no_action')}><span><ShieldAlert size={15} />{t('closerQueue.summary.noAction')}</span><strong>{summaryValue(noActionCount)}</strong></Button>
     </div>
     {error && items.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
     {partial && <WorkspaceState kind="partial" compact message={t('closerQueue.partial')} />}
     {refreshing && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
     <DataTable rows={pageRows} columns={columns} getRowId={(item) => item.id} sort={{ key: sortKey, direction: sortDirection }} onSortChange={(key, direction) => { setSortKey(key); setSortDirection(direction); setOffset(0) }} pagination={{ limit, offset, total: items.length, hasNextPage: offset + limit < items.length }} onPageChange={setOffset} onPageSizeChange={(size) => { setLimit(size); setOffset(0) }} loading={loading} emptyState={emptyState} emptyStateKind={error ? 'error' : 'empty'} filters={<>
       <label className="closer-queue-search"><Search size={15} /><TextField value={query} onChange={(event) => { setQuery(event.target.value); setOffset(0) }} placeholder={t('closerQueue.search')} aria-label={t('closerQueue.search')} /></label>
-      <label className="closer-queue-filter">{t('closerQueue.filterLabel')}<SelectField value={kindFilter} onChange={(event) => { const value = event.target.value; if (value === '' || value === CLOSER_QUEUE_EVENT_FILTER || value === CLOSER_QUEUE_TASK_FILTER || value === CLOSER_QUEUE_UNREAD_FILTER || isWorkKind(value)) setKindFilter(value); setOffset(0) }}><option value="">{t('closerQueue.allTypes')}</option><option value={CLOSER_QUEUE_EVENT_FILTER}>{t('closerEventActions.eventsFilter')}</option><option value={CLOSER_QUEUE_TASK_FILTER}>{t('closerQueue.summary.openTasks')}</option><option value={CLOSER_QUEUE_UNREAD_FILTER}>{t('closerQueue.summary.unreadConversations')}</option>{CLOSER_QUEUE_WORK_KINDS.filter((kind) => kind !== 'lead_reply' && kind !== 'task' && kind !== 'unread_conversation').map((kind) => <option key={kind} value={kind}>{t(`closerQueue.kinds.${kind}`)}</option>)}</SelectField></label>
+      <label className="closer-queue-filter">{t('closerQueue.filterLabel')}<SelectField value={kindFilter} onChange={(event) => { const value = event.target.value; if (value === '' || value === CLOSER_QUEUE_EVENT_FILTER || value === CLOSER_QUEUE_TASK_FILTER || value === CLOSER_QUEUE_UNREAD_FILTER || isWorkKind(value)) updateQueueFilters(value) }}><option value="">{t('closerQueue.allTypes')}</option><option value={CLOSER_QUEUE_EVENT_FILTER}>{t('closerEventActions.eventsFilter')}</option><option value={CLOSER_QUEUE_TASK_FILTER}>{t('closerQueue.summary.openTasks')}</option><option value={CLOSER_QUEUE_UNREAD_FILTER}>{t('closerQueue.summary.unreadConversations')}</option>{CLOSER_QUEUE_WORK_KINDS.filter((kind) => kind !== 'lead_reply' && kind !== 'task' && kind !== 'unread_conversation').map((kind) => <option key={kind} value={kind}>{t(`closerQueue.kinds.${kind}`)}</option>)}</SelectField></label>
     </>} />
   </section>
 }

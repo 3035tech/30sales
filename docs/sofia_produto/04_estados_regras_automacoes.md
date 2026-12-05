@@ -41,7 +41,7 @@ Falhas: `retry_wait`, `needs_review`, `blocked`, `failed_permanent`, `cancelled`
 | Conta pronta → campanha | BDR/gestor | Conta elegível, canal saudável, sem opt-out, quota | Cria job idempotente; status “contato solicitado” |
 | Envio → abordado | Sistema | Provider confirma envio conforme contrato disponível | Grava mensagem/attempt, hora real e external ID |
 | Conversa → humano assume | SDR/closer | Permissão e owner definido | Bloqueia bot; registra handoff/ownership e SLA |
-| Qualificação → handoff | Sofia/SDR | Aceite ou pedido humano; snapshot; destino | Cria tarefa/oportunidade conforme política e alerta |
+| Qualificação → handoff | Agente configurado ou SDR humano | Aceite ou pedido humano; snapshot; destino | Cria tarefa/oportunidade conforme política e alerta |
 | Handoff solicitado → aceito | Closer/dono | Pessoa assume e aceita | Transfere ownership; inicia SLA |
 | Handoff → devolvido | Closer/gestor | Motivo obrigatório e próxima ação/dono | Retorna para fila SDR; preserva tentativa e notas |
 | Oportunidade → proposta enviada | Closer | Proposta/valor/versão e data enviados | Cria atividade/evidência; não presume recebimento |
@@ -66,7 +66,7 @@ Pausa global, por canal, por chip, campanha, conta e pessoa. Pausa manual tem pr
 
 ## 4.4 Handoff com pacote completo
 
-1. Sofia/SDR registra motivo e mensagem de evidência.
+1. Agente configurado ou SDR humano registra motivo e mensagem de evidência.
 2. Sistema monta snapshot com conta, contato, fatos e estado de confirmação da agenda.
 3. Roteador escolhe owner conforme equipe, segmento/capacidade e regras; guarda explicação.
 4. Cria oportunidade ou associa a existente segundo regra de dedupe; não cria duplicata por evento repetido.
@@ -80,9 +80,9 @@ Brief inclui dados conhecidos, desconhecidos e conflitantes separadamente. Evid�
 
 - Um compromisso de retorno possui data/hora, timezone, quem executa e canal.
 - Antes de executar: revalidar resposta nova, opt-out, ownership, status, feriado, horário e última mensagem; cancelar job obsoleto se estado mudou.
-- Se retorno é humano, criar tarefa, não mensagem automática. Se Sofia executa, marcar dono automation e registrar política.
+- Se retorno é humano, criar tarefa, não mensagem automática. Se um agente executa, identificar o agente responsável e registrar política.
 - Ao concluir tarefa humana, registrar resultado; retorno combinado cria a próxima tarefa atomicamente, mantendo responsável e atualizando a próxima ação do lead. Não inferir resultado para tarefa histórica.
-- Sem resposta não vira automaticamente perdido; aplicar cadência aprovada e limites. A política atual da Sofia que evita segunda abordagem de silêncio deve ser mantida até mudança explícita.
+- Sem resposta não vira automaticamente perdido; aplicar a cadência e os limites aprovados para aquele agente/campanha. Não repetir abordagem de silêncio sem política explícita.
 - Lead pediu tempo: não cutucar antes do prazo. Nova mensagem do lead cancela retorno antigo incompatível.
 - Encerrar conversa não equivale a perder oportunidade se existe negócio ativo; estado de conversa e oportunidade são independentes.
 

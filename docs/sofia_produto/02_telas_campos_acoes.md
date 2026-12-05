@@ -27,8 +27,8 @@ Layout em três painéis: filas/conversas; thread e composer; contexto da pessoa
 | Campo | Tipo | Regra/edição |
 | --- | --- | --- |
 | Canal/inbox | enum + identidade do número | Auto; admin configura |
-| Status da conversa | enum | Nova, aguardando Sofia/SDR, em atendimento, aguardando lead, retorno agendado, handoff pendente, assumida pelo closer, resolvida, opt-out, falha |
-| Responsável/ownership | usuário/equipe/Sofia | Alteração grava evento e silencia automação quando humano assume |
+| Status da conversa | enum | Nova, aguardando agente/SDR, em atendimento, aguardando lead, retorno agendado, handoff pendente, assumida pelo closer, resolvida, opt-out, falha |
+| Responsável/ownership | usuário/equipe/agente configurado | Alteração grava evento e pausa automação quando humano assume |
 | Pessoa e telefone | links + fonte | Telefone normalizado; conflitos explícitos |
 | Conta | relação | Pode ser desconhecida; associação exige evidência ou revisão |
 | Oportunidade vinculada | relação opcional | Pode existir mais de uma; selecionar contexto ativo para conversa comercial |
@@ -37,7 +37,7 @@ Layout em três painéis: filas/conversas; thread e composer; contexto da pessoa
 | Mensagem | texto, anexo, áudio | Composer valida canal, ownership, opt-out e limite |
 | Estado de envio | solicitado, aceito, entregue, lido (se fornecido), falhou | Nunca derivar resposta do lead de estado de envio |
 | Nota interna | texto estruturado ou livre | Não enviada ao contato |
-| Resumo Sofia | texto + versão + fatos | Sugestão automática com link às mensagens fonte |
+| Resumo assistido por IA | texto + versão + fatos | Sugestão automática com link às mensagens fonte |
 | Ações | assumir, transferir, encerrar, criar tarefa, vincular oportunidade, solicitar handoff | Operações relevantes confirmadas e auditadas |
 
 Composer: prévia de destinatário e número, bloqueio visível, enviar; opção “sugerir resposta” não envia; anexos respeitam tipos/tamanho. Resposta gerada mostra fatos usados e edição humana.
@@ -140,7 +140,7 @@ Tela tem checklist de prontidão, fatos e lacunas, timeline compacta, playbook u
 | Próxima ação | texto/tipo | M enquanto aberta (exceto aguardando evento externo com data) |
 | Próxima ação em | timestamp + timezone | M enquanto aberta |
 | Reunião | relação agenda + estado | “Confirmada” só após aceite/reserva |
-| Resumo comercial Sofia | texto e versão | Auto, editável como anotação humana preservando original |
+| Resumo comercial assistido por IA | texto e versão | Gerado por agente configurado, editável como anotação humana preservando original |
 | Prioridade/forecast | enum | O; justificativa/autor |
 | Empresa indicadora | relação | Condicional à origem por indicação |
 
@@ -154,7 +154,7 @@ Cabeçalho: conta, valor/etapa, owner, estado e próxima ação. Coluna principa
 
 Resumo e confirmação antes de transferir: destino (closer/equipe), conta, contato, oportunidade, motivo, aceite/evidência, lacunas, data de compromisso, link da conversa, prazo do primeiro contato.
 
-Estados: `rascunho`, `solicitado`, `na_fila`, `aceito`, `devolvido`, `cancelado`. Aceitar transfere ownership e inicia SLA. Devolver exige motivo e cria tarefa para SDR/gestor; não apaga oportunidade. Expiração de SLA escala para gestor, sem reativar Sofia automaticamente.
+Estados: `rascunho`, `solicitado`, `na_fila`, `aceito`, `devolvido`, `cancelado`. Aceitar transfere ownership e inicia SLA. Devolver exige motivo e cria tarefa para SDR/gestor; não apaga oportunidade. Expiração de SLA escala para gestor e não reativa automação sem decisão explícita.
 
 ## 2.9 Agenda e atividades
 

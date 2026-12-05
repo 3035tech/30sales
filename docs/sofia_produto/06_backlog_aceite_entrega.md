@@ -22,8 +22,8 @@ O fechamento da versão que substitui a operação da Sofia em n8n, Chatwoot e T
 - Central de trabalho do closer com eventos que exigem ação humana, prioridade, prazo, contexto e ações diretas.
 - Cadastro de números por tenant, separados do closer responsável, com provedor Evolution ou WhatsApp Cloud API e filtro unificado do Inbox.
 - Inbox nativo multiusuário: fila compartilhada, assumir/atribuir/devolver conversa, resposta humana, notas internas, tags, busca e filtros; canal/número de origem independente do closer.
-- Controle de automação por conversa: modos Sofia automática, atendimento humano e pausada; retomada explícita da Sofia com contexto, auditoria e cancelamento seguro de envios pendentes.
-- Assistência no modo humano: consultar a Sofia sobre o lead, resumir o histórico e sugerir/rascunhar respostas sem enviar em nome do closer. O resumo e a consulta privada no Inbox estão implementados em código; aceite de resposta continua sendo manual.
+- Controle de automação por conversa: agente configurado, atendimento humano e pausa; retomada explícita do agente selecionado com contexto, auditoria e cancelamento seguro de envios pendentes.
+- Assistência no modo humano: consultar um agente sobre o lead, resumir o histórico e sugerir/rascunhar respostas sem enviar em nome do closer. O resumo e a consulta privada no Inbox estão implementados em código; aceite de resposta continua sendo manual.
 - Caixa de saída idempotente com estados de envio/entrega/falha e adaptadores diretos Evolution e WhatsApp Cloud API.
 - Composer do Inbox para envio humano de imagem, vídeo, PDF e áudio, com S3 privado, validação de conteúdo/tamanho e histórico/status na thread. Primeira fatia entregue no código: um arquivo por mensagem até 16 MiB; áudio sem legenda; anexos seguem pendentes de validação com contas reais de teste dos provedores.
 - Importação como entrada da base (“LDR”), sem papel de usuário separado; primeiro corte CSV de até 100 leads implementado com prévia, agrupamento de contatos por empresa, dedupe conservador, criação transacional e vínculo idempotente por external ID. Lotes históricos, mapeamento de status da origem e encaminhamento dos leads elegíveis à fila do SDR IA ainda pendentes.
@@ -98,14 +98,14 @@ O fechamento da versão que substitui a operação da Sofia em n8n, Chatwoot e T
 
 - **Como SDR**, quero ver conversa, empresa, pessoa e oportunidade no mesmo contexto.
   - Mensagem recebida aparece uma vez mesmo se webhook repetir.
-  - Ao assumir conversa, ownership muda e qualquer job Sofia pendente é cancelado/bloqueado antes do envio.
+  - Ao assumir conversa, ownership muda e qualquer job do agente pendente é cancelado/bloqueado antes do envio.
   - Falha do provider aparece como falha, não como mensagem entregue.
 - **Como closer**, quero responder sem automação por cima.
   - Mensagem humana/atribuição coloca conversa em modo humano; retries do webhook não mudam owner.
   - O Inbox reúne vários números autorizados no tenant; canal é filtro/origem da conversa, enquanto owner é o closer/usuário. Conversa nova mantém o número de origem nas respostas.
   - Assumir é uma operação atômica: somente um usuário vence a disputa, vira responsável e recebe confirmação; atribuir e devolver exigem permissão e geram auditoria.
   - Modo humano bloqueia respostas automáticas e trabalhos pendentes antes que qualquer envio seja aceito; falhas e timeouts ambíguos são reconciliados sem duplicar mensagem.
-  - O closer pode pedir “Sofia sugerir” para obter resumo/rascunho sem envio, ou “Sofia retomar” para devolver explicitamente o controle automático; ambas as ações preservam contexto, registram ator/hora/motivo e mostram o modo atual.
+  - O closer pode pedir a um agente para sugerir resumo/rascunho sem envio, ou retomar explicitamente a automação configurada; ambas as ações preservam contexto, registram ator/hora/motivo e mostram o modo atual.
   - Notas internas, tags, busca, não lidas, filtros por responsável/equipe/canal/status, adiar/arquivar/resolver e histórico de atribuições fazem parte da operação nativa.
   - Uma conversa pode ser compartilhada/visível ao time, mas tem no máximo um responsável primário; o número WhatsApp é independente dessa responsabilidade.
 
@@ -183,7 +183,7 @@ O fechamento da versão que substitui a operação da Sofia em n8n, Chatwoot e T
 
 ### Qualificação/handoff
 
-- **Como Sofia/SDR**, quero transferir um aceite com contexto sem inventar os dados faltantes.
+- **Como agente ou SDR**, quero transferir um aceite com contexto sem inventar os dados faltantes.
   - Brief inclui fatos confirmados, desconhecidos/conflitantes, mensagens fonte, origem e próxima ação.
   - Pedido explícito de humano pode gerar handoff sem completar checklist; lacunas aparecem para o closer.
   - Aceite não marca reunião confirmada nem ganho.
@@ -232,7 +232,7 @@ O fechamento da versão que substitui a operação da Sofia em n8n, Chatwoot e T
 4. **Escrita CRM/tarefas**: outbox, conflito por campo e dry-run; liberar para equipe pequena.
 5. **Handoff e inbox**: ownership, brief, SLA, assumir/devolver conversa, modos de automação e resposta pelo produto via adapters diretos dos provedores.
 6. **Central do closer**: primeira versão entregue com handoffs, eventos de resposta após handoff e oportunidades que precisam de ação; já atualiza a fila automaticamente a cada 30 segundos quando visível. Evoluir com outros gatilhos, contexto de conversa, push e SLA.
-7. **Eventos e notificações**: conectar webhooks, deduplicação/idempotência, pausa de Sofia por ownership, SLA e escalonamento; liberar um gatilho por vez.
+7. **Eventos e notificações**: conectar webhooks, deduplicação/idempotência, pausa de agente por ownership, SLA e escalonamento; liberar um gatilho por vez.
 8. **IA assistiva**: resumo com evidências, fatos/lacunas e sugestão sem envio; avaliar contra casos; versionar playbooks.
 9. **Automação de baixo risco**: alertas e tarefas; depois retornos explicitamente combinados; medir/rollback.
 10. **Canal e campanhas**: Evolution e campanha canary com volume limitado, quotas e pausa; uma função n8n por vez.
@@ -333,5 +333,7 @@ O trabalho deve entrar na sequência: discovery de schema e permissões; modelo/
 **Worker de campanha por linha — fatia local (18/11/2026):** antes do efeito externo, o worker revalida membership/role do ator, linha do canal, linha do lead ainda elegível e Assistente efetivo daquela linha com fallback global. O início também falha fechado diante de audiência persistida cross-line. Sem migration. Ainda revisar trabalhadores/notificações de tarefas e outros efeitos de outbox.
 
 **Notificações de tarefas por linha — fatia local (18/11/2026):** o worker de vencimentos cria alertas apenas para gestores ou membros atuais da linha associada ao lead. Listagem e contagem de `task_overdue` revalidam a mesma fronteira para esconder notificações antigas após revogação do membership. Sem migration. Permanecem outros tipos de notificação e workers/outbox.
+
+**Lembretes antes do prazo da tarefa — fatia local (05/12/2026):** tarefas abertas geram notificações idempotentes para o responsável em 1 hora, 30 minutos e 1 minuto antes do `due_at`. Cada registro aparece no sino e alimenta o toast flutuante; o toast percorre os novos avisos em sequência. A comparação usa o timestamp com timezone da tarefa no backend; lembretes de 1h/30min aceitam até 5 minutos de tolerância de polling, e o de 1min só é criado antes do vencimento. A migration `0123_cooing_virginia_dare.sql` precisa ser aplicada antes de habilitar essa versão.
 
 **Notificações de conversas, closer e canais por linha — fatia local (19/11/2026):** o sino global filtra alertas de conversa pela linha do canal, de handoff/oportunidade pela linha do lead, de desconexão pela linha do canal e alertas SLA por todas as linhas associadas. Lista e contador seguem a mesma política. A fila SLA do closer e seus comandos validam linha; reatribuições exigem closer ativo com membership nas linhas relacionadas. Sem migration. Esta fatia atualiza o estado anterior que ainda marcava esses tipos como pendentes.

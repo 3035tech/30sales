@@ -289,7 +289,9 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
             {leadsState === 'error' && <div className="task-lead-results task-lead-result-state is-error" role="alert">{t('errors.loadLeads')}</div>}
             {leadsState === 'ready' && leads.length === 0 && <div className="task-lead-results task-lead-result-state">{t('tasks.leadSearchNoResults')}</div>}
             {leadsState === 'ready' && leads.length > 0 && <div id={leadListId} className="task-lead-results" role="listbox" aria-label={t('tasks.leadSearchResults')}>
-            {leads.map((lead, index) => <Button
+            {leads.map((lead, index) => {
+              const businessLineName = lead.businessLineId ? businessLines.find((line) => line.id === lead.businessLineId)?.name : ''
+              return <Button
               key={lead.id}
               id={`task-lead-option-${lead.id}`}
               type="button"
@@ -304,10 +306,11 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
                 <small><UserRound size={13} aria-hidden="true" />{lead.contactName || t('tasks.noLeadContact')}</small>
               </span>
               <span className="task-lead-option-meta">
-                {lead.businessLineId ? businessLines.find((line) => line.id === lead.businessLineId)?.name : ''}
+                {businessLineName && <span className="task-lead-option-line">{businessLineName}</span>}
                 {lead.phone && <small><Phone size={12} aria-hidden="true" />{lead.phone}</small>}
               </span>
-            </Button>)}
+            </Button>
+            })}
             {leadsState === 'ready' && leadResultTotal > leads.length && <small className="task-lead-result-hint">{t('tasks.leadSearchRefine')}</small>}
             </div>}
           </>}

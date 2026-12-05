@@ -68,7 +68,7 @@ Antes de concluir uma conversa ou fechar a tela, avisar: “Há um compromisso s
 
 **Dor:** a mesma pergunta sobre cobrança, volume, preço ou decisão é feita de novo em outro canal ou por outra pessoa.
 
-**Funcionalidade:** memória por conta, pessoa e oportunidade, com fatos confirmados e validade. Antes de sugerir uma pergunta, a Sofia verifica se a resposta existe, se foi respondida por essa pessoa, quando e em qual contexto. Diferencia “não respondeu”, “não sabe”, “não aplicável” e “ainda não perguntado”.
+**Funcionalidade:** memória por conta, pessoa e oportunidade, com fatos confirmados e validade. Antes de sugerir uma pergunta, o agente configurado verifica se a resposta existe, se foi respondida por essa pessoa, quando e em qual contexto. Diferencia “não respondeu”, “não sabe”, “não aplicável” e “ainda não perguntado”.
 
 **Valor:** conversa mais natural, menos atrito e handoff mais confiável.
 
@@ -221,7 +221,7 @@ O closer ainda pode precisar fazer diagnóstico e descobrir detalhes relevantes 
 
 ### Alertas acionáveis, não notificações genéricas
 
-- “O lead respondeu há 11 min e a conversa ainda está com a Sofia. A Sofia está aguardando confirmação de X; assumir ou manter automação?”
+- “O lead respondeu há 11 min e a conversa ainda está com o agente Outbound. Ele aguarda confirmação de X; assumir ou manter automação?”
 - “A reunião começa amanhã; briefing está 80% pronto e falta confirmar participante decisor.”
 - “A proposta está sem próximo passo há 4 dias; a última mensagem foi visualizada, mas não houve resposta. Criar tarefa ou aguardar?”
 - “A campanha tem 27 leads sem contato válido; pausar a lista e revisar fonte?”

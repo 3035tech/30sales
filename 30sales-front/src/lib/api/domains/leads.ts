@@ -4,7 +4,7 @@ import { type AccountMarketSegment, type CreateLeadContactInput, type CreateLead
 
 
 
-function listLeadPage(params: { businessLineId?: string; status?: LeadStatus; source?: CreateLeadInput['source']; assignedToUserId?: string; segmentId?: string; marketSegment?: AccountMarketSegment; withoutMarketSegment?: boolean; studentCountMin?: number; studentCountMax?: number; search?: string; sortBy?: LeadSortBy; sortDirection?: 'asc' | 'desc'; limit?: number; offset?: number } = {}) {
+function listLeadPage(params: { businessLineId?: string; status?: LeadStatus; source?: CreateLeadInput['source']; assignedToUserId?: string; segmentId?: string; marketSegment?: AccountMarketSegment; withoutMarketSegment?: boolean; studentCountMin?: number; studentCountMax?: number; city?: string; state?: string; search?: string; sortBy?: LeadSortBy; sortDirection?: 'asc' | 'desc'; limit?: number; offset?: number } = {}) {
   const search = new URLSearchParams();
   if (params.businessLineId) search.set('businessLineId', params.businessLineId);
   if (params.status) search.set('status', params.status);
@@ -15,6 +15,8 @@ function listLeadPage(params: { businessLineId?: string; status?: LeadStatus; so
   if (params.withoutMarketSegment) search.set('withoutMarketSegment', String(params.withoutMarketSegment));
   if (params.studentCountMin !== undefined) search.set('studentCountMin', String(params.studentCountMin));
   if (params.studentCountMax !== undefined) search.set('studentCountMax', String(params.studentCountMax));
+  if (params.city) search.set('city', params.city);
+  if (params.state) search.set('state', params.state);
   if (params.search) search.set('search', params.search);
   if (params.sortBy) search.set('sortBy', params.sortBy);
   if (params.sortDirection) search.set('sortDirection', params.sortDirection);

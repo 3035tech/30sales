@@ -5,7 +5,7 @@ import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, bus
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto } from '../channels/channels.dto';
 import { MessageAttachmentDto } from '../attachments/attachments.dto';
-import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactReconcileResultDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationControlResultDto, ConversationFollowUpCreateDto, ConversationLeadSummaryDto, ConversationListItemDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationReadResultDto, ConversationRepositoryListDto, ConversationStatusUpdateDto, ConversationTagDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, conversationAutomationModeSchema, conversationStatusUpdateSchema, MessageRecordDto, AssistantQualificationDto, type OutboundMediaInputDto } from './inbox.dto';
+import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactReconcileResultDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationControlResultDto, ConversationFollowUpCreateDto, ConversationLeadSummaryDto, ConversationListItemDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationReadResultDto, ConversationRepositoryListDto, ConversationStatusUpdateDto, ConversationTagDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, conversationAutomationModeSchema, conversationStatusUpdateSchema, MessageRecordDto, AssistantQualificationDto, type OutboundMediaInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { hasOrganizationRole, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { OUTBOUND_MEDIA_ATTACHMENT_STATUS, OUTBOUND_MEDIA_ERROR } from './outbound-media.constants';
 import { CHANNEL_CONNECTION_ERROR, CHANNEL_MESSAGE_QUOTA_ERROR, CHANNEL_PROVIDER, CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../channels/channels.constants';
@@ -467,6 +467,51 @@ export class InboxRepository {
     return rows.map((row) => new ConversationAssigneeDto(row.id, row.name, row.role));
   }
 
+  async startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'channel_unavailable' | 'forbidden'> {
+    return database.transaction(async (transaction) => {
+      const [target] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, personId: people.id, personName: people.name, phone: people.phone, businessLineId: leads.businessLineId, leadStatus: leads.status, outreachDecision: leadContacts.outreachDecision })
+        .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
+        .innerJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
+        .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, people.id), eq(leadContacts.isPrimary, true)))
+        .where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, input.input.leadId))).for('update', { of: leads }).limit(1);
+      if (!target) return 'not_found';
+      if (!input.canManageAll) {
+        const [membership] = await transaction.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers)
+          .innerJoin(authMember, and(eq(authMember.id, businessLineMembers.memberId), eq(authMember.organizationId, businessLineMembers.organizationId)))
+          .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, target.businessLineId), eq(authMember.userId, input.actorUserId))).limit(1);
+        if (!membership) return 'forbidden';
+      }
+      const [channel] = await transaction.select({ id: messagingChannels.id, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, businessLineId: messagingChannels.businessLineId, displayName: messagingChannels.displayName, isActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, connectionStatus: messagingChannels.connectionStatus, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag, lineStatus: businessLines.status }).from(messagingChannels)
+        .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
+        .where(and(eq(messagingChannels.organizationId, input.organizationId), eq(messagingChannels.id, input.input.channelId), eq(messagingChannels.businessLineId, target.businessLineId))).limit(1);
+      if (!channel || channel.provider !== CHANNEL_PROVIDER.evolution || !channel.isActive || channel.lineStatus !== BUSINESS_LINE_STATUS.active || !['outbound', 'hybrid'].includes(channel.operationMode) || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return 'channel_unavailable';
+      const phoneDigits = target.phone?.replace(/\D/g, '') ?? '';
+      if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
+      const externalConversationId = `${channel.id}:${phoneDigits}`;
+      const [existing] = await transaction.select({ id: conversations.id }).from(conversations)
+        .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, CHANNEL_PROVIDER.evolution), eq(conversations.externalConversationId, externalConversationId))).limit(1);
+      if (existing) return new StartedLeadConversationDto(existing.id, true);
+      if (target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
+      if (target.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'outreach_permission_required';
+      const [pendingOutreach] = await transaction.select({ id: outboxEvents.id }).from(outboxEvents)
+        .innerJoin(leads, and(eq(leads.organizationId, outboxEvents.organizationId), sql`${outboxEvents.payload}->>'leadId' = ${leads.id}::text`))
+        .where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, target.leadId), eq(outboxEvents.eventType, 'campaign.initial_outreach_requested'), inArray(outboxEvents.status, ['pending', 'processing']))).limit(1);
+      if (pendingOutreach) return 'not_ready';
+      if (target.leadStatus === LEAD_STATUS.ready) {
+        await transaction.update(leads).set({ status: LEAD_STATUS.contacting, updatedAt: new Date() }).where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, target.leadId), eq(leads.status, LEAD_STATUS.ready)));
+        await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: target.leadId, fromStatus: LEAD_STATUS.ready, toStatus: LEAD_STATUS.contacting, changedByUserId: input.actorUserId });
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'lead.status_changed', entityType: 'lead', entityId: target.leadId, correlationId: null, reason: 'Conversation started from the lead queue.', beforeState: { status: LEAD_STATUS.ready }, afterState: { status: LEAD_STATUS.contacting } });
+      }
+      const [conversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: CHANNEL_PROVIDER.evolution, externalConversationId, conversationType: 'direct', origin: 'inbox', displayName: target.personName ?? target.accountName, providerRecipientId: phoneDigits, channelId: channel.id, accountId: target.accountId, personId: target.personId, ownerUserId: input.actorUserId, automationMode: 'human', status: 'open' })
+        .onConflictDoNothing({ target: [conversations.organizationId, conversations.provider, conversations.externalConversationId] }).returning({ id: conversations.id });
+      const conversationId = conversation?.id ?? (await transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, CHANNEL_PROVIDER.evolution), eq(conversations.externalConversationId, externalConversationId))).limit(1))[0]?.id;
+      if (!conversationId) return 'not_found';
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'conversation.started_from_lead', entityType: 'conversation', entityId: conversationId, correlationId: null, afterState: { leadId: target.leadId, channelId: channel.id, ownerUserId: input.actorUserId } });
+      await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId, occurredAt: new Date().toISOString() })})`);
+      return new StartedLeadConversationDto(conversationId, false);
+    });
+  }
+
   async list(input: ConversationRepositoryListDto): Promise<ConversationPageDto> {
     const conditions = [eq(conversations.organizationId, input.organizationId)];
     const accessibleBusinessLineIds = input.canManageAll ? null : await this.accessibleBusinessLineIds(input.organizationId, input.userId);
@@ -913,7 +958,9 @@ export class InboxRepository {
           .orderBy(desc(leadContacts.isPrimary), leads.createdAt, leads.id).for('update', { of: leads }).limit(2);
         if (matchingLeads.length > 1) return 'lead_outreach_permission_required';
         const lead = matchingLeads[0];
-        if (lead && lead.status !== LEAD_STATUS.ready) return 'lead_outreach_reserved';
+        if (lead && lead.status !== LEAD_STATUS.ready && lead.status !== LEAD_STATUS.contacting) return 'lead_outreach_reserved';
+        if (lead?.status === LEAD_STATUS.contacting && lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
+        if (lead?.status === LEAD_STATUS.contacting) firstOutreachLeadId = lead.id;
         if (lead?.status === LEAD_STATUS.ready) {
           if (lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
           const [claimedLead] = await transaction.update(leads).set({ status: LEAD_STATUS.queued, updatedAt: new Date() })
@@ -949,6 +996,7 @@ export class InboxRepository {
         const [updatedLead] = await transaction.update(leads).set({ status: nextLeadStatus, ...(input.deliveryState === 'accepted' ? { lastContactedAt: new Date() } : {}), updatedAt: new Date() })
           .where(and(eq(leads.id, input.firstOutreachLeadId), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.queued))).returning({ id: leads.id });
         if (updatedLead) await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: input.firstOutreachLeadId, fromStatus: LEAD_STATUS.queued, toStatus: nextLeadStatus, changedByUserId: input.actorUserId });
+        else if (input.deliveryState === 'accepted') await transaction.update(leads).set({ lastContactedAt: new Date(), updatedAt: new Date() }).where(and(eq(leads.id, input.firstOutreachLeadId), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.contacting)));
       }
       let finalDeliveryState = row.deliveryState;
       if (row.direction === 'outbound' && input.externalMessageId) {

@@ -138,11 +138,32 @@ export function PipelineWorkspace() {
   const visiblePipelines = (pipelines?.pipelines ?? []).filter((pipeline) => selectedBusinessLineId === 'all' || pipeline.businessLineId === selectedBusinessLineId)
   const stageCounts = useMemo(() => Object.fromEntries(stageSettings.stages.map((stage) => [stage.key, summary?.stageCounts.filter((item) => stage.isSystem ? item.stage === stage.stage : item.pipelineStageKey === stage.key).reduce((totalCount, item) => totalCount + item.count, 0) ?? 0])), [stageSettings.stages, summary])
   const activeStages = stageSettings.stages.filter((stage) => stage.isActive)
-  const syncPipelineStageHeaders = () => {
+  const activeStageKeys = activeStages.map((stage) => stage.key).join('|')
+  const syncPipelineStageHeaderScroll = useCallback(() => {
     const board = pipelineBoardRef.current
     const headerTrack = pipelineStageHeaderTrackRef.current
-    if (board && headerTrack) headerTrack.style.transform = `translateX(-${board.scrollLeft}px)`
-  }
+    if (!board || !headerTrack) return
+    headerTrack.style.transform = `translate3d(-${board.scrollLeft}px, 0, 0)`
+  }, [])
+  const syncPipelineStageHeaderLayout = useCallback(() => {
+    const board = pipelineBoardRef.current
+    const headerTrack = pipelineStageHeaderTrackRef.current
+    if (!board || !headerTrack) return
+    const columns = Array.from(board.children).filter((child): child is HTMLElement => child instanceof HTMLElement && child.classList.contains('pipeline-column'))
+    const columnWidths = columns.map((column) => column.getBoundingClientRect().width)
+    if (columnWidths.length) headerTrack.style.gridTemplateColumns = columnWidths.map((width) => `${width}px`).join(' ')
+    headerTrack.style.columnGap = getComputedStyle(board).columnGap
+    syncPipelineStageHeaderScroll()
+  }, [syncPipelineStageHeaderScroll])
+  useLayoutEffect(() => {
+    const board = pipelineBoardRef.current
+    if (!board) return
+    syncPipelineStageHeaderLayout()
+    const observer = new ResizeObserver(syncPipelineStageHeaderLayout)
+    observer.observe(board)
+    Array.from(board.children).forEach((column) => observer.observe(column))
+    return () => observer.disconnect()
+  }, [activeStageKeys, opportunities.length, syncPipelineStageHeaderLayout])
   const clearFilters = () => { setSearch(''); setStageFilter(''); setOwnerFilter(''); setDeadlineFilter('any'); if (opportunityId) clearOpportunitySeed() }
 
   return <section className="leads-page pipeline-page">
@@ -163,7 +184,7 @@ export function PipelineWorkspace() {
           {activeStages.map((stage) => <div className="pipeline-stage-header" key={stage.key}><h3 id={`pipeline-stage-${stage.key}`}>{stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name ?? t('pipelineWorklist.untitledStage')}</h3><span>{stageCounts[stage.key] ?? 0}</span></div>)}
         </div>
       </div>
-      <div className="pipeline-board" ref={pipelineBoardRef} onScroll={syncPipelineStageHeaders}>
+      <div className="pipeline-board" ref={pipelineBoardRef} onScroll={syncPipelineStageHeaderScroll}>
       {activeStages.map((stage) => <PipelineColumn key={stage.key} stage={stage} count={stageCounts[stage.key] ?? 0} opportunities={opportunities.filter((item) => stage.isSystem ? item.stage === stage.stage : item.stage === 'custom' && item.pipelineStageKey === stage.key)} allStages={activeStages} pipelines={pipelines?.pipelines ?? []} canManagePipeline={pipelines?.canManage ?? false} assignableClosers={assignableClosers} onUpdated={() => void refresh()} onDrop={(opportunityId, stageKey) => setDropEvent({ opportunityId, stageKey })} onDropHandled={() => setDropEvent(null)} dropEvent={dropEvent} />)}
       </div>
     </>}

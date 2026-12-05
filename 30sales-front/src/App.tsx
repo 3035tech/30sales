@@ -500,7 +500,7 @@ export default function App() {
           : page === 'channels' ? <ChannelsWorkspace />
           : page === 'assistant' ? <AssistantSettingsWorkspace />
           : page === 'inbox' ? <InboxWorkspace initialSearch={inboxSearchSeed} initialConversationId={inboxConversationSeed} onConversationRead={() => requestUnreadConversationRefreshRef.current()} isPlatformOrganizationContext={current?.platformOrganizationContext ?? false} />
-          : page === 'leads' ? <LeadsWorkspace initialSearch={leadSearchSeed} isPlatformAdmin={current?.user.platformRole === PLATFORM_ROLE.superAdmin && current.platformOrganizationContext} onOpenInbox={(conversationId) => navigateToPage('inbox', { businessLineId: null, conversationId })} />
+          : page === 'leads' ? <LeadsWorkspace initialSearch={leadSearchSeed} isPlatformAdmin={current?.user.platformRole === PLATFORM_ROLE.superAdmin && current.platformOrganizationContext} onSearchInbox={(search) => navigateToPage('inbox', { businessLineId: null, search })} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} />
           : page === 'accounts' ? <AccountsWorkspace onOpenLeads={(name) => navigateToPage('leads', { search: name })} canManageSegments={canManageSegments} canUpdateProfile={canUpdateAccountProfile} />
             : page === 'tasks' ? <TasksWorkspace onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} />
             : page === 'handoffs' ? <HandoffsWorkspace />

@@ -6,6 +6,10 @@ import type { OUTBOUND_MEDIA_TYPE } from './outbound-media.constants';
 
 export const listConversationsSchema = z.object({ conversationId: z.string().uuid().optional(), businessLineId: z.string().uuid().optional(), status: z.enum(conversationStatus.enumValues).optional(), channelId: z.string().uuid().optional(), tagId: z.string().uuid().optional(), ownerUserId: z.union([z.string().uuid(), z.literal('unassigned')]).optional(), search: z.string().trim().max(120).optional(), unreadOnly: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'), limit: z.coerce.number().int().min(1).max(100).default(25), offset: z.coerce.number().int().min(0).default(0) }).strict();
 export type ListConversationsQueryDto = z.infer<typeof listConversationsSchema>;
+export const startLeadConversationSchema = z.object({ leadId: z.string().uuid(), channelId: z.string().uuid() }).strict();
+export type StartLeadConversationInputDto = z.infer<typeof startLeadConversationSchema>;
+export class StartLeadConversationRepositoryDto { constructor(readonly organizationId: string, readonly actorUserId: string, readonly input: StartLeadConversationInputDto, readonly canManageAll: boolean, readonly isPlatformOrganizationContext: boolean) {} }
+export class StartedLeadConversationDto { constructor(readonly conversationId: string, readonly existing: boolean) {} }
 export const conversationAutomationModeSchema = z.enum(['assistant', 'human', 'paused']);
 export type ConversationAutomationMode = z.infer<typeof conversationAutomationModeSchema>;
 export const setConversationAutomationModeSchema = z.object({ mode: conversationAutomationModeSchema }).strict();

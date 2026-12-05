@@ -19,5 +19,6 @@ import { PlatformModule } from './platform/platform.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
 import { AuthRedisService } from './auth/auth-redis.service';
 import { BusinessLinesModule } from './business-lines/business-lines.module';
-@Module({ imports: [TenantAccessModule, LeadsModule, CampaignsModule, SessionModule, PlatformModule, BusinessLinesModule, HandoffsModule, OpportunitiesModule, InboxModule, AuditModule, ImportsModule, ReportsModule, AccountsModule, ChannelsModule, WebhooksModule, CloserEventsModule, NotificationsModule, AgentsModule], controllers: [HealthController], providers: [AuthRedisService] })
+import { LocationsModule } from './locations/locations.module';
+@Module({ imports: [TenantAccessModule, LeadsModule, CampaignsModule, SessionModule, PlatformModule, BusinessLinesModule, LocationsModule, HandoffsModule, OpportunitiesModule, InboxModule, AuditModule, ImportsModule, ReportsModule, AccountsModule, ChannelsModule, WebhooksModule, CloserEventsModule, NotificationsModule, AgentsModule], controllers: [HealthController], providers: [AuthRedisService] })
 export class AppModule {}

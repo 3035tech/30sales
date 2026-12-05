@@ -70,6 +70,7 @@ export const api = {
   ...lazyIdentityDomains(),
   platform: lazyDomain(() => import('./domains/platform').then((module) => module.platformApi)),
   businessLines: lazyDomain(() => import('./domains/businessLines').then((module) => module.businessLinesApi)),
+  locations: lazyDomain(() => import('./domains/locations').then((module) => module.locationsApi)),
 }
 
 function lazyIdentityDomains() {

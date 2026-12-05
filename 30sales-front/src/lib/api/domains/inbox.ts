@@ -20,6 +20,7 @@ export const inboxApi = {
       if (params.offset !== undefined) search.set('offset', String(params.offset));
       return request(`/api/v1/conversations?${search.toString()}`, conversationPageSchema);
     },
+    startFromLead: (leadId: string, channelId: string) => request('/api/v1/conversations/start-from-lead', z.object({ conversationId: z.string().uuid(), existing: z.boolean() }), { method: 'POST', body: JSON.stringify({ leadId, channelId }) }),
     channels: () => request('/api/v1/conversations/channels', z.array(channelSchema)),
     tags: () => request('/api/v1/conversations/tags', z.array(conversationTagSchema)),
     assignees: () => request('/api/v1/conversations/assignees', z.array(z.object({ id: z.string().uuid(), name: z.string(), role: z.string() }))),

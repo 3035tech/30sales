@@ -63,7 +63,7 @@ export const UNASSIGNED_SEGMENT_FILTER = 'unassigned';
 export const LEAD_TRANSITIONS: Record<LeadStatus, readonly LeadStatus[]> = {
   new: ['researching', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'paused', 'do_not_contact'],
   researching: ['ready', 'invalid_contact', 'out_of_profile', 'duplicate_review', 'paused', 'do_not_contact'],
-  ready: ['queued', 'researching', 'paused', 'do_not_contact'],
+  ready: ['queued', 'contacting', 'researching', 'paused', 'do_not_contact'],
   queued: ['ready', 'contacting', 'paused', 'do_not_contact', 'invalid_contact'],
   contacting: ['responded', 'no_response', 'paused', 'do_not_contact', 'invalid_contact'],
   responded: ['converted_to_sdr', 'ready', 'paused', 'do_not_contact', 'out_of_profile'],

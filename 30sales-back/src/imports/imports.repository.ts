@@ -22,6 +22,21 @@ export class ImportsRepository {
       const leadCache = new Map<string, { id: string; primaryPersonId: string | null }>();
       const personCache = new Map<string, string>();
       const seenContacts = new Set<string>();
+      const backfillAccount = async (accountId: string, record: ImportLeadsInputDto['records'][number]) => {
+        const [existing] = await transaction.select({ taxId: accounts.taxId, address: accounts.address, addressLine1: accounts.addressLine1, addressLine2: accounts.addressLine2, addressPostalCode: accounts.addressPostalCode, addressCity: accounts.addressCity, addressState: accounts.addressState, addressCountry: accounts.addressCountry }).from(accounts)
+          .where(and(eq(accounts.id, accountId), eq(accounts.organizationId, input.organizationId))).limit(1);
+        if (!existing) return;
+        const updates: Partial<typeof accounts.$inferInsert> = {};
+        if (!existing.taxId && record.taxId) updates.taxId = record.taxId;
+        if (!existing.address && record.addressLine1) updates.address = record.addressLine1;
+        if (!existing.addressLine1 && record.addressLine1) updates.addressLine1 = record.addressLine1;
+        if (!existing.addressLine2 && record.addressLine2) updates.addressLine2 = record.addressLine2;
+        if (!existing.addressPostalCode && record.addressPostalCode) updates.addressPostalCode = record.addressPostalCode;
+        if (!existing.addressCity && record.addressCity) updates.addressCity = record.addressCity;
+        if (!existing.addressState && record.addressState) updates.addressState = record.addressState;
+        if (!existing.addressCountry && record.addressCountry) updates.addressCountry = record.addressCountry;
+        if (Object.keys(updates).length) await transaction.update(accounts).set({ ...updates, updatedAt: new Date() }).where(and(eq(accounts.id, accountId), eq(accounts.organizationId, input.organizationId)));
+      };
       const [businessLine] = await transaction.select({ id: businessLines.id }).from(businessLines)
         .where(and(eq(businessLines.organizationId, input.organizationId), input.input.businessLineId ? eq(businessLines.id, input.input.businessLineId) : eq(businessLines.isDefault, true), eq(businessLines.status, 'active'))).limit(1);
       if (!businessLine) return 'business_line_unavailable';
@@ -38,12 +53,13 @@ export class ImportsRepository {
         if (external) {
           const linkedLeadId = external.leadId;
           if (linkedLeadId) {
-            const [linkedLead] = await transaction.select({ id: leads.id }).from(leads)
+            const [linkedLead] = await transaction.select({ id: leads.id, accountId: leads.accountId }).from(leads)
               .where(and(eq(leads.organizationId, input.organizationId), eq(leads.businessLineId, businessLine.id), eq(leads.id, linkedLeadId))).limit(1);
             if (!linkedLead) {
               results.push(new LeadImportRecordResultDto(record.recordType, record.externalId, LEAD_IMPORT_RESULT_STATUS.reviewRequired, null));
               continue;
             }
+            if (linkedLead?.accountId) await backfillAccount(linkedLead.accountId, record);
           }
           results.push(new LeadImportRecordResultDto(record.recordType, record.externalId, linkedLeadId ? LEAD_IMPORT_RESULT_STATUS.alreadyLinked : LEAD_IMPORT_RESULT_STATUS.typeConflict, linkedLeadId));
           continue;
@@ -122,9 +138,11 @@ export class ImportsRepository {
         for (const key of contactKeys) personCache.set(key, personId);
 
         if (!account) {
-          const [createdAccount] = await transaction.insert(accounts).values({ organizationId: input.organizationId, name: record.accountName }).returning({ id: accounts.id });
+          const [createdAccount] = await transaction.insert(accounts).values({ organizationId: input.organizationId, name: record.accountName, taxId: record.taxId ?? null, address: record.addressLine1 ?? null, addressLine1: record.addressLine1 ?? null, addressLine2: record.addressLine2 ?? null, addressPostalCode: record.addressPostalCode ?? null, addressCity: record.addressCity ?? null, addressState: record.addressState ?? null, addressCountry: record.addressCountry ?? null }).returning({ id: accounts.id });
           account = { id: createdAccount.id, ambiguous: false };
           accountCache.set(accountKey, account);
+        } else {
+          await backfillAccount(account.id, record);
         }
 
         const isNewLead = !leadRef;

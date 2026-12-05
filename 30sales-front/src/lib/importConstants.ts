@@ -5,5 +5,6 @@ export const IMPORT_PREVIEW_STATUS_VALUES = ['already_linked', 'type_conflict', 
 export const LEAD_IMPORT_RESULT_STATUS_VALUES = ['imported', 'already_linked', 'review_required', 'type_conflict'] as const
 export const IMPORT_PREVIEW_STATUS = { alreadyLinked: 'already_linked', typeConflict: 'type_conflict', possibleMatch: 'possible_match', ambiguous: 'ambiguous', noMatch: 'no_match' } as const
 export const LEAD_IMPORT_RESULT_STATUS = { imported: 'imported', alreadyLinked: 'already_linked', reviewRequired: 'review_required', typeConflict: 'type_conflict' } as const
-export const IMPORT_CSV_HEADERS = ['recordType', 'externalId', 'targetType', 'accountName', 'contactName', 'email', 'phone', 'sourceStatus'] as const
+export const IMPORT_CSV_HEADERS = ['recordType', 'externalId', 'targetType', 'accountName', 'taxId', 'contactName', 'email', 'phone', 'addressLine1', 'addressLine2', 'addressPostalCode', 'addressCity', 'addressState', 'addressCountry', 'sourceStatus'] as const
+export const IMPORT_CSV_REQUIRED_HEADERS = ['recordType', 'externalId', 'targetType', 'accountName', 'contactName', 'email', 'phone'] as const
 export const IMPORT_CSV_MAX_BYTES = 512 * 1024

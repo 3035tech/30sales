@@ -5,6 +5,7 @@ import { database } from '../db';
 import { accountPeople, accountSegments, accounts, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversations, leadContacts, leadQualificationFacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { ACCOUNT_PERSON_STATUS } from '../accounts/accounts.constants';
+import { BRAZILIAN_STATE_NAMES } from '../locations/brazilian-states.constants';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from '../agents/assistant-runtime.constants';
 import { AccountContactCandidateDto, AccountContactPageDto, AccountContactRepositoryDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCandidateDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDeleteDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionContextDto, QualificationSuggestionRepositoryDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewLeadDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, TaskPageDto, TaskRecordDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, taskCompletionResultSchema } from './leads.dto';
 import { CONTACT_OUTREACH_AUDIT_ACTION, CONTACT_OUTREACH_DECISION, LEAD_ACCOUNT_CONTACT_AUDIT_ACTION, LEAD_ACCOUNT_CONTACT_MATCH_LIMIT, LEAD_ACCOUNT_CONTACT_RESULT, LEAD_CONTACT_CREATE_RESULT, LEAD_CONTACT_PHONE_MATCH_MIN_DIGITS, LEAD_CREATE_RESULT, LEAD_EMPTY_CONTACT_COUNT, LEAD_QUALIFICATION_FACT_AUDIT_ACTION, LEAD_QUALIFICATION_FACT_RESULT, LEAD_QUALIFICATION_SUGGESTION, LEAD_QUALIFICATION_SOURCE_DIRECTION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES, SDR_AGENT_KEY, SDR_READINESS_BLOCKER, SDR_READINESS_BLOCKERS, UNASSIGNED_SEGMENT_FILTER } from './constants';
@@ -44,8 +45,8 @@ function mapDuplicates(rows: DuplicateRow[], input: LeadDuplicateCheckDto): Lead
   }))
 }
 
-function mapLead(row: { leadId: string; accountId: string; accountName: string; accountSegmentId: string | null; accountSegmentName: string | null; accountMarketSegment: LeadRecordDto['accountMarketSegment']; accountStudentCount: number | null; contactName: string | null; email: string | null; phone: string | null; source: string; status: LeadRecordDto['status']; lastContactedAt: Date | null; nextActionAt: Date | null; createdAt: Date; updatedAt: Date; assignedToUserId: string | null; assignedToName: string | null }): LeadRecordDto {
-  return new LeadRecordDto(row.leadId, row.accountId, row.accountName, row.accountSegmentId, row.accountSegmentName, row.accountMarketSegment, row.accountStudentCount, row.contactName, row.email, row.phone, row.source, row.status, row.lastContactedAt?.toISOString() ?? null, row.nextActionAt?.toISOString() ?? null, row.createdAt.toISOString(), row.updatedAt.toISOString(), row.assignedToUserId, row.assignedToName);
+function mapLead(row: { leadId: string; accountId: string; accountName: string; accountSegmentId: string | null; accountSegmentName: string | null; accountMarketSegment: LeadRecordDto['accountMarketSegment']; accountStudentCount: number | null; contactName: string | null; email: string | null; phone: string | null; source: string; status: LeadRecordDto['status']; lastContactedAt: Date | null; nextActionAt: Date | null; createdAt: Date; updatedAt: Date; assignedToUserId: string | null; assignedToName: string | null; businessLineId?: string | null }): LeadRecordDto {
+  return new LeadRecordDto(row.leadId, row.accountId, row.accountName, row.accountSegmentId, row.accountSegmentName, row.accountMarketSegment, row.accountStudentCount, row.contactName, row.email, row.phone, row.source, row.status, row.lastContactedAt?.toISOString() ?? null, row.nextActionAt?.toISOString() ?? null, row.createdAt.toISOString(), row.updatedAt.toISOString(), row.assignedToUserId, row.assignedToName, row.businessLineId ?? null);
 }
 function leadAccessCondition(access: LeadRepositoryAccessDto): SQL | undefined {
   if (access.canManageAll) return undefined;
@@ -320,6 +321,16 @@ export class LeadsRepository {
     if (input.query.withoutMarketSegment) conditions.push(isNull(accounts.marketSegment));
     if (input.query.studentCountMin !== undefined) conditions.push(gte(accounts.studentCount, input.query.studentCountMin));
     if (input.query.studentCountMax !== undefined) conditions.push(lte(accounts.studentCount, input.query.studentCountMax));
+    const city = input.query.city?.trim();
+    if (city) conditions.push(ilike(accounts.addressCity, `%${city.replace(/[\\%_]/g, '\\$&')}%`));
+    const state = input.query.state?.trim();
+    if (state) {
+      const escapedState = state.replace(/[\\%_]/g, '\\$&');
+      const stateName = BRAZILIAN_STATE_NAMES[state.toUpperCase() as keyof typeof BRAZILIAN_STATE_NAMES];
+      conditions.push(stateName
+        ? or(ilike(accounts.addressState, state), ilike(accounts.addressState, `%${stateName}%`))!
+        : ilike(accounts.addressState, `%${escapedState}%`));
+    }
     if (input.query.assignedToUserId === 'unassigned') conditions.push(sql`${leads.assignedToUserId} is null`);
     else if (input.query.assignedToUserId) conditions.push(eq(leads.assignedToUserId, input.query.assignedToUserId));
     const search = input.query.search?.trim();
@@ -343,7 +354,7 @@ export class LeadsRepository {
       createdAt: leads.createdAt,
     }[input.query.sortBy];
     const direction = input.query.sortDirection === 'asc' ? asc(sortColumn) : desc(sortColumn);
-    const base = database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name }).from(leads)
+    const base = database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
       .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
       .leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId)))
       .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
@@ -393,7 +404,7 @@ export class LeadsRepository {
     });
   }
   async findById(input: LeadRepositoryFindDto): Promise<LeadRecordDto | null> {
-    const [row] = await database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name }).from(leads)
+    const [row] = await database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
       .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
       .leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId)))
       .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
@@ -639,7 +650,7 @@ export class LeadsRepository {
       if (!updated) return null;
       await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: input.leadId, fromStatus: input.expectedStatus, toStatus: input.status, changedByUserId: input.changedByUserId });
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.changedByUserId, actorType: 'user', action: 'lead.status_changed', entityType: 'lead', entityId: input.leadId, correlationId: input.correlationId, reason: input.reason, beforeState: { status: input.expectedStatus }, afterState: { status: input.status } });
-      const [row] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name }).from(leads)
+      const [row] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
         .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
         .leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId)))
         .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
@@ -658,7 +669,7 @@ export class LeadsRepository {
       }
       const [updated] = await transaction.update(leads).set({ assignedToUserId: input.assignedToUserId, updatedAt: new Date() }).where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId), leadAccessCondition(input.access))).returning();
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'lead.assigned', entityType: 'lead', entityId: input.leadId, correlationId: input.correlationId, beforeState: { assignedToUserId: current.assignedToUserId }, afterState: { assignedToUserId: input.assignedToUserId } });
-      const [row] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name }).from(leads)
+      const [row] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
         .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
         .leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId)))
         .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))

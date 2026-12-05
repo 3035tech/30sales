@@ -35,9 +35,16 @@ export class ExternalIdentityCheckDto {
 const previewRecordSchema = externalIdentitySchema.extend({
   targetType: z.enum(IMPORT_TARGET_TYPES),
   accountName: z.string().trim().min(1).max(160).optional(),
+  taxId: z.string().trim().max(32).optional(),
   contactName: z.string().trim().min(1).max(160).optional(),
   email: z.string().trim().email().max(254).optional(),
   phone: z.string().trim().min(3).max(40).optional(),
+  addressLine1: z.string().trim().max(240).optional(),
+  addressLine2: z.string().trim().max(240).optional(),
+  addressPostalCode: z.string().trim().max(30).optional(),
+  addressCity: z.string().trim().max(120).optional(),
+  addressState: z.string().trim().max(120).optional(),
+  addressCountry: z.string().trim().max(120).optional(),
   sourceStatus: z.string().trim().min(1).max(120).optional(),
 }).strict().superRefine((record, context) => {
   const phoneDigits = (record.phone ?? '').replace(/\D/g, '');
@@ -84,9 +91,16 @@ export class ImportsPreviewDto {
 const leadImportRecordSchema = externalIdentitySchema.extend({
   targetType: z.literal(IMPORT_TARGET_TYPE.lead),
   accountName: z.string().trim().min(1).max(160),
+  taxId: z.string().trim().max(32).optional(),
   contactName: z.string().trim().min(1).max(160),
   email: z.string().trim().email().max(254).optional(),
   phone: z.string().trim().min(3).max(40).optional(),
+  addressLine1: z.string().trim().max(240).optional(),
+  addressLine2: z.string().trim().max(240).optional(),
+  addressPostalCode: z.string().trim().max(30).optional(),
+  addressCity: z.string().trim().max(120).optional(),
+  addressState: z.string().trim().max(120).optional(),
+  addressCountry: z.string().trim().max(120).optional(),
   sourceStatus: z.string().trim().min(1).max(120).optional(),
 }).strict().superRefine((record, context) => {
   if (!record.email && !record.phone) context.addIssue({ code: 'custom', path: ['email'], message: 'Lead imports need an email or phone.' });

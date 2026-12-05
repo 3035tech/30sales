@@ -4,11 +4,11 @@ import { AlertTriangle, FileUp, RefreshCw, SearchCheck, ShieldCheck, UserRoundPl
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, type BusinessLineDto } from '../lib/api'
-import { IMPORT_CSV_HEADERS, IMPORT_CSV_MAX_BYTES, IMPORT_PREVIEW_STATUS, IMPORT_PROVIDERS, IMPORT_TARGET_TYPE, IMPORT_TARGET_TYPES, LEAD_IMPORT_RESULT_STATUS } from '../lib/importConstants'
+import { IMPORT_CSV_HEADERS, IMPORT_CSV_MAX_BYTES, IMPORT_CSV_REQUIRED_HEADERS, IMPORT_PREVIEW_STATUS, IMPORT_PROVIDERS, IMPORT_TARGET_TYPE, IMPORT_TARGET_TYPES, LEAD_IMPORT_RESULT_STATUS } from '../lib/importConstants'
 import './ImportsWorkspace.css'
 
 type Provider = (typeof IMPORT_PROVIDERS)[number]
-type ImportRecord = { recordType: string; externalId: string; targetType: (typeof IMPORT_TARGET_TYPES)[number]; accountName?: string; contactName?: string; email?: string; phone?: string; sourceStatus?: string }
+type ImportRecord = { recordType: string; externalId: string; targetType: (typeof IMPORT_TARGET_TYPES)[number]; accountName?: string; taxId?: string; contactName?: string; email?: string; phone?: string; addressLine1?: string; addressLine2?: string; addressPostalCode?: string; addressCity?: string; addressState?: string; addressCountry?: string; sourceStatus?: string }
 type ImportableLeadRecord = ImportRecord & { targetType: typeof IMPORT_TARGET_TYPE.lead; accountName: string; contactName: string }
 const headers = IMPORT_CSV_HEADERS
 
@@ -38,7 +38,7 @@ function readRecords(text: string): ImportRecord[] {
   const rows = parseCsv(text)
   if (!rows.length) throw new Error('emptyCsv')
   const columns = rows[0].map((value) => value.replace(/^\uFEFF/, ''))
-  const missing = headers.filter((header) => !columns.includes(header))
+  const missing = IMPORT_CSV_REQUIRED_HEADERS.filter((header) => !columns.includes(header))
   if (missing.length) throw new Error('missingHeaders')
   const index = new Map(headers.map((header) => [header, columns.indexOf(header)] as const))
   const records = rows.slice(1).map((row) => {
@@ -48,7 +48,7 @@ function readRecords(text: string): ImportRecord[] {
     }
     const targetType = IMPORT_TARGET_TYPES.find((candidate) => candidate === get('targetType'))
     if (!targetType) throw new Error('invalidTargetType')
-    return { recordType: get('recordType'), externalId: get('externalId'), targetType, accountName: get('accountName') || undefined, contactName: get('contactName') || undefined, email: get('email') || undefined, phone: get('phone') || undefined, sourceStatus: get('sourceStatus') || undefined }
+    return { recordType: get('recordType'), externalId: get('externalId'), targetType, accountName: get('accountName') || undefined, taxId: get('taxId') || undefined, contactName: get('contactName') || undefined, email: get('email') || undefined, phone: get('phone') || undefined, addressLine1: get('addressLine1') || undefined, addressLine2: get('addressLine2') || undefined, addressPostalCode: get('addressPostalCode') || undefined, addressCity: get('addressCity') || undefined, addressState: get('addressState') || undefined, addressCountry: get('addressCountry') || undefined, sourceStatus: get('sourceStatus') || undefined }
   })
   const identities = new Set<string>()
   for (const record of records) {

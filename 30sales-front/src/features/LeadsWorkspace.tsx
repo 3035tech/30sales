@@ -4,7 +4,7 @@ import { Tabs } from '../components/ui/TabList'
 import { Button, CheckboxField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { PhoneField } from '../components/ui/PhoneField'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Bot, Check, ChevronLeft, ChevronRight, Plus, RefreshCw, Search, Sparkles, Star, Trash2, Users, X } from 'lucide-react'
+import { Bot, Check, ChevronLeft, ChevronRight, MessageCircle, MessageCirclePlus, MessageSquareText, Plus, RefreshCw, Search, Sparkles, Star, Trash2, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
@@ -14,7 +14,7 @@ import { Modal } from '../components/ui/Modal'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
-import { ACCOUNT_SEGMENT_FILTER, api, ApiError, CONTACT_OUTREACH_BASIS, CONTACT_OUTREACH_BASIS_VALUES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISION_VALUES, LEAD_SOURCE_VALUES, SDR_PREVIEW_PAGE_SIZE, parseLeadStatus, type AccountSegmentDto, type BusinessLineDto, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type LeadAssigneeDto, type LeadContactDto, type LeadDto, type LeadDuplicateCandidateDto, type LeadSortBy, type LeadStatus, type QualificationFactDto, type QualificationFactPageDto, type QualificationSuggestionDto, type SdrPreviewChannelDto, type SdrPreviewDto, type SdrReadinessDto } from '../lib/api'
+import { ACCOUNT_SEGMENT_FILTER, api, ApiError, CONTACT_OUTREACH_BASIS, CONTACT_OUTREACH_BASIS_VALUES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISION_VALUES, LEAD_SOURCE_VALUES, SDR_PREVIEW_PAGE_SIZE, parseLeadStatus, type AccountSegmentDto, type BrazilianCityDto, type BrazilianStateDto, type BusinessLineDto, type ChannelDto, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type LeadAssigneeDto, type LeadContactDto, type LeadDto, type LeadDuplicateCandidateDto, type LeadSortBy, type LeadStatus, type QualificationFactDto, type QualificationFactPageDto, type QualificationSuggestionDto, type SdrPreviewChannelDto, type SdrPreviewDto, type SdrReadinessDto } from '../lib/api'
 import { ACCOUNT_MARKET_FILTER, ACCOUNT_MARKET_SEGMENTS } from '../lib/accountConstants'
 import { LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_KEYS, LEAD_QUALIFICATION_FACT_LIMITS, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE, LEAD_QUALIFICATION_FACT_STATES, LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE } from '../lib/leadQualificationConstants'
 import { PAGINATION_MINIMUM_PAGE_COUNT, PAGINATION_OFFSET_START } from '../lib/paginationConstants'
@@ -36,7 +36,7 @@ type OutreachDraft = { decision: OutreachDecision; basis: OutreachBasis | ''; ev
 type AccountContactPage = Awaited<ReturnType<typeof api.leads.accountContacts>>
 const defaultQualificationFactForm: CreateQualificationFactInput = { factKey: LEAD_QUALIFICATION_FACT_KEY.need, value: '', state: LEAD_QUALIFICATION_FACT_STATE.confirmed, source: LEAD_QUALIFICATION_FACT_SOURCE.manual, evidence: '' }
 
-export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmin = false }: { initialSearch?: string; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean }) {
+export function LeadsWorkspace({ initialSearch = '', onSearchInbox, onOpenInbox, isPlatformAdmin = false }: { initialSearch?: string; onSearchInbox: (search: string) => void; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean }) {
   const { t } = useTranslation()
   const contactsRequestId = useRef(0)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -56,6 +56,14 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
   const [marketFilter, setMarketFilter] = useState<string>(ACCOUNT_MARKET_FILTER.all)
   const [studentCountMin, setStudentCountMin] = useState<number | null>(null)
   const [studentCountMax, setStudentCountMax] = useState<number | null>(null)
+  const [cityFilter, setCityFilter] = useState('')
+  const [stateFilter, setStateFilter] = useState('')
+  const [states, setStates] = useState<BrazilianStateDto[]>([])
+  const [statesLoading, setStatesLoading] = useState(true)
+  const [statesFailed, setStatesFailed] = useState(false)
+  const [cities, setCities] = useState<BrazilianCityDto[]>([])
+  const [citiesLoading, setCitiesLoading] = useState(false)
+  const [citiesFailed, setCitiesFailed] = useState(false)
   const [assignees, setAssignees] = useState<LeadAssigneeDto[] | null>(null)
   const [segments, setSegments] = useState<AccountSegmentDto[]>([])
   const [businessLines, setBusinessLines] = useState<BusinessLineDto[]>([])
@@ -67,6 +75,11 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [leadToDelete, setLeadToDelete] = useState<LeadDto | null>(null)
   const [showForm, setShowForm] = useState(false)
+  const [startConversationLead, setStartConversationLead] = useState<LeadDto | null>(null)
+  const [startConversationChannels, setStartConversationChannels] = useState<ChannelDto[]>([])
+  const [startConversationChannelId, setStartConversationChannelId] = useState('')
+  const [startConversationLoading, setStartConversationLoading] = useState(false)
+  const [startConversationError, setStartConversationError] = useState('')
   const [form, setForm] = useState<CreateLeadInput>({ businessLineId: '', accountName: '', contactName: '', email: '', phone: '', source: 'manual' })
   const [duplicateCandidates, setDuplicateCandidates] = useState<LeadDuplicateCandidateDto[] | null>(null)
   const [duplicateOverrideReason, setDuplicateOverrideReason] = useState('')
@@ -133,6 +146,28 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
     } catch { setSdrPreviewError(true) }
     finally { setSdrPreviewLoading(false) }
   }
+  const openStartConversation = async (lead: LeadDto) => {
+    setStartConversationLead(lead); setStartConversationChannels([]); setStartConversationChannelId(''); setStartConversationError(''); setStartConversationLoading(true)
+    try {
+      const channels = await api.inbox.channels()
+      const available = channels.filter((channel) => channel.businessLineId === lead.businessLineId && channel.provider === 'evolution' && channel.isActive && channel.isConfigured && ['outbound', 'hybrid'].includes(channel.operationMode) && channel.connectionStatus !== 'connecting' && channel.connectionStatus !== 'disconnected')
+      setStartConversationChannels(available)
+      setStartConversationChannelId(available[0]?.id ?? '')
+    } catch { setStartConversationError(t('leads.startConversationLoadFailed')) }
+    finally { setStartConversationLoading(false) }
+  }
+  const startConversation = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!startConversationLead || !startConversationChannelId) return
+    setStartConversationLoading(true); setStartConversationError('')
+    try {
+      const result = await api.inbox.startFromLead(startConversationLead.id, startConversationChannelId)
+      setStartConversationLead(null); setRefreshVersion((version) => version + 1); onOpenInbox(result.conversationId)
+    } catch (cause) {
+      const code = cause instanceof ApiError ? cause.code : ''
+      setStartConversationError(code === 'LEAD_OUTREACH_PERMISSION_REQUIRED' ? t('leads.startConversationPermissionRequired') : code === 'LEAD_NOT_READY_FOR_OUTREACH' ? t('leads.startConversationNotReady') : t('leads.startConversationFailed'))
+    } finally { setStartConversationLoading(false) }
+  }
   useEffect(() => { if (initialSearch) { setQuery(initialSearch); setSearch(initialSearch); setOffset(0) } }, [initialSearch])
 
   useEffect(() => {
@@ -145,15 +180,31 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
     setLoading(true)
     setError('')
     if (studentRangeInvalid) { setLeads([]); setTotal(0); setHasNextPage(false); setLoading(false); return () => { active = false } }
-    api.leads.listPage({ businessLineId: businessLineFilter || undefined, status: statusFilter || undefined, source: sourceFilter || undefined, assignedToUserId: assigneeFilter || undefined, segmentId: segmentFilter || undefined, marketSegment: ACCOUNT_MARKET_SEGMENTS.find((segment) => segment === marketFilter), withoutMarketSegment: marketFilter === ACCOUNT_MARKET_FILTER.unclassified || undefined, studentCountMin: studentCountMin ?? undefined, studentCountMax: studentCountMax ?? undefined, search: search || undefined, sortBy, sortDirection, limit: pageSize, offset })
+    api.leads.listPage({ businessLineId: businessLineFilter || undefined, status: statusFilter || undefined, source: sourceFilter || undefined, assignedToUserId: assigneeFilter || undefined, segmentId: segmentFilter || undefined, marketSegment: ACCOUNT_MARKET_SEGMENTS.find((segment) => segment === marketFilter), withoutMarketSegment: marketFilter === ACCOUNT_MARKET_FILTER.unclassified || undefined, studentCountMin: studentCountMin ?? undefined, studentCountMax: studentCountMax ?? undefined, city: cityFilter.trim() || undefined, state: stateFilter.trim() || undefined, search: search || undefined, sortBy, sortDirection, limit: pageSize, offset })
       .then((result) => { if (active) { setLeads(result.data); setTotal(result.pagination.total); setHasNextPage(result.pagination.hasNextPage) } })
       .catch(() => { if (active) setError(t('errors.loadLeads')) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [businessLineFilter, statusFilter, sourceFilter, assigneeFilter, segmentFilter, marketFilter, studentCountMin, studentCountMax, studentRangeInvalid, search, sortBy, sortDirection, pageSize, offset, refreshVersion, t])
+  }, [businessLineFilter, statusFilter, sourceFilter, assigneeFilter, segmentFilter, marketFilter, studentCountMin, studentCountMax, cityFilter, stateFilter, studentRangeInvalid, search, sortBy, sortDirection, pageSize, offset, refreshVersion, t])
 
   useEffect(() => { api.leads.assignees().then(setAssignees).catch(() => setAssignees(null)) }, [])
   useEffect(() => { api.accounts.segments().then(setSegments).catch(() => setSegments([])) }, [])
+  useEffect(() => {
+    let active = true
+    api.locations.states().then((result) => { if (active) setStates(result) }).catch(() => { if (active) setStatesFailed(true) }).finally(() => { if (active) setStatesLoading(false) })
+    return () => { active = false }
+  }, [])
+  useEffect(() => {
+    let active = true
+    const stateIsKnown = states.some((state) => state.code === stateFilter)
+    setCityFilter('')
+    setCities([])
+    setCitiesFailed(false)
+    if (!stateIsKnown) { setCitiesLoading(false); return () => { active = false } }
+    setCitiesLoading(true)
+    api.locations.cities(stateFilter).then((result) => { if (active) setCities(result) }).catch(() => { if (active) setCitiesFailed(true) }).finally(() => { if (active) setCitiesLoading(false) })
+    return () => { active = false }
+  }, [stateFilter, states])
   useEffect(() => {
     let active = true
     api.businessLines.list().then((result) => {
@@ -371,14 +422,14 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
   const columns: DataTableColumn<LeadDto, LeadSortBy>[] = [
     { id: 'accountName', label: t('accounts.columns.account'), className: 'lead-account-column', render: (lead) => <><strong>{lead.accountName}</strong><small className="lead-account-profile">{lead.accountMarketSegment ? t(`accountProfileFields.marketSegments.${lead.accountMarketSegment}`) : t('accountProfileFields.unclassifiedMarketSegment')}{lead.accountStudentCount !== null && <span>{t('accountProfileFields.studentsShort', { count: new Intl.NumberFormat(i18n.language).format(lead.accountStudentCount) })}</span>}</small></> },
     { id: 'contactName', label: t('leads.contactName'), className: 'lead-contact-column', render: (lead) => <span className="lead-contact-name">{lead.contactName?.trim() || t('leadContacts.noPrimary')}</span> },
-    { id: 'channel', label: t('leads.channel'), render: (lead) => lead.email ?? lead.phone ?? '—' },
+    { id: 'channel', label: t('leads.channel'), render: (lead) => { const digits = lead.phone?.replace(/\D/g, '') ?? ''; return lead.phone ? digits.length >= 8 && digits.length <= 15 ? <a className="lead-whatsapp-link" href={`https://wa.me/${digits}`} target="_blank" rel="noreferrer" aria-label={t('leads.openWhatsappFor', { phone: lead.phone })}><MessageCircle size={15} aria-hidden="true" />{lead.phone}</a> : lead.phone : lead.email ?? '—' } },
     { id: 'source', label: t('leads.source'), render: (lead) => t(`leads.sources.${lead.source}`) },
     { id: 'segment', label: t('accounts.columns.segment'), render: (lead) => lead.accountSegmentName ?? t('accounts.unsegmented') },
     { id: 'status', label: t('common.status'), render: (lead) => <span className={`lead-status-value status-${lead.status}`}>{t(`leadStatuses.${lead.status}`)}</span> },
     { id: 'assignedTo', label: t('leadAssignment.assignee'), render: (lead) => <span className="lead-assignee-value">{lead.assignedToName ?? t('leadAssignment.unassigned')}</span> },
     { id: 'nextActionAt', label: t('leads.nextAction'), render: (lead) => lead.nextActionAt ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(lead.nextActionAt)) : t('leads.noNextAction') },
     { id: 'createdAt', label: t('leads.created'), render: (lead) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(lead.createdAt)) },
-    { id: 'createdAt', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'lead-actions-column', render: (lead) => <div className="lead-row-actions"><IconButton label={t('leadContacts.manage')} onClick={() => void openContacts(lead)}><Users size={15} /></IconButton><IconButton label={t('sdrReadiness.reviewFor', { company: lead.accountName })} onClick={() => void reviewSdrReadiness(lead)}><Bot size={15} /></IconButton>{isPlatformAdmin && <IconButton label={t('leads.deleteAction', { company: lead.accountName })} onClick={() => setLeadToDelete(lead)}><Trash2 size={15} /></IconButton>}</div> },
+    { id: 'createdAt', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'lead-actions-column', render: (lead) => { const phoneDigits = lead.phone?.replace(/\D/g, '') ?? ''; const hasUsablePhone = phoneDigits.length >= 8 && phoneDigits.length <= 15; return <div className="lead-row-actions">{hasUsablePhone && <><IconButton className="lead-start-conversation" label={t('leads.startConversationFor', { company: lead.accountName })} onClick={() => void openStartConversation(lead)}><MessageCirclePlus size={15} /></IconButton><IconButton label={t('leads.openInboxFor', { company: lead.accountName, phone: lead.phone ?? '' })} onClick={() => onSearchInbox(lead.phone ?? '')}><MessageSquareText size={15} /></IconButton></>}<IconButton label={t('leadContacts.manage')} onClick={() => void openContacts(lead)}><Users size={15} /></IconButton><IconButton label={t('sdrReadiness.reviewFor', { company: lead.accountName })} onClick={() => void reviewSdrReadiness(lead)}><Bot size={15} /></IconButton>{isPlatformAdmin && <IconButton label={t('leads.deleteAction', { company: lead.accountName })} onClick={() => setLeadToDelete(lead)}><Trash2 size={15} /></IconButton>}</div> } },
   ]
 
   const filters = <>
@@ -390,11 +441,13 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
     <label className="lead-filter-label">{t('accountProfileFields.marketSegment')}<SelectField value={marketFilter} onChange={(event) => { setMarketFilter(event.target.value); setOffset(0) }}><option value={ACCOUNT_MARKET_FILTER.all}>{t('accountProfileFields.allMarketSegments')}</option><option value={ACCOUNT_MARKET_FILTER.unclassified}>{t('accountProfileFields.unclassifiedMarketSegment')}</option>{ACCOUNT_MARKET_SEGMENTS.map((segment) => <option key={segment} value={segment}>{t(`accountProfileFields.marketSegments.${segment}`)}</option>)}</SelectField></label>
     <label className="lead-filter-label">{t('accountProfileFields.minStudents')}<NumericField mode="integer" min={0} max={10000000} value={studentCountMin} onValueChange={(value) => { setStudentCountMin(value); setOffset(0) }} /></label>
     <label className="lead-filter-label">{t('accountProfileFields.maxStudents')}<NumericField mode="integer" min={0} max={10000000} value={studentCountMax} onValueChange={(value) => { setStudentCountMax(value); setOffset(0) }} /></label>
+    <label className="lead-filter-label">{t('leads.state')}{statesFailed ? <TextField value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setCityFilter(''); setOffset(0) }} maxLength={120} placeholder={t('leads.statePlaceholder')} hint={t('leads.statesLoadFailed')} /> : <SelectField value={stateFilter} disabled={statesLoading || states.length === 0} onChange={(event) => { setStateFilter(event.target.value); setCityFilter(''); setOffset(0) }}><option value="">{t('leads.allStates')}</option>{states.map((state) => <option key={state.code} value={state.code}>{state.name} ({state.code})</option>)}</SelectField>}</label>
+    <label className="lead-filter-label">{t('leads.city')}{citiesFailed || statesFailed ? <TextField value={cityFilter} onChange={(event) => { setCityFilter(event.target.value); setOffset(0) }} maxLength={120} placeholder={t('leads.cityPlaceholder')} hint={t('leads.citiesLoadFailed')} /> : <SelectField value={cityFilter} disabled={!stateFilter || citiesLoading || cities.length === 0} onChange={(event) => { setCityFilter(event.target.value); setOffset(0) }}><option value="">{!stateFilter ? t('leads.selectStateForCities') : citiesLoading ? t('leads.citiesLoading') : t('leads.allCities')}</option>{cities.map((city) => <option key={city.id} value={city.name}>{city.name}</option>)}</SelectField>}</label>
     {studentRangeInvalid && <small className="lead-filter-error" role="alert">{t('accountProfileFields.invalidStudentRange')}</small>}
     {assignees && <label className="lead-filter-label">{t('leadAssignment.assignee')}<SelectField value={assigneeFilter} onChange={(event) => { setAssigneeFilter(event.target.value); setOffset(0) }}><option value="">{t('leadAssignment.allAssignees')}</option><option value="unassigned">{t('leadAssignment.unassigned')}</option>{assignees.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</SelectField></label>}
   </>
 
-  const emptyState = error ? <div><strong>{error}</strong></div> : search || businessLineFilter || statusFilter || sourceFilter || assigneeFilter || segmentFilter || marketFilter !== ACCOUNT_MARKET_FILTER.all || studentCountMin !== null || studentCountMax !== null ? <div><strong>{t('leads.noSearchResults')}</strong><p>{t('leads.noSearchHint')}</p><Button className="text-button" onClick={() => { setQuery(''); setSearch(''); setBusinessLineFilter(''); setStatusFilter(''); setSourceFilter(''); setAssigneeFilter(''); setSegmentFilter(''); setMarketFilter(ACCOUNT_MARKET_FILTER.all); setStudentCountMin(null); setStudentCountMax(null); setOffset(0); setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('businessLineId'); return next }) }}>{t('leads.clearFilters')}</Button></div> : <div><strong>{t('leads.emptyTitle')}</strong><p>{t('leads.emptyHint')}</p><Button className="text-button" onClick={() => setShowForm(true)}>{t('leads.addFirstLead')}</Button></div>
+  const emptyState = error ? <div><strong>{error}</strong></div> : search || businessLineFilter || statusFilter || sourceFilter || assigneeFilter || segmentFilter || marketFilter !== ACCOUNT_MARKET_FILTER.all || studentCountMin !== null || studentCountMax !== null || cityFilter.trim() || stateFilter.trim() ? <div><strong>{t('leads.noSearchResults')}</strong><p>{t('leads.noSearchHint')}</p><Button className="text-button" onClick={() => { setQuery(''); setSearch(''); setBusinessLineFilter(''); setStatusFilter(''); setSourceFilter(''); setAssigneeFilter(''); setSegmentFilter(''); setMarketFilter(ACCOUNT_MARKET_FILTER.all); setStudentCountMin(null); setStudentCountMax(null); setCityFilter(''); setStateFilter(''); setOffset(0); setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('businessLineId'); return next }) }}>{t('leads.clearFilters')}</Button></div> : <div><strong>{t('leads.emptyTitle')}</strong><p>{t('leads.emptyHint')}</p><Button className="text-button" onClick={() => setShowForm(true)}>{t('leads.addFirstLead')}</Button></div>
 
   return <section className="leads-page">
     <header className="leads-heading"><div><p className="eyebrow">{t('leads.eyebrow')}</p><h2>{t('leads.title')}</h2><p className="muted">{t('leads.description')}</p></div>
@@ -409,6 +462,15 @@ export function LeadsWorkspace({ initialSearch = '', onOpenInbox, isPlatformAdmi
         <div className="sdr-preview-pagination"><Button aria-label={t('table.previous')} disabled={sdrPreview.pagination.offset === PAGINATION_OFFSET_START} onClick={() => void loadSdrPreview(Math.max(PAGINATION_OFFSET_START, sdrPreview.pagination.offset - sdrPreview.pagination.limit))}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(sdrPreview.pagination.offset / sdrPreview.pagination.limit) + 1} pageCount={Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil(sdrPreview.pagination.total / sdrPreview.pagination.limit))} onPageChange={(page) => void loadSdrPreview((page - 1) * sdrPreview.pagination.limit)} /><Button aria-label={t('table.next')} disabled={!sdrPreview.pagination.hasNextPage} onClick={() => void loadSdrPreview(sdrPreview.pagination.offset + sdrPreview.pagination.limit)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
         <p className="form-hint">{t('sdrPreview.noSend')}</p>
       </>}
+    </Modal>
+    <Modal open={startConversationLead !== null} onOpenChange={(open) => { if (!open && !startConversationLoading) { setStartConversationLead(null); setStartConversationError('') } }} title={t('leads.startConversationTitle')} description={t('leads.startConversationDescription')} closeLabel={t('common.close')} className="lead-start-conversation-modal">
+      {startConversationLoading && startConversationChannels.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : <form className="lead-start-conversation-form" onSubmit={(event) => void startConversation(event)}>
+        <p className="lead-start-conversation-contact"><strong>{startConversationLead?.contactName || startConversationLead?.accountName}</strong><span>{startConversationLead?.phone}</span></p>
+        {startConversationChannels.length === 0 ? <WorkspaceState kind="empty" compact message={t('leads.startConversationNoChannels')} /> : <label>{t('leads.startConversationChannel')}<SelectField value={startConversationChannelId} onChange={(event) => setStartConversationChannelId(event.target.value)} required>{startConversationChannels.map((channel) => <option key={channel.id} value={channel.id}>{channel.displayName} · {channel.phoneNumber}</option>)}</SelectField></label>}
+        <p className="form-hint">{t('leads.startConversationOwnerHint')}</p>
+        {startConversationError && <p className="form-error" role="alert">{startConversationError}</p>}
+        <Button type="submit" className="primary" disabled={!startConversationChannelId || startConversationLoading}><MessageCirclePlus size={16} />{startConversationLoading ? t('common.loading') : t('leads.startConversationAction')}</Button>
+      </form>}
     </Modal>
     <Modal open={showForm} onOpenChange={(open) => { setShowForm(open); if (!open) { setError(''); setDuplicateCandidates(null); setDuplicateOverrideReason('') } }} title={t('leads.newLead')} description={t('leads.newLeadHint')} closeLabel={t('common.close')} className="lead-create-modal">
     <form className="lead-form" onSubmit={createLead}>

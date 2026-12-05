@@ -6,8 +6,8 @@ import { z } from 'zod';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { assignConversationSchema, setConversationAutomationModeSchema, conversationStatusUpdateSchema, conversationTypingPresenceSchema, createConversationNoteSchema, createConversationTagSchema, listConversationsSchema, markConversationReadSchema, reconcileConversationContactSchema, sendConversationContactSchema, sendConversationMessageSchema, sendConversationMediaSchema, createConversationOpportunitySchema, createConversationFollowUpSchema, updateConversationContactDetailsSchema } from './inbox.dto';
-import type { AssignConversationDto, ConversationStatusUpdateInputDto, CreateConversationNoteDto, CreateConversationTagDto, ListConversationsQueryDto, MarkConversationReadInputDto, ReconcileConversationContactInputDto, SendConversationContactDto, SendConversationMessageDto, SendConversationMediaDto, CreateConversationOpportunityInputDto, CreateConversationFollowUpInputDto, SetConversationAutomationModeInputDto, ConversationTypingPresenceInputDto, UpdateConversationContactDetailsInputDto } from './inbox.dto';
+import { assignConversationSchema, setConversationAutomationModeSchema, conversationStatusUpdateSchema, conversationTypingPresenceSchema, createConversationNoteSchema, createConversationTagSchema, listConversationsSchema, markConversationReadSchema, reconcileConversationContactSchema, sendConversationContactSchema, sendConversationMessageSchema, sendConversationMediaSchema, createConversationOpportunitySchema, createConversationFollowUpSchema, updateConversationContactDetailsSchema, startLeadConversationSchema } from './inbox.dto';
+import type { AssignConversationDto, ConversationStatusUpdateInputDto, CreateConversationNoteDto, CreateConversationTagDto, ListConversationsQueryDto, MarkConversationReadInputDto, ReconcileConversationContactInputDto, SendConversationContactDto, SendConversationMessageDto, SendConversationMediaDto, CreateConversationOpportunityInputDto, CreateConversationFollowUpInputDto, SetConversationAutomationModeInputDto, ConversationTypingPresenceInputDto, UpdateConversationContactDetailsInputDto, StartLeadConversationInputDto } from './inbox.dto';
 import { InboxService } from './inbox.service';
 import { OUTBOUND_MEDIA_LIMIT_BYTES } from './outbound-media.constants';
 import type { IncomingMediaFile } from './outbound-media';
@@ -21,6 +21,8 @@ export class InboxController {
   constructor(private readonly inboxService: InboxService) {}
   @Get()
   list(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(listConversationsSchema)) query: ListConversationsQueryDto) { return this.inboxService.list(request, query); }
+  @Post('start-from-lead')
+  startFromLead(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(startLeadConversationSchema)) input: StartLeadConversationInputDto) { return this.inboxService.startFromLead(request, input); }
   @Sse('events') events(@ApiRequest() request: ApiRequestDto, @Query('platformOrganizationId', new ZodValidationPipe(z.string().uuid().optional())) platformOrganizationId?: string): Promise<Observable<MessageEvent>> {
     const scopedRequest = platformOrganizationId ? new ApiRequestDto({ ...request.headers, [PLATFORM_ORGANIZATION_CONTEXT_HEADER]: platformOrganizationId }) : request;
     return this.inboxService.events(scopedRequest);

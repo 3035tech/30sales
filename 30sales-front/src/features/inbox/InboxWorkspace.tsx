@@ -1148,7 +1148,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         <Button type="submit" disabled={reconciling || !reconcileLeadId || confirmedName.trim().length < 2}>{reconciling ? t('common.saving') : t('inbox.contactReconciliation.save')}</Button>
       </form>
     </Modal>
-    <Modal open={contactDetailsEditOpen} onOpenChange={setContactDetailsEditOpen} title={t('inbox.contactNameEdit.title')} description={t('inbox.contactNameEdit.description')} closeLabel={t('common.close')}>
+    <Modal open={contactDetailsEditOpen} onOpenChange={setContactDetailsEditOpen} title={t('inbox.contactNameEdit.title')} description={t('inbox.contactNameEdit.description')} closeLabel={t('common.close')} className="inbox-contact-edit-modal">
       <form className="inbox-contact-reconcile-form" onSubmit={saveContactDetails}>
         <label>{t('inbox.contactNameEdit.name')}<TextField value={contactNameDraft} onChange={(event) => { setContactNameDraft(event.target.value); setContactDetailsError('') }} maxLength={160} minLength={2} required /></label>
         <label>{t('inbox.contactNameEdit.email')}<TextField type="email" value={contactEmailDraft} onChange={(event) => { setContactEmailDraft(event.target.value); setContactDetailsError('') }} maxLength={254} /></label>
@@ -1156,7 +1156,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         <Button type="submit" disabled={contactDetailsSaving || contactNameDraft.trim().length < 2}>{contactDetailsSaving ? t('common.saving') : t('inbox.contactNameEdit.save')}</Button>
       </form>
     </Modal>
-    <Modal open={opportunityOpen} onOpenChange={setOpportunityOpen} title={t('inbox.opportunityCreation.title')} description={t('inbox.opportunityCreation.description')} closeLabel={t('common.close')}>
+    <Modal open={opportunityOpen} onOpenChange={setOpportunityOpen} title={t('inbox.opportunityCreation.title')} description={t('inbox.opportunityCreation.description')} closeLabel={t('common.close')} className="inbox-opportunity-create-modal">
       <form className="inbox-contact-reconcile-form" onSubmit={saveOpportunityFromConversation}>
         <label>{t('inbox.contactReconciliation.lead')}<TextField value={leadSearch} onChange={(event) => { setLeadSearch(event.target.value); setReconcileLeadId(''); setReconcileLead(null) }} maxLength={120} placeholder={t('inbox.contactReconciliation.search')} /></label>
         {leadSearchLoading && <WorkspaceState kind="loading" compact message={t('inbox.contactReconciliation.searching')} />}

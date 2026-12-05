@@ -12,6 +12,7 @@ import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAle
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import './HandoffsWorkspace.css'
 import './HandoffReadiness.css'
+import { formatOperationDateTime, instantFromOperationDateTimeInput } from '../lib/dateTime'
 
 type HandoffStatus = HandoffDto['status']
 const statuses: HandoffStatus[] = ['requested', 'accepted', 'returned']
@@ -85,13 +86,12 @@ export function HandoffsWorkspace() {
 
   const create = async (event: React.FormEvent) => {
     event.preventDefault()
-    const nextStepAtDate = new Date(nextStepAt)
-    if (isNaN(nextStepAtDate.getTime())) return
+    if (!nextStepAt) return
     setSaving(true); setError('')
     try {
       const confirmedReadiness = readinessFields.filter((field) => readiness[field].trim()).map((field) => `${t(`handoffReadiness.fields.${field}`)}: ${readiness[field].trim()}`)
       const missingReadiness = readinessFields.filter((field) => !readiness[field].trim()).map((field) => `${t(`handoffReadiness.fields.${field}`)}: ${t('handoffReadiness.notConfirmed')}`)
-      await api.handoffs.create({ leadId, reason: reason.trim(), evidence: evidence.trim(), confirmedFacts: [...confirmedReadiness, ...lines(confirmedFacts)], unknowns: [...missingReadiness, ...lines(unknowns)], nextStep: nextStep.trim(), nextStepAt: nextStepAtDate.toISOString() })
+      await api.handoffs.create({ leadId, reason: reason.trim(), evidence: evidence.trim(), confirmedFacts: [...confirmedReadiness, ...lines(confirmedFacts)], unknowns: [...missingReadiness, ...lines(unknowns)], nextStep: nextStep.trim(), nextStepAt: instantFromOperationDateTimeInput(nextStepAt) })
       setReason(''); setEvidence(''); setConfirmedFacts(''); setUnknowns(''); setReadiness({ decisionMaker: '', customerVolume: '', billingProcess: '', primaryNeed: '' }); setNextStep(''); setNextStepAt(''); setLeadId(''); setStatus('requested'); setSearch(''); setDebouncedSearch(''); setOffset(0); setRefreshTick((tick) => tick + 1); setCreateFormOpen(false); if (handoffId) setSearchParams({}); notifySystemAlert(SYSTEM_ALERT_KIND.success, t('handoffs.created'))
     } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('errors.createHandoff')) }
     finally { setSaving(false) }
@@ -103,16 +103,15 @@ export function HandoffsWorkspace() {
   }
   const returnHandoff = async (event: React.FormEvent) => {
     event.preventDefault()
-    const returnDueAtDate = new Date(returnDueAt)
-    if (isNaN(returnDueAtDate.getTime())) return
+    if (!returnDueAt) return
     setSaving(true); setError('')
     try {
-      await api.handoffs.returnToSdr(returningId, { reason: returnReason.trim(), nextStep: returnNextStep.trim(), dueAt: returnDueAtDate.toISOString() })
+      await api.handoffs.returnToSdr(returningId, { reason: returnReason.trim(), nextStep: returnNextStep.trim(), dueAt: instantFromOperationDateTimeInput(returnDueAt) })
       setReturningId(''); setReturnReason(''); setReturnNextStep(''); setReturnDueAt(''); setRefreshTick((tick) => tick + 1)
     } catch { setError(t('errors.returnHandoff')) }
     finally { setSaving(false) }
   }
-  const dateLabel = (value: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  const dateLabel = (value: string) => formatOperationDateTime(value, i18n.language)
   const elapsed = (start: string, end = new Date().toISOString()) => {
     const minutes = Math.max(0, Math.floor((new Date(end).getTime() - new Date(start).getTime()) / 60000))
     if (minutes < 60) return new Intl.NumberFormat(i18n.language, { style: 'unit', unit: 'minute', unitDisplay: 'short' }).format(minutes)

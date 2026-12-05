@@ -10,6 +10,7 @@ import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityPipelineSummaryDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto } from '../lib/api'
+import { dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey, operationDayBoundary } from '../lib/dateTime'
 import './Pipeline.css'
 import './ActivityTimeline.css'
 
@@ -39,9 +40,7 @@ function displayValue(value: string | null | undefined): string | null {
   return normalized && !['null', 'undefined'].includes(normalized.toLowerCase()) ? normalized : null
 }
 function localDateTime(value?: string) {
-  const date = value ? new Date(value) : new Date()
-  const offset = date.getTimezoneOffset() * 60000
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
+  return dateTimeInputInOperationTimeZone(value ?? new Date().toISOString())
 }
 
 export function PipelineWorkspace() {
@@ -49,7 +48,7 @@ export function PipelineWorkspace() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const opportunityId = searchParams.get('opportunityId') ?? undefined
-  const [view, setView] = useState<PipelineView>('mine')
+  const [view, setView] = useState<PipelineView>(() => { const requested = searchParams.get('view'); return ['mine', 'all', 'unassigned', 'no_next_action', 'overdue', 'stale'].includes(requested ?? '') ? requested as PipelineView : 'mine' })
   const [mode, setMode] = useState<PipelineMode>('board')
   const [opportunities, setOpportunities] = useState<OpportunityDto[]>([])
   const [summary, setSummary] = useState<OpportunityPipelineSummaryDto | null>(null)
@@ -67,7 +66,7 @@ export function PipelineWorkspace() {
   const [sortBy, setSortBy] = useState<PipelineSortBy>('nextActionAt')
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
   const [stageFilter, setStageFilter] = useState('')
-  const [ownerFilter, setOwnerFilter] = useState('')
+  const [ownerFilter, setOwnerFilter] = useState(searchParams.get('assignedToUserId') ?? '')
   const [deadlineFilter, setDeadlineFilter] = useState<DeadlineFilter>('any')
   const [assignableClosers, setAssignableClosers] = useState<OpportunityAssigneeDto[] | null>(null)
   const visibleAssignees = assignableClosers?.filter((closer) => selectedBusinessLineId === 'all' || closer.businessLineIds.includes(selectedBusinessLineId)) ?? null
@@ -91,11 +90,10 @@ export function PipelineWorkspace() {
   const deadlineRange = useMemo(() => {
     if (deadlineFilter === 'any') return {}
     if (deadlineFilter === 'no_action') return { noNextAction: true }
-    const now = new Date()
-    if (deadlineFilter === 'overdue') return { dueBefore: now.toISOString() }
-    if (deadlineFilter === 'next7') return { dueAfter: now.toISOString(), dueBefore: new Date(now.getTime() + 7 * 86400000).toISOString() }
-    const end = new Date(now); end.setHours(24, 0, 0, 0)
-    return { dueAfter: now.toISOString(), dueBefore: end.toISOString() }
+    const now = new Date().toISOString()
+    if (deadlineFilter === 'overdue') return { dueBefore: now }
+    if (deadlineFilter === 'next7') return { dueAfter: now, dueBefore: operationDayBoundary(7) }
+    return { dueAfter: now, dueBefore: operationDayBoundary(1) }
   }, [deadlineFilter])
   const listFilters = useMemo(() => ({
     stage: selectedStage?.stage,
@@ -200,7 +198,7 @@ function CompactOpportunityTable({ opportunities, stages, pipelines, canManagePi
     if (opportunity.stage === 'custom') return displayValue(stages.find((stage) => stage.key === opportunity.pipelineStageKey)?.name) ?? t('pipelineStageSettings.custom')
     return t(`opportunityStages.${opportunity.stage}`)
   }
-  const dateLabel = (value: string | null) => value ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(new Date(value)) : t('pipeline.actionMissing')
+  const dateLabel = (value: string | null) => value ? formatOperationDateTime(value, i18n.language, { dateStyle: 'medium' }) : t('pipeline.actionMissing')
   const columns: Array<{ key: PipelineSortBy; title: string }> = [
     { key: 'opportunityName', title: t('pipelineWorklist.sort.opportunity') },
     { key: 'accountName', title: t('pipelineWorklist.sort.account') },
@@ -231,7 +229,7 @@ function CompactOpportunityRow({ opportunity, columns, stageLabel, assignableClo
     <td data-label={columns[2].title}><span className="pipeline-compact-contact">{displayValue(opportunity.contactName) ?? t('pipelineWorklist.unknownContact')}</span><OpportunityContactLinks email={opportunity.contactEmail} phone={opportunity.contactPhone} emailLabel={t('pipeline.contactEmailLink', { email: displayValue(opportunity.contactEmail) ?? '' })} phoneLabel={t('pipeline.contactPhoneLink', { phone: displayValue(opportunity.contactPhone) ?? '' })} /></td>
     <td data-label={columns[3].title}><span className={opportunity.stage === 'won' ? 'pipeline-stage-pill won' : opportunity.stage === 'lost' ? 'pipeline-stage-pill lost' : 'pipeline-stage-pill'}>{stageLabel}</span></td>
     <td data-label={columns[4].title}>{displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner')}</td>
-    <td data-label={columns[5].title}><span className={`pipeline-compact-next-action${actionOverdue ? ' overdue' : !opportunity.nextActionAt ? ' missing' : ''}`} title={nextActionLabel}>{opportunity.nextActionAt ? <CalendarClock size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}<span>{nextActionLabel}</span></span><small className="pipeline-compact-secondary">{opportunity.lastActivity ? `${t(`activityTypes.${opportunity.lastActivity.type}`)}${activitySubject ? ` · ${activitySubject}` : ''} · ${new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(opportunity.lastActivity.occurredAt))}` : t('pipeline.noInteractions')}</small>{activityResult && <small className="pipeline-compact-secondary">{t('pipeline.activityResult')}: {activityResult}</small>}</td>
+    <td data-label={columns[5].title}><span className={`pipeline-compact-next-action${actionOverdue ? ' overdue' : !opportunity.nextActionAt ? ' missing' : ''}`} title={nextActionLabel}>{opportunity.nextActionAt ? <CalendarClock size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}<span>{nextActionLabel}</span></span><small className="pipeline-compact-secondary">{opportunity.lastActivity ? `${t(`activityTypes.${opportunity.lastActivity.type}`)}${activitySubject ? ` · ${activitySubject}` : ''} · ${formatOperationDateTime(opportunity.lastActivity.occurredAt, i18n.language, { dateStyle: 'short', timeStyle: 'short' })}` : t('pipeline.noInteractions')}</small>{activityResult && <small className="pipeline-compact-secondary">{t('pipeline.activityResult')}: {activityResult}</small>}</td>
   </tr>
 }
 
@@ -279,7 +277,7 @@ function OpportunityProposals({ opportunity, onUpdated }: { opportunity: Opportu
     event.preventDefault(); if (amount === null || !file) return
     setSaving(true); setSubmitError(false)
     try {
-      const proposal = await api.opportunities.proposals.create(opportunity.id, { amount: String(amount), currency, billingTerm, sentAt: new Date(sentAt).toISOString(), file })
+      const proposal = await api.opportunities.proposals.create(opportunity.id, { amount: String(amount), currency, billingTerm, sentAt: instantFromOperationDateTimeInput(sentAt), file })
       setItems((current) => [proposal, ...(current ?? [])]); setFile(null); setAmount(null); if (fileInputRef.current) fileInputRef.current.value = ''; onUpdated()
     } catch { setSubmitError(true) } finally { setSaving(false) }
   }
@@ -290,7 +288,7 @@ function OpportunityProposals({ opportunity, onUpdated }: { opportunity: Opportu
     {items === null && !loadError && <p className="opportunity-proposal-state" role="status">{t('pipeline.proposalLoading')}</p>}
     {loadError && <div className="opportunity-proposal-state opportunity-proposal-error" role="alert"><span>{t('pipeline.proposalLoadError')}</span><Button type="button" onClick={() => void load()}>{t('platform.retry')}</Button></div>}
     {items?.length === 0 && <p className="opportunity-proposal-state">{t('pipeline.proposalEmpty')}</p>}
-    {items && items.length > 0 && <ol className="opportunity-proposal-list">{items.map((proposal) => <li className="opportunity-proposal-row" key={proposal.id}><span className="opportunity-proposal-main"><strong>{new Intl.NumberFormat(i18n.language, { style: 'currency', currency: proposal.currency }).format(Number(proposal.amount))}</strong><span>{t('pipeline.proposalVersion', { version: proposal.version })} · {t(`pipeline.billingTerms.${proposal.billingTerm}`)}</span><small>{t('pipeline.proposalSentBy', { name: proposal.createdByName })} · {new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(proposal.sentAt))}</small><small className="opportunity-proposal-filename">{proposal.fileName}</small></span><Button type="button" onClick={() => void download(proposal)}>{t('pipeline.proposalDownload')}</Button></li>)}</ol>}
+    {items && items.length > 0 && <ol className="opportunity-proposal-list">{items.map((proposal) => <li className="opportunity-proposal-row" key={proposal.id}><span className="opportunity-proposal-main"><strong>{new Intl.NumberFormat(i18n.language, { style: 'currency', currency: proposal.currency }).format(Number(proposal.amount))}</strong><span>{t('pipeline.proposalVersion', { version: proposal.version })} · {t(`pipeline.billingTerms.${proposal.billingTerm}`)}</span><small>{t('pipeline.proposalSentBy', { name: proposal.createdByName })} · {formatOperationDateTime(proposal.sentAt, i18n.language)}</small><small className="opportunity-proposal-filename">{proposal.fileName}</small></span><Button type="button" onClick={() => void download(proposal)}>{t('pipeline.proposalDownload')}</Button></li>)}</ol>}
     {submitError && <p className="error" role="alert">{t('pipeline.proposalSaveError')}</p>}
     {opportunity.canUpdate && <form className="opportunity-proposal-form" onSubmit={(event) => void submit(event)}><div className="opportunity-proposal-form-heading"><strong>{t('pipeline.proposalAddTitle')}</strong><span>{t('pipeline.proposalAddHint')}</span></div><div className="opportunity-proposal-fields"><label>{t('pipeline.proposalAmount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.proposalCurrency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} required /></label><label>{t('pipeline.proposalBillingTerm')}<SelectField value={billingTerm} onChange={(event) => { if (['monthly', 'quarterly', 'annual', 'one_time'].includes(event.target.value)) setBillingTerm(event.target.value as OpportunityProposalDto['billingTerm']) }}>{(['monthly', 'quarterly', 'annual', 'one_time'] as const).map((term) => <option key={term} value={term}>{t(`pipeline.billingTerms.${term}`)}</option>)}</SelectField></label><label>{t('pipeline.proposalSentAt')}<CalendarField mode="datetime-local" value={sentAt} onValueChange={setSentAt} required /></label></div><label className="opportunity-proposal-file-label">{t('pipeline.proposalFile')}<input ref={fileInputRef} type="file" accept="application/pdf,.pdf" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} /><small>{file?.name ?? t('pipeline.proposalFileHint')}</small></label><Button className="primary opportunity-proposal-submit" type="submit" disabled={saving || amount === null || !file}>{saving ? t('common.saving') : t('pipeline.proposalSave')}</Button></form>}
   </section>
@@ -315,6 +313,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const [nextAction, setNextAction] = useState(opportunity.nextAction ?? '')
   const [nextActionAt, setNextActionAt] = useState(localDateTime(opportunity.nextActionAt ?? undefined))
   const [amount, setAmount] = useState<number | null>(opportunity.amount === null ? null : Number(opportunity.amount))
+  const [estimatedCloseDate, setEstimatedCloseDate] = useState(opportunity.estimatedCloseDate ?? '')
   const [currency, setCurrency] = useState(opportunity.currency ?? 'BRL')
   const [closedAt, setClosedAt] = useState(localDateTime())
   const [lossReason, setLossReason] = useState('')
@@ -355,7 +354,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const dueAt = opportunity.nextActionAt ? new Date(opportunity.nextActionAt) : null
   const overdue = Boolean(dueAt && dueAt.getTime() < Date.now() && !terminal(opportunity.stage))
   const stale = Date.now() - new Date(opportunity.stageChangedAt).getTime() > 7 * 86400000 && !terminal(opportunity.stage)
-  const formatDate = (value: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  const formatDate = (value: string) => formatOperationDateTime(value, i18n.language)
   const loadConversationContexts = useCallback(async () => {
     setContextsLoading(true)
     setContextsError(false)
@@ -377,9 +376,10 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     try {
       await api.opportunities.transition(opportunity.id, {
         expectedPipelineId: opportunity.pipelineId, pipelineId: targetPipelineId, expectedStage: opportunity.stage, expectedPipelineStageKey: opportunity.stage === 'custom' ? opportunity.pipelineStageKey ?? undefined : undefined, stage: targetStage, pipelineStageKey: targetStage === 'custom' ? selectedStage?.key : undefined, reason: reason.trim() || undefined,
-        nextAction: terminal(targetStage) ? undefined : nextAction.trim(), nextActionAt: terminal(targetStage) ? undefined : new Date(nextActionAt).toISOString(),
+        nextAction: terminal(targetStage) ? undefined : nextAction.trim(), nextActionAt: terminal(targetStage) ? undefined : instantFromOperationDateTimeInput(nextActionAt),
         amount: targetStage === 'won' && amount !== null ? String(amount) : !terminal(targetStage) && amount !== null ? String(amount) : undefined, currency: targetStage === 'won' || (!terminal(targetStage) && amount !== null) ? currency : undefined,
-        closedAt: targetStage === 'won' ? new Date(closedAt).toISOString() : undefined,
+        closedAt: targetStage === 'won' ? instantFromOperationDateTimeInput(closedAt) : undefined,
+        estimatedCloseDate: terminal(targetStage) ? undefined : estimatedCloseDate || null,
         lossReason: targetStage === 'lost' ? lossReason.trim() : undefined,
       })
       setEditing(false); onUpdated()
@@ -424,7 +424,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const submitActivity = async (event: React.FormEvent) => {
     event.preventDefault(); setActivitySaving(true); setError('')
     try {
-      const activity = await api.opportunities.activities.create(opportunity.id, { type: activityType, subject: activitySubject.trim(), details: activityDetails.trim() || undefined, result: activityResult.trim() || undefined, occurredAt: new Date(activityOccurredAt).toISOString() })
+      const activity = await api.opportunities.activities.create(opportunity.id, { type: activityType, subject: activitySubject.trim(), details: activityDetails.trim() || undefined, result: activityResult.trim() || undefined, occurredAt: instantFromOperationDateTimeInput(activityOccurredAt) })
       setActivities((current) => [activity, ...(current ?? [])]); setActivitySubject(''); setActivityDetails(''); setActivityResult(''); setActivityOccurredAt(localDateTime()); setActivityFormOpen(false); setQuickActivityMode(false); onUpdated()
     } catch { setError(t('errors.createActivity')) }
     finally { setActivitySaving(false) }
@@ -442,7 +442,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     setNextActionSaving(true)
     setNextActionSaveError('')
     try {
-      await api.opportunities.updateNextAction(opportunity.id, { expectedUpdatedAt: opportunity.updatedAt, nextAction: nextActionDraft.trim(), nextActionAt: new Date(nextActionAtDraft).toISOString() })
+      await api.opportunities.updateNextAction(opportunity.id, { expectedUpdatedAt: opportunity.updatedAt, nextAction: nextActionDraft.trim(), nextActionAt: instantFromOperationDateTimeInput(nextActionAtDraft) })
       setNextActionFormOpen(false)
       setNextActionSaved(true)
       onUpdated()
@@ -529,6 +529,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
       {numericAmount !== null && <strong className="opportunity-summary-value"><CircleDollarSign size={17} aria-hidden="true" />{new Intl.NumberFormat(i18n.language, { style: 'currency', currency: displayCurrency && /^[A-Z]{3}$/.test(displayCurrency) ? displayCurrency : 'BRL' }).format(numericAmount)}</strong>}
       {stale && <span className="stale-flag">{t('pipeline.stale')}</span>}
     </div>
+    {opportunity.estimatedCloseDate && <small className="opportunity-estimated-close">{t('pipeline.estimatedCloseDate')}: {formatOperationDate(opportunity.estimatedCloseDate, i18n.language)}</small>}
     {(opportunity.planInterest || opportunity.sourceOrigin) && <div className="opportunity-summary-highlights">
       {opportunity.planInterest && <span className="pipeline-stage-pill">{t(`opportunityPlanInterests.${opportunity.planInterest}`)}</span>}
       {opportunity.sourceOrigin && <span className="pipeline-stage-pill">{t(`opportunitySourceOrigins.${opportunity.sourceOrigin}`)}</span>}
@@ -549,7 +550,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
       {!terminal(opportunity.stage) && assignableClosers ? <label className="opportunity-owner-picker">{t('opportunityAssignment.assignCloser')}<SelectField aria-label={t('opportunityAssignment.assignCloserFor', { opportunity: opportunityName })} value={opportunity.ownerUserId ?? UNASSIGNED_OWNER_VALUE} disabled={ownerSaving} onChange={(event) => void assignOwner(event.target.value === UNASSIGNED_OWNER_VALUE ? '' : event.target.value)}>{opportunity.ownerUserId && !currentOwnerIsEligible && <option value={opportunity.ownerUserId} disabled>{t('opportunityAssignment.currentOutsideLine', { name: displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner') })}</option>}<option value={UNASSIGNED_OWNER_VALUE}>{t('pipeline.unassignedOwner')}</option>{opportunityClosers.map((closer) => <option key={closer.id} value={closer.id}>{closer.name}</option>)}</SelectField></label> : <div className="opportunity-owner-fallback"><small>{t('opportunityAssignment.assignCloser')}</small><strong>{displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner')}</strong></div>}
       <p className="opportunity-person opportunity-created-by">{opportunity.createdByType === 'human' ? t('pipeline.createdBy', { name: displayValue(opportunity.createdByName) ?? t('pipeline.unknownCreator') }) : t(`pipeline.creationModes.${opportunity.createdByType}`)}</p>
     </div>
-    <div className="opportunity-last-activity"><History size={14} aria-hidden="true" /><span><strong>{t('pipeline.latestInteraction')}</strong>{opportunity.lastActivity ? <><small>{t(`activityTypes.${opportunity.lastActivity.type}`)}{latestActivitySubject ? ` · ${latestActivitySubject}` : ''}</small>{latestActivityResult && <small>{t('pipeline.activityResult')}: {latestActivityResult}</small>}<small>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(opportunity.lastActivity.occurredAt))}</small></> : <small>{t('pipeline.noInteractions')}</small>}</span></div>
+    <div className="opportunity-last-activity"><History size={14} aria-hidden="true" /><span><strong>{t('pipeline.latestInteraction')}</strong>{opportunity.lastActivity ? <><small>{t(`activityTypes.${opportunity.lastActivity.type}`)}{latestActivitySubject ? ` · ${latestActivitySubject}` : ''}</small>{latestActivityResult && <small>{t('pipeline.activityResult')}: {latestActivityResult}</small>}<small>{formatOperationDateTime(opportunity.lastActivity.occurredAt, i18n.language)}</small></> : <small>{t('pipeline.noInteractions')}</small>}</span></div>
     <section className="opportunity-context-section">
       <button type="button" className="opportunity-context-toggle" aria-expanded={conversationContextExpanded} aria-controls={`opportunity-${opportunity.id}-context`} onClick={() => setConversationContextExpanded((expanded) => !expanded)}><span>{t('pipeline.conversationContext')}</span><ChevronDown size={15} aria-hidden="true" /></button>
       {conversationContextExpanded && <div id={`opportunity-${opportunity.id}-context`} className="opportunity-context-content">
@@ -570,7 +571,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
         <label>{t('pipeline.nextStage')}<SelectField value={targetKey} onChange={(event) => setTargetKey(event.target.value)}>{!targetKey && <option value="">{t('pipeline.selectStage')}</option>}{allowedStages.map((stage) => <option key={stage.key} value={stage.key}>{stage.key === currentKey ? t('pipeline.keepStage') + ' · ' : ''}{stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name}</option>)}</SelectField></label>
         {!terminal(targetStage) && <label>{t('pipeline.nextAction')}<TextField value={nextAction} onChange={(event) => setNextAction(event.target.value)} minLength={3} maxLength={500} required /></label>}
       </div>
-      {targetStage === 'won' ? <div className="pipeline-conditional pipeline-conditional-triple"><label>{t('pipeline.amount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} required /></label><label>{t('pipeline.closedAt')}<CalendarField mode="datetime-local" value={closedAt} onValueChange={setClosedAt} required /></label></div> : targetStage === 'lost' ? <label>{t('pipeline.lossReason')}<TextareaField value={lossReason} onChange={(event) => setLossReason(event.target.value)} minLength={3} maxLength={1000} required /></label> : <div className="pipeline-conditional pipeline-conditional-triple"><label>{t('pipeline.nextActionAt')}<CalendarField mode="datetime-local" value={nextActionAt} onValueChange={setNextActionAt} required /></label><label>{t('pipeline.estimatedAmount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} /></label></div>}
+      {targetStage === 'won' ? <div className="pipeline-conditional pipeline-conditional-triple"><label>{t('pipeline.amount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} required /></label><label>{t('pipeline.closedAt')}<CalendarField mode="datetime-local" value={closedAt} onValueChange={setClosedAt} required /></label></div> : targetStage === 'lost' ? <label>{t('pipeline.lossReason')}<TextareaField value={lossReason} onChange={(event) => setLossReason(event.target.value)} minLength={3} maxLength={1000} required /></label> : <div className="pipeline-conditional pipeline-conditional-estimated"><label>{t('pipeline.nextActionAt')}<CalendarField mode="datetime-local" value={nextActionAt} onValueChange={setNextActionAt} required /></label><label>{t('pipeline.estimatedCloseDate')}<CalendarField mode="date" value={estimatedCloseDate} onValueChange={setEstimatedCloseDate} required /></label><label>{t('pipeline.estimatedAmount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} /></label></div>}
       <label>{targetStage === opportunity.stage ? t('pipeline.updateReason') : t('pipeline.transitionNote')}<TextareaField value={reason} onChange={(event) => setReason(event.target.value)} minLength={targetStage === opportunity.stage ? 3 : undefined} maxLength={1000} required={targetStage === opportunity.stage} /></label>
       {targetPipelineId !== opportunity.pipelineId && targetStages.filter((stage) => stage.stage !== 'won' && stage.stage !== 'lost').length === 0 && <p className="pipeline-stage-required-hint">{t('pipelineStageSettings.addStageBeforeMove')}</p>}
       {error && <p className="error">{error}</p>}<Button className="primary" disabled={saving || transferLoading || !targetKey}>{saving ? t('common.saving') : t('pipeline.saveTransition')}<Save size={14} /></Button>
@@ -592,15 +593,13 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
       {timeline.length === 0 ? <p className="activity-empty">{t('pipeline.noTimeline')}</p> : <div className="opportunity-history-visual">
         {timelineRail && <span className="opportunity-history-track" aria-hidden="true" style={{ top: timelineRail.top, height: timelineRail.height }} />}
         <ol ref={timelineListRef} className="opportunity-history opportunity-visual-timeline">{timeline.map((item, index) => {
-        const itemDate = new Date(item.timestamp)
-        const itemDay = `${itemDate.getFullYear()}-${itemDate.getMonth()}-${itemDate.getDate()}`
-        const previousDate = index > 0 ? new Date(timeline[index - 1].timestamp) : null
-        const previousDay = previousDate ? `${previousDate.getFullYear()}-${previousDate.getMonth()}-${previousDate.getDate()}` : null
+        const itemDay = operationDateKey(item.timestamp)
+        const previousDay = index > 0 ? operationDateKey(timeline[index - 1].timestamp) : null
         const title = item.kind === 'stage' ? item.fromStage ? `${item.fromStage === 'custom' ? displayValue(item.fromPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.fromStage}`)} → ${item.toStage === 'custom' ? displayValue(item.toPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.toStage}`)}` : t('pipeline.opportunityCreated') : `${t(`activityTypes.${item.type}`)}${displayValue(item.subject) ? ` · ${displayValue(item.subject)}` : ''}`
         const details = displayValue(item.kind === 'stage' ? item.reason : item.details)
         const actorName = displayValue(item.actorName) ?? t('pipeline.unknownCreator')
         const result = item.kind === 'activity' ? displayValue(item.result) : null
-        return <Fragment key={`${item.kind}-${item.id}`}>{itemDay !== previousDay && <li className="opportunity-history-date" role="presentation"><span>{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'full' }).format(itemDate)}</span></li>}<li className={`timeline-event timeline-event-${item.kind}`}><span className="timeline-marker" aria-hidden="true"/><span>{title}</span>{item.kind === 'activity' && opportunity.canUpdate && <IconButton className="pipeline-activity-delete" label={t('pipeline.deleteActivity')} disabled={activityDeleting} onClick={() => setActivityToDelete(item)}><Trash2 size={14} aria-hidden="true" /></IconButton>}<small>{actorName} · {formatDate(item.timestamp)}</small>{details && <p>{details}</p>}{result && <p><strong>{t('pipeline.activityResult')}:</strong> {result}</p>}</li></Fragment>
+        return <Fragment key={`${item.kind}-${item.id}`}>{itemDay !== previousDay && <li className="opportunity-history-date" role="presentation"><span>{formatOperationDateTime(item.timestamp, i18n.language, { dateStyle: 'full' })}</span></li>}<li className={`timeline-event timeline-event-${item.kind}`}><span className="timeline-marker" aria-hidden="true"/><span>{title}</span>{item.kind === 'activity' && opportunity.canUpdate && <IconButton className="pipeline-activity-delete" label={t('pipeline.deleteActivity')} disabled={activityDeleting} onClick={() => setActivityToDelete(item)}><Trash2 size={14} aria-hidden="true" /></IconButton>}<small>{actorName} · {formatDate(item.timestamp)}</small>{details && <p>{details}</p>}{result && <p><strong>{t('pipeline.activityResult')}:</strong> {result}</p>}</li></Fragment>
       })}</ol>
       </div>}
     </div>

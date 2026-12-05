@@ -14,6 +14,7 @@ import { Button, SelectField, TextField } from '../components/ui/FormControls'
 import { Modal } from '../components/ui/Modal'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { TASK_TYPES, type BusinessLineDto, type CampaignNoSendDateDto, type TaskDto } from '../lib/api'
+import { formatOperationDateTime, instantFromOperationDateTimeInput, instantToBrowserDateInOperationTimeZone, operationDateTimeInputFromBrowserDate } from '../lib/dateTime'
 import './TaskCalendar.css'
 
 const CALENDAR_PLUGINS = [classicThemePlugin, dayGridPlugin, interactionPlugin, timeGridPlugin]
@@ -90,7 +91,7 @@ export function TaskCalendar({
     id: task.id,
     title: task.title,
     displayTitle: [task.title, task.accountName, task.contactName, task.businessLineName, t(`tasks.types.${task.type}`)].filter(Boolean).join(' · '),
-    start: task.dueAt,
+    start: instantToBrowserDateInOperationTimeZone(task.dueAt),
     backgroundColor: TASK_CALENDAR_COLORS[task.type],
     borderColor: TASK_CALENDAR_COLORS[task.type],
     classNames: [`task-calendar-event--${task.type}`],
@@ -106,7 +107,7 @@ export function TaskCalendar({
   }, [holidayByDate])
 
   const handleDatesSet = useCallback((range: { start: Date; end: Date }) => {
-    onRangeChange({ start: range.start.toISOString(), end: range.end.toISOString() })
+    onRangeChange({ start: instantFromOperationDateTimeInput(operationDateTimeInputFromBrowserDate(range.start)), end: instantFromOperationDateTimeInput(operationDateTimeInputFromBrowserDate(range.end)) })
   }, [onRangeChange])
 
   const eventContent = useCallback((info: { timeText: string; event: { title: string; extendedProps: Record<string, unknown> }; view: { type: string } }) => {
@@ -209,6 +210,7 @@ export function TaskCalendar({
         ref={calendarRef}
         plugins={CALENDAR_PLUGINS}
         initialView={initialCalendarView}
+        initialDate={instantToBrowserDateInOperationTimeZone(new Date().toISOString())}
         locale={fullCalendarLocale}
         firstDay={1}
         headerToolbar={{ left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' }}
@@ -249,7 +251,7 @@ export function TaskCalendar({
           <span className={`task-calendar-detail-status is-${selectedTask.status}`}>{t(selectedTask.status === 'open' ? 'tasks.calendar.openStatus' : `tasks.status.${selectedTask.status}`)}</span>
         </div>
         <dl>
-          <div><dt>{t('tasks.dueAt')}</dt><dd>{new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeStyle: 'short' }).format(new Date(selectedTask.dueAt))}</dd></div>
+          <div><dt>{t('tasks.dueAt')}</dt><dd>{formatOperationDateTime(selectedTask.dueAt, locale, { dateStyle: 'full', timeStyle: 'short' })}</dd></div>
           <div><dt>{t('tasks.calendar.account')}</dt><dd>{selectedTask.accountName}</dd></div>
           {selectedTask.contactName && <div><dt>{t('tasks.calendar.contact')}</dt><dd>{selectedTask.contactName}</dd></div>}
           {selectedTask.businessLineName && <div><dt>{t('businessLines.title')}</dt><dd>{selectedTask.businessLineName}</dd></div>}

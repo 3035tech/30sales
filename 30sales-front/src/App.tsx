@@ -7,6 +7,7 @@ import { Button } from './components/ui/Button'
 import { SelectField } from './components/ui/FormControls'
 import { Breadcrumbs } from './components/ui/Breadcrumbs'
 import { api } from './lib/api/api'
+import { formatOperationDateTime } from './lib/dateTime'
 import type { BusinessLineDto, SessionDto, UserNotificationDto } from './lib/api/contracts'
 import { USER_NOTIFICATION_TYPE } from './lib/api/notificationConstants'
 import { breadcrumbGroupKeys, navigationGroupForPage, navigationPageGroups, pagePaths, pagesByPath, pageTranslationKeys, roleDefaultPages, rolePages, type NavigationGroup, type Page } from './app/navigation'
@@ -476,7 +477,7 @@ export default function App() {
                 <span className={`notification-item-title${notification.notificationType === USER_NOTIFICATION_TYPE.inboxNewMessage || notification.notificationType === USER_NOTIFICATION_TYPE.conversationAssigned ? ' is-inbox' : isErrorNotification(notification.notificationType) ? ' is-error' : ''}`}>{t(notificationTitleKeys[notification.notificationType])}</span>
                 <span>{notification.taskId ? [notification.taskTitle ?? notification.summary, notification.contactName, notification.accountName].filter(Boolean).join(' · ') : notification.notificationType === 'inbox_new_message' || notification.notificationType === USER_NOTIFICATION_TYPE.handoffRequested ? [(notification.contactName ?? notification.accountName ?? notification.summary) || t('systemNotifications.unknownContact'), notification.contactPhone].filter(Boolean).join(' · ') : notification.notificationType === 'conversation_assigned' ? [notification.contactName, notification.accountName].filter(Boolean).join(' · ') || notification.summary : notification.handoffId ? [notification.contactName, notification.accountName, notification.summary].filter(Boolean).join(' · ') : notification.opportunityId ? [notification.contactName, notification.accountName, notification.summary].filter(Boolean).join(' · ') : notification.accountName ?? notification.summary}</span>
                 {notification.notificationType === USER_NOTIFICATION_TYPE.inboxNewMessage && <span className="notification-message-preview">{notification.messagePreview ?? t('systemNotifications.noTextPreview')}</span>}
-                <small>{notification.eventType ? `${t(`closerEventTypes.${notification.eventType}`)} · ` : ''}{new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(notification.dueAt ?? notification.createdAt))}</small>
+                <small>{notification.eventType ? `${t(`closerEventTypes.${notification.eventType}`)} · ` : ''}{formatOperationDateTime(notification.dueAt ?? notification.createdAt, i18n.language, { dateStyle: 'short', timeStyle: 'short' })}</small>
                 <span className="notification-open">{notification.channelId ? t('systemNotifications.openChannels') : notification.taskId ? t('systemNotifications.openTask') : notification.handoffId ? t('systemNotifications.openHandoff') : notification.opportunityId ? t('systemNotifications.openOpportunity') : t('systemNotifications.openConversation')} <ArrowRight size={13} /></span>
               </Button>)}
             </section>}
@@ -515,7 +516,7 @@ export default function App() {
             : page === 'tasks' ? <TasksWorkspace onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} />
             : page === 'handoffs' ? <HandoffsWorkspace />
               : page === 'pipeline' ? <PipelineWorkspace />
-              : page === 'reports' && current?.activeOrganizationId ? <FunnelReportWorkspace organizationId={current.activeOrganizationId} canManageActivity={activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managementRole) => managementRole === role))} />
+              : page === 'reports' && current?.activeOrganizationId ? <FunnelReportWorkspace organizationId={current.activeOrganizationId} canManageActivity={activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managementRole) => managementRole === role))} onOpenPipeline={(ownerId) => navigateToPage('pipeline', { businessLineId: activeBusinessLineId, assignedToUserId: ownerId ?? 'unassigned', view: 'all' })} />
                 : page === 'audit' ? <AuditWorkspace />
                   : page === 'imports' ? <ImportsWorkspace />
             : <TodayWorkspace userId={current.user.id} navigate={navigateToPage} allowedPages={current.platformOrganizationContext ? Object.keys(pagePaths) as Page[] : allowedPages} />}

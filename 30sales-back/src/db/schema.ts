@@ -340,6 +340,7 @@ export const opportunities = pgTable('opportunities', {
   quotedCurrency: text('quoted_currency'),
   quotedAt: timestamp('quoted_at', { withTimezone: true }),
   closedAt: timestamp('closed_at', { withTimezone: true }),
+  estimatedCloseDate: date('estimated_close_date', { mode: 'string' }),
   lossReason: text('loss_reason'),
   nextAction: text('next_action'),
   nextActionAt: timestamp('next_action_at', { withTimezone: true }),

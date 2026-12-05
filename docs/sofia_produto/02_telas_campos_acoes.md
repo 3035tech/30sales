@@ -148,7 +148,7 @@ Tela tem checklist de prontidão, fatos e lacunas, timeline compacta, playbook u
 
 Cabeçalho: conta, valor/etapa, owner, estado e próxima ação. Coluna principal: timeline e notas. Painel lateral: brief, contatos, qualificação, riscos/lacunas. Pipeline drag-and-drop permitido apenas se passar validação e exigir campos no avanço; registrar de/para e ator.
 
-**Primeiro corte operacional:** quadro por etapa com vistas Minha carteira, Todas, Sem responsável, Sem próxima ação, Ação vencida e Paradas há 7+ dias. Cards destacam próxima ação, prazo, owner, contato, valor e idade da etapa. A ação Atualizar etapa abre formulário com os campos exigidos pelo destino. O histórico mostra ator, etapa e nota. Ainda não há edição de conta/contato, previsão de fechamento, reunião nem drag-and-drop.
+**Primeiro corte operacional:** quadro por etapa com vistas Minha carteira, Todas, Sem responsável, Sem próxima ação, Ação vencida e Paradas há 7+ dias. Cards destacam próxima ação, prazo, owner, contato, valor e idade da etapa. A ação Atualizar etapa abre formulário com os campos exigidos pelo destino, incluindo previsão de fechamento para negócios abertos. Atividades e reuniões ficam na linha do tempo; os horários operacionais usam `America/Sao_Paulo`. O histórico mostra ator, etapa e nota. Ainda não há edição de conta/contato nem drag-and-drop.
 
 ## 2.8 Handoff
 

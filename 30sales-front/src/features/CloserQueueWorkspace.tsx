@@ -8,6 +8,7 @@ import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { api, type CloserEventDto, type CloserSlaNotificationDto, type ConversationDto, type HandoffDto, type OpportunityDto, type TaskDto } from '../lib/api'
 
 import './CloserQueueWorkspace.css'
+import { formatOperationDateTime } from '../lib/dateTime'
 import './CloserEventActions.css'
 import './CloserSlaNotifications.css'
 
@@ -90,7 +91,7 @@ async function listAllUnreadActiveConversations(businessLineId?: string): Promis
 
 export function CloserQueueWorkspace({ userId, onOpenPipeline, onOpenInbox, onOpenTask }: { userId: string; onOpenPipeline: () => void; onOpenInbox: (conversationId: string) => void; onOpenTask: (taskId: string) => void }) {
   const { t, i18n } = useTranslation()
-  const dateLabel = (value: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  const dateLabel = (value: string) => formatOperationDateTime(value, i18n.language)
   const elapsedSince = (value: string) => { const minutes = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 60_000)); if (minutes < 60) return t('closerQueue.elapsed.minutes', { count: minutes }); const hours = Math.floor(minutes / 60); if (hours < 24) return t('closerQueue.elapsed.hours', { count: hours }); return t('closerQueue.elapsed.days', { days: Math.floor(hours / 24), hours: hours % 24 }) }
   const [searchParams, setSearchParams] = useSearchParams()
   const businessLineId = searchParams.get('businessLineId') ?? undefined

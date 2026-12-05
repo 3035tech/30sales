@@ -5,6 +5,7 @@ import { Tabs } from '../components/ui/TabList'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { ChartNoAxesCombined, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { api, type ChannelDto, type DailyActivityReportDto, type MonthlyContactTrendDto, type CampaignNoSendDateDto, type TeamMemberDto } from '../lib/api'
+import { formatOperationDate, operationCalendarDate } from '../lib/dateTime'
 import './DailyActivityReport.css'
 
 type Draft = { ownerUserId: string; dailyGoal: string; monthlyGoal: string }
@@ -46,7 +47,7 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
     contactsThisMonth: sum.contactsThisMonth + point.contactsThisMonth,
   }), { newConversationsToday: 0, messagesExchangedToday: 0, outboundAudioDurationMsToday: 0, outboundAudioCountToday: 0, outboundAudioDurationCountToday: 0, contactsToday: 0, contactsThisMonth: 0 }) ?? { newConversationsToday: 0, messagesExchangedToday: 0, outboundAudioDurationMsToday: 0, outboundAudioCountToday: 0, outboundAudioDurationCountToday: 0, contactsToday: 0, contactsThisMonth: 0 }, [activity])
   const audioMinutesFormatter = useMemo(() => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }), [i18n.language])
-  const dateLabel = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'long' }).format(new Date(`${date}T12:00:00`))
+  const dateLabel = formatOperationDate(date, i18n.language, { dateStyle: 'long' })
 
   const refresh = useCallback(async () => {
     setLoading(true); setError(false); setSettingsError(false)
@@ -190,7 +191,7 @@ export function DailyActivityReport({ organizationId, businessLineId, date, canM
       <button id="daily-activity-tab-month" type="button" role="tab" aria-selected={view === 'month'} aria-controls="daily-activity-panel-month" tabIndex={view === 'month' ? 0 : -1} onClick={() => setTrendView('month')} onKeyDown={onTabKeyDown}>{t('dailyActivity.monthView')}</button>
     </Tabs>
     {view === 'month' ? <div id="daily-activity-panel-month" role="tabpanel" aria-labelledby="daily-activity-tab-month" className="daily-monthly-panel">
-      <div className="daily-monthly-controls"><label>{t('dailyActivity.monthFilter')}<TextField type="month" value={month} max={new Date().toISOString().slice(0, 7)} onChange={(event) => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) setMonth(event.target.value) }} /></label>
+      <div className="daily-monthly-controls"><label>{t('dailyActivity.monthFilter')}<TextField type="month" value={month} max={operationCalendarDate().slice(0, 7)} onChange={(event) => { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) setMonth(event.target.value) }} /></label>
         <fieldset className="daily-monthly-owner-filter"><legend>{t('dailyActivity.compareOwners')}</legend><div>{orderedMonthlySeries.map((series, index) => { const ownerId = series.seriesId; const selected = selectedOwners.includes(ownerId); const color = trendColors[index % trendColors.length]; const dash = trendDashPatterns[index % trendDashPatterns.length]; return <Button key={ownerId} type="button" className={`daily-monthly-owner${selected ? ' is-selected' : ''}`} aria-pressed={selected} aria-label={`${seriesLabel(series)} · ${seriesChannelLabel(series)} · ${t('dailyActivity.channelCount', { count: series.channelCount })}`} onClick={() => setSelectedOwners((current) => selected ? current.filter((id) => id !== ownerId) : [...current, ownerId])}><svg aria-hidden="true" viewBox="0 0 24 8"><line x1="1" x2="23" y1="4" y2="4" stroke={color} strokeWidth="2" strokeDasharray={dash || undefined} strokeLinecap="round" /></svg><span className="daily-monthly-owner-copy"><strong>{seriesLabel(series)} · {t('dailyActivity.channelCount', { count: series.channelCount })}</strong><small className="daily-monthly-owner-channels">{seriesChannelLabel(series)}</small></span></Button> })}</div></fieldset>
       </div>
       {monthlyLoading && !activeMonthlyTrend ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : monthlyError && !activeMonthlyTrend ? <WorkspaceState kind="error" message={t('dailyActivity.monthLoadFailed')}><Button type="button" onClick={() => setMonthlyRetry((current) => current + 1)}>{t('platform.retry')}</Button></WorkspaceState> : activeMonthlyTrend?.series.length ? selectedOwners.length === 0 ? <WorkspaceState kind="empty" compact message={t('dailyActivity.selectOwner')} /> : <>

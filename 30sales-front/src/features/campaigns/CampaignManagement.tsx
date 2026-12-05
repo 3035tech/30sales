@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { CAMPAIGN_AUDIENCE_MAX_LEADS, CAMPAIGN_AUDIENCE_PAGE_SIZE, CAMPAIGN_NO_SEND_DATE_MAX, api as campaignsApi, type CampaignAudiencePreviewDto, type CampaignDraftDto, type CampaignNoSendDateDto, type CampaignOperationalReadinessDto } from '../../lib/api'
 import { PAGINATION_MINIMUM_PAGE_COUNT, PAGINATION_OFFSET_START } from '../../lib/paginationConstants'
 import i18n from '../../lib/i18n'
+import { formatOperationDateTime } from '../../lib/dateTime'
 import './CampaignManagement.css'
 
 export function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: CampaignDraftDto; onClose: () => void; onSaved: () => void }) {
@@ -80,7 +81,7 @@ export function CampaignOperationalReadinessModal({ draft, onClose }: { draft: C
   useEffect(() => { void load() }, [load])
   return <Modal open onOpenChange={(open) => { if (!open) onClose() }} title={t('campaignDrafts.readinessTitle', { campaign: draft.name })} description={t('campaignDrafts.readinessDescription')} closeLabel={t('common.close')} className="campaign-readiness-modal">
     {loading && !readiness ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : error ? <WorkspaceState kind="error" compact message={t('campaignDrafts.readinessFailed')}><Button onClick={() => void load()}>{t('campaignDrafts.retryReadiness')}</Button></WorkspaceState> : readiness && <>
-      <p className="campaign-readiness-checked">{t('campaignDrafts.checkedAt', { date: new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(readiness.checkedAt)) })}</p>
+      <p className="campaign-readiness-checked">{t('campaignDrafts.checkedAt', { date: formatOperationDateTime(readiness.checkedAt, i18n.language) })}</p>
       <dl className="campaign-readiness-list">
         <div><dt>{t('campaignDrafts.audience')}</dt><dd>{t('campaignAudience.savedCount', { count: readiness.audienceCount })}</dd></div>
         <div><dt>{t('campaignDrafts.channelActive')}</dt><dd>{t(readiness.channel.active ? 'campaignDrafts.enabled' : 'campaignDrafts.disabled')}</dd></div>

@@ -12,6 +12,7 @@ import { Modal } from '../components/ui/Modal'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import { TaskCalendar } from './TaskCalendar'
+import { formatOperationDateTime, instantFromOperationDateTimeInput, operationDateTimeInputFromBrowserDate, operationDayBoundary } from '../lib/dateTime'
 import './TasksWorkspace.css'
 
 type TaskView = 'overdue' | 'today' | 'upcoming'
@@ -20,9 +21,6 @@ type CalendarRange = { start: string; end: string }
 const TASK_CALENDAR_PAGE_SIZE = 100
 const TASK_CALENDAR_MAX_ITEMS = 500
 const TASK_CALENDAR_FETCH_BATCH_SIZE = 5
-function dayStart(date: Date) { const value = new Date(date); value.setHours(0, 0, 0, 0); return value }
-function addDays(date: Date, days: number) { const value = new Date(date); value.setDate(value.getDate() + days); return value }
-function toLocalDateTimeInput(date: Date) { const value = new Date(date.getTime() - date.getTimezoneOffset() * 60000); return value.toISOString().slice(0, 16) }
 
 export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: string) => void }) {
   const { t, i18n } = useTranslation()
@@ -77,17 +75,15 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const calendarRequestRevision = useRef(0)
 
   const range = useMemo(() => {
-    const today = dayStart(new Date())
-    if (view === 'overdue') return { to: today.toISOString() }
-    if (view === 'today') return { from: today.toISOString(), to: addDays(today, 1).toISOString() }
-    return { from: addDays(today, 1).toISOString(), to: addDays(today, 8).toISOString() }
+    if (view === 'overdue') return { to: operationDayBoundary() }
+    if (view === 'today') return { from: operationDayBoundary(), to: operationDayBoundary(1) }
+    return { from: operationDayBoundary(1), to: operationDayBoundary(8) }
   }, [view])
   const countRanges = useMemo(() => {
-    const today = dayStart(new Date())
     return {
-      overdue: { to: today.toISOString() },
-      today: { from: today.toISOString(), to: addDays(today, 1).toISOString() },
-      upcoming: { from: addDays(today, 1).toISOString(), to: addDays(today, 8).toISOString() },
+      overdue: { to: operationDayBoundary() },
+      today: { from: operationDayBoundary(), to: operationDayBoundary(1) },
+      upcoming: { from: operationDayBoundary(1), to: operationDayBoundary(8) },
     }
   }, [refreshTick])
 
@@ -191,11 +187,10 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const createTask = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!selectedLead) return
-    const dueAtDate = new Date(dueAt)
-    if (isNaN(dueAtDate.getTime())) return
+    if (!dueAt) return
     setSaving(true); setError('')
     try {
-      await api.tasks.create(selectedLead.id, { title: title.trim(), type: taskTypeValue, dueAt: dueAtDate.toISOString() })
+      await api.tasks.create(selectedLead.id, { title: title.trim(), type: taskTypeValue, dueAt: instantFromOperationDateTimeInput(dueAt) })
       setLeadQuery(''); setSelectedLead(null); setTitle(''); setTaskTypeValue('general'); setDueAt(''); setCreateTaskOpen(false); setOffset(0); setRefreshTick((tick) => tick + 1); setCalendarRefreshTick((tick) => tick + 1)
       notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.created'))
     } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('errors.saveTask')) }
@@ -203,19 +198,19 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   }
   const complete = async (event: React.FormEvent, task: TaskDto) => {
     event.preventDefault(); setError('')
-    if (completionResult === 'follow_up') { const d = new Date(followUpDueAt); if (isNaN(d.getTime())) return }
+    if (completionResult === 'follow_up' && !followUpDueAt) return
     setCompletionSaving(true)
     try {
-      await api.tasks.complete(task.id, { result: completionResult, resultNote: completionNote.trim() || undefined, followUp: completionResult === 'follow_up' ? { title: followUpTitle.trim(), dueAt: new Date(followUpDueAt).toISOString() } : undefined })
+      await api.tasks.complete(task.id, { result: completionResult, resultNote: completionNote.trim() || undefined, followUp: completionResult === 'follow_up' ? { title: followUpTitle.trim(), dueAt: instantFromOperationDateTimeInput(followUpDueAt) } : undefined })
       setCompletionTaskId(''); setCompletionNote(''); setFollowUpTitle(''); setFollowUpDueAt(''); setCompletionResult('completed'); if (!taskId) setOffset(0); setRefreshTick((tick) => tick + 1); setCalendarRefreshTick((tick) => tick + 1)
     }
     catch { setError(t('errors.completeTask')) }
     finally { setCompletionSaving(false) }
   }
-  const dateLabel = (value: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  const dateLabel = (value: string) => formatOperationDateTime(value, i18n.language)
   const openCreateTask = (date?: Date) => {
     setLeadQuery(''); setSelectedLead(null); setLeads([]); setLeadResultTotal(0); setLeadsState('idle')
-    setDueAt(date ? toLocalDateTimeInput(date) : '')
+    setDueAt(date ? operationDateTimeInputFromBrowserDate(date) : '')
     setCreateTaskOpen(true)
   }
   const chooseLead = (lead: LeadDto) => {
@@ -347,7 +342,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
       <div className="lead-list-toolbar"><div><h3>{t(`tasks.${view}`)}</h3><p>{taskId ? t('tasks.selectedTask') : t('tasks.count', { count: total })}</p></div><CalendarClock size={18} /></div>
       <div className="task-list-controls"><label>{t('businessLines.title')}<SelectField value={businessLineId ?? ''} onChange={(event) => changeBusinessLine(event.target.value)}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label><label>{t('tasks.search')}<TextField type="search" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder={t('tasks.searchHint')} /></label><label>{t('tasks.typeLabel')}<SelectField value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value as TaskDto['type'] | ''); setOffset(0) }}><option value="">{t('tasks.allTypes')}</option>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField></label><label>{t('tasks.sortBy')}<SelectField value={sortBy} onChange={(event) => { setSortBy(event.target.value as typeof sortBy); setOffset(0) }}><option value="dueAt">{t('tasks.sort.dueAt')}</option><option value="title">{t('tasks.sort.title')}</option><option value="accountName">{t('tasks.sort.accountName')}</option><option value="contactName">{t('tasks.sort.contactName')}</option></SelectField></label><IconButton className="task-sort-direction" label={t(sortDirection === 'asc' ? 'tasks.sortDescending' : 'tasks.sortAscending')} onClick={() => { setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'); setOffset(0) }}>{sortDirection === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}</IconButton></div>
       {loading && tasks.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
-      {loading && tasks.length === 0 ? <WorkspaceState kind="loading" message={t('common.loading')} /> : tasks.length === 0 ? error ? <WorkspaceState kind="error" message={error} /> : <WorkspaceState kind="empty" message={debouncedSearch ? t('tasks.noSearchResults') : t(`tasks.empty.${view}`)} detail={debouncedSearch ? t('tasks.noSearchResultsHint') : t('tasks.emptyHint')} /> : <ul className="task-items">{tasks.map((task) => { const isOverdue = task.status === 'open' && new Date(task.dueAt) < dayStart(new Date()); return <li key={task.id} className={isOverdue ? 'overdue' : ''}>
+      {loading && tasks.length === 0 ? <WorkspaceState kind="loading" message={t('common.loading')} /> : tasks.length === 0 ? error ? <WorkspaceState kind="error" message={error} /> : <WorkspaceState kind="empty" message={debouncedSearch ? t('tasks.noSearchResults') : t(`tasks.empty.${view}`)} detail={debouncedSearch ? t('tasks.noSearchResultsHint') : t('tasks.emptyHint')} /> : <ul className="task-items">{tasks.map((task) => { const isOverdue = task.status === 'open' && new Date(task.dueAt) < new Date(); return <li key={task.id} className={isOverdue ? 'overdue' : ''}>
         <div className="task-time">{isOverdue && <CircleAlert size={15} />}{dateLabel(task.dueAt)}</div><div className="task-copy"><div className="task-title-line"><strong>{task.title}</strong><span className={`task-type-badge is-${task.type}`}>{t(`tasks.types.${task.type}`)}</span></div><span>{task.accountName} · {task.contactName}</span>{task.conversationSummary && <p className="task-conversation-summary"><strong>{t('tasks.conversationSummary')}:</strong> {task.conversationSummary}</p>}</div>
         <div className="task-item-actions">{task.sourceConversationId && <Button type="button" onClick={() => { if (task.sourceConversationId) onOpenInbox(task.sourceConversationId) }}><MessageSquareText size={14} aria-hidden="true" />{t('tasks.openConversation')}</Button>}{task.status !== 'open' ? <span className={`task-status-label is-${task.status}`}>{t(`tasks.status.${task.status}`)}</span> : completionTaskId !== task.id && <IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} onClick={() => { setCompletionTaskId(task.id); setCompletionResult('completed'); setCompletionNote('') }}><Check size={17} /></IconButton>}</div>
         {completionTaskId === task.id && <form className="task-completion-form" onSubmit={(event) => void complete(event, task)}>

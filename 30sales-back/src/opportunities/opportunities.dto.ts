@@ -58,6 +58,7 @@ export const transitionOpportunitySchema = z.object({
   amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   closedAt: z.string().datetime({ offset: true }).optional(),
+  estimatedCloseDate: z.string().date().nullable().optional(),
   lossReason: z.string().trim().min(3).max(1000).optional(),
 }).strict().superRefine((input, context) => {
   if (input.expectedStage === 'custom' && !input.expectedPipelineStageKey) context.addIssue({ code: 'custom', message: 'The current custom pipeline stage is required.', path: ['expectedPipelineStageKey'] });
@@ -66,6 +67,7 @@ export const transitionOpportunitySchema = z.object({
   if (input.stage !== 'custom' && input.pipelineStageKey) context.addIssue({ code: 'custom', message: 'A custom pipeline stage can only accompany a custom stage.', path: ['pipelineStageKey'] });
   if (input.stage === input.expectedStage && input.stage !== 'won' && input.stage !== 'lost' && input.expectedPipelineId === input.pipelineId && (!input.reason || input.reason.length < 3)) context.addIssue({ code: 'custom', message: 'Add a note when updating an opportunity without changing its stage.', path: ['reason'] });
   if (input.stage !== 'won' && input.stage !== 'lost' && (!input.nextAction || !input.nextActionAt)) context.addIssue({ code: 'custom', message: 'Open opportunities require a next action and due date.', path: ['nextAction'] });
+  if (input.stage !== 'won' && input.stage !== 'lost' && !input.estimatedCloseDate) context.addIssue({ code: 'custom', message: 'Open opportunities require an estimated close date.', path: ['estimatedCloseDate'] });
   if (input.stage === 'won' && (!input.amount || !input.currency || !input.closedAt)) context.addIssue({ code: 'custom', message: 'Won opportunities require amount, currency, and actual close date.', path: ['amount'] });
   if (input.stage === 'won' && input.amount && Number(input.amount) <= 0) context.addIssue({ code: 'custom', message: 'Won opportunity amount must be greater than zero.', path: ['amount'] });
   if (input.stage === 'won' && input.closedAt && new Date(input.closedAt).getTime() > Date.now()) context.addIssue({ code: 'custom', message: 'Close date must be in the past or present.', path: ['closedAt'] });
@@ -99,6 +101,7 @@ export class OpportunityRecordDto {
     readonly amount: string | null,
     readonly currency: string | null,
     readonly closedAt: string | null,
+    readonly estimatedCloseDate: string | null,
     readonly lossReason: string | null,
     readonly nextAction: string | null,
     readonly nextActionAt: string | null,

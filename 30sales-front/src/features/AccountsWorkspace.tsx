@@ -14,6 +14,7 @@ import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAle
 import i18n from '../lib/i18n'
 import './AccountsWorkspace.css'
 import './AccountProfile.css'
+import { formatOperationDateTime } from '../lib/dateTime'
 
 type AccountRow = Awaited<ReturnType<typeof api.accounts.listPage>>['data'][number]
 const statuses: LeadStatus[] = ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']
@@ -158,7 +159,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
     { id: 'leadCount', label: t('accounts.columns.leads'), render: (row) => row.leadCount },
     { id: 'respondedCount', label: t('accounts.columns.responded'), render: (row) => row.respondedCount },
     { id: 'opportunityCount', label: t('accounts.columns.opportunities'), render: (row) => row.opportunityCount },
-    { id: 'latestActivityAt', label: t('accounts.columns.lastActivity'), render: (row) => row.latestActivityAt ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(row.latestActivityAt)) : '—' },
+    { id: 'latestActivityAt', label: t('accounts.columns.lastActivity'), render: (row) => row.latestActivityAt ? formatOperationDateTime(row.latestActivityAt, i18n.language) : '—' },
     { id: 'accountName', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'account-actions-cell', render: (row) => <div className="account-row-icon-actions"><IconButton label={t('accountContacts.manageFor', { account: row.name })} onClick={() => openAccountContacts(row)}><Users size={15} /></IconButton>{canUpdateProfile && <IconButton label={t('accountProfileFields.editProfileFor', { account: row.name })} onClick={() => openProfile(row)}><SlidersHorizontal size={15} /></IconButton>}</div> },
   ]
   const emptyState = <div><strong>{error ? t('accounts.loadFailed') : t('accounts.empty')}</strong>{!error && (search || leadStatus || segmentFilter || marketFilter !== ACCOUNT_MARKET_FILTER.all || studentCountMin !== null || studentCountMax !== null) && <Button className="text-button" onClick={() => { setQuery(''); setSearch(''); setLeadStatus(''); setSegmentFilter(''); setMarketFilter(ACCOUNT_MARKET_FILTER.all); setStudentCountMin(null); setStudentCountMax(null); setOffset(0) }}>{t('accounts.clearFilters')}</Button>}</div>

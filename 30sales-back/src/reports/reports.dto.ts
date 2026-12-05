@@ -33,6 +33,7 @@ export class FunnelReportPipelineValueDto {
     readonly opportunityCount: number,
   ) {}
 }
+export class FunnelReportSellerDto { constructor(readonly ownerUserId: string | null, readonly ownerName: string | null, readonly openCount: number, readonly openWithoutNextActionCount: number, readonly overdueNextActionCount: number, readonly wonInPeriodCount: number, readonly lostInPeriodCount: number) {} }
 export class FunnelReportDto {
   constructor(
     readonly from: string,
@@ -56,6 +57,7 @@ export class FunnelReportDto {
     readonly leadsCreatedInPeriodCount: number,
     readonly salesTrend: SalesTrendPointDto[],
     readonly leadCohorts: LeadCohortPointDto[],
+    readonly sellerPerformance: FunnelReportSellerDto[],
     readonly generatedAt: string,
   ) {}
 }

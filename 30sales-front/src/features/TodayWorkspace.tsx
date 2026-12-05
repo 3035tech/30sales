@@ -9,14 +9,13 @@ import type { Page } from '../app/navigation'
 import './TodayWorkspace.css'
 import './TodayWorkspaceOverrides.css'
 import './TodayActivity.css'
+import { formatOperationDateTime, operationDayBoundary } from '../lib/dateTime'
 
 type Navigate = (page: Page) => void
 type TodayData = { overdue: TaskDto[]; dueToday: TaskDto[]; handoffs: HandoffDto[]; responded: LeadDto[]; unassignedResponded: LeadDto[]; opportunities: OpportunityDto[] }
 type TodayAvailability = { overdue: boolean; dueToday: boolean; handoffs: boolean; responded: boolean; unassignedResponded: boolean; opportunities: boolean }
 const noTodayData: TodayData = { overdue: [], dueToday: [], handoffs: [], responded: [], unassignedResponded: [], opportunities: [] }
 const noTodayAvailability: TodayAvailability = { overdue: false, dueToday: false, handoffs: false, responded: false, unassignedResponded: false, opportunities: false }
-const startOfDay = (date: Date) => { const value = new Date(date); value.setHours(0, 0, 0, 0); return value }
-const addDays = (date: Date, days: number) => { const value = new Date(date); value.setDate(value.getDate() + days); return value }
 const isOpen = (opportunity: OpportunityDto) => opportunity.stage !== 'won' && opportunity.stage !== 'lost'
 const displayValue = (value: string | null | undefined) => {
   const normalized = value?.trim()
@@ -57,11 +56,11 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
 
   const refresh = useCallback(async () => {
     setLoading(true); setPartial(false); setFailed(false)
-    const today = startOfDay(new Date())
+    const today = operationDayBoundary()
     const loadIfAllowed = <T,>(allowed: boolean, load: () => Promise<T>): Promise<T | null> => allowed ? load() : Promise.resolve(null)
     const [overdueResult, dueTodayResult, handoffsResult, respondedResult, unassignedRespondedResult, opportunitiesResult] = await Promise.allSettled([
-      loadIfAllowed(tasksEnabled, () => api.tasks.list({ businessLineId, to: today.toISOString(), assignedToUserId: userId, status: 'open', limit: 100 })),
-      loadIfAllowed(tasksEnabled, () => api.tasks.list({ businessLineId, from: today.toISOString(), to: addDays(today, 1).toISOString(), assignedToUserId: userId, status: 'open', limit: 100 })),
+      loadIfAllowed(tasksEnabled, () => api.tasks.list({ businessLineId, to: today, assignedToUserId: userId, status: 'open', limit: 100 })),
+      loadIfAllowed(tasksEnabled, () => api.tasks.list({ businessLineId, from: today, to: operationDayBoundary(1), assignedToUserId: userId, status: 'open', limit: 100 })),
       loadIfAllowed(handoffsEnabled, () => api.handoffs.list('requested', { businessLineId })),
       loadIfAllowed(leadsEnabled, () => api.leads.list({ businessLineId, status: 'responded', assignedToUserId: userId, limit: 100 })),
       loadIfAllowed(leadsEnabled, () => api.leads.list({ businessLineId, status: 'responded', assignedToUserId: 'unassigned', limit: 100 })),
@@ -100,8 +99,8 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
     (item.nextActionAt != null && new Date(item.nextActionAt).getTime() < Date.now()) ||
     Date.now() - new Date(item.stageChangedAt).getTime() > 7 * 86400000
   ))
-  const dateLabel = (value: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-  const greeting = new Intl.DateTimeFormat(i18n.language, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
+  const dateLabel = (value: string) => formatOperationDateTime(value, i18n.language)
+  const greeting = formatOperationDateTime(new Date(), i18n.language, { weekday: 'long', day: 'numeric', month: 'long' })
   const totalDueCount = data.overdue.length + data.dueToday.length
   const shownDueCount = Math.min(data.overdue.length, 3) + Math.min(data.dueToday.length, 3)
   const showMetric = (available: boolean, value: number) => loading && !hasLoaded || failed || !available ? '—' : value

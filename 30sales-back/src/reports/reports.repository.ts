@@ -6,10 +6,26 @@ import { assistantRuns, businessLineMembers, businessLines, conversations, hando
 import { member, user as authUser } from '../db/auth-schema';
 import { LEAD_STATUS } from '../leads/constants';
 import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
-import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, SalesTrendPointDto } from './reports.dto';
+import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportSellerDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, SalesTrendPointDto } from './reports.dto';
 
 const terminalStages = ['won', 'lost'] as const;
 const [wonStage, lostStage] = terminalStages;
+const operationTimeZone = 'America/Sao_Paulo';
+
+function operationDateBoundary(value: string): Date {
+  const [year, month, day] = value.split('-').map(Number);
+  const localNoonAsUtc = new Date(Date.UTC(year, month - 1, day, 12));
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: operationTimeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(localNoonAsUtc);
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((item) => item.type === type)?.value);
+  const offset = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second')) - localNoonAsUtc.getTime();
+  return new Date(Date.UTC(year, month - 1, day) - offset);
+}
+
+function addCalendarDays(value: string, days: number): string {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 async function runQueriesInBatches<const Queries extends readonly PromiseLike<unknown>[]>(queries: Queries, batchSize: number): Promise<{ [Index in keyof Queries]: Awaited<Queries[Index]> }> {
   const results: unknown[] = [];
@@ -165,10 +181,9 @@ export class ReportsRepository {
   }
 
   async aiUsage(input: FunnelReportRepositoryQueryDto): Promise<AiUsageReportDto> {
-    const from = new Date(`${input.query.from}T00:00:00.000Z`);
-    const toExclusive = new Date(`${input.query.to}T00:00:00.000Z`);
-    toExclusive.setUTCDate(toExclusive.getUTCDate() + 1);
-    const day = sql<string>`to_char(date_trunc('day', ${assistantRuns.startedAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
+    const from = sql<Date>`(${input.query.from}::date::timestamp at time zone 'America/Sao_Paulo')`;
+    const toExclusive = sql<Date>`((${input.query.to}::date + 1)::timestamp at time zone 'America/Sao_Paulo')`;
+    const day = sql<string>`to_char(date_trunc('day', ${assistantRuns.startedAt} at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD')`;
     const rows = await database.select({
       date: day,
       operation: assistantRuns.operation,
@@ -192,11 +207,11 @@ export class ReportsRepository {
   }
 
   async funnel(input: FunnelReportRepositoryQueryDto): Promise<FunnelReportDto> {
-    const from = new Date(`${input.query.from}T00:00:00.000Z`);
-    const toExclusive = new Date(`${input.query.to}T00:00:00.000Z`);
-    toExclusive.setUTCDate(toExclusive.getUTCDate() + 1);
+    const from = operationDateBoundary(input.query.from);
+    const toExclusive = operationDateBoundary(addCalendarDays(input.query.to, 1));
     const tenant = and(eq(opportunities.organizationId, input.organizationId), this.opportunityLineScope(input));
     const open = and(tenant, notInArray(opportunities.stage, [...terminalStages]));
+    const seller = alias(authUser, 'funnel_opportunity_owner');
     const stageAgeInDays = sql<number>`greatest(0, floor(extract(epoch from (now() - ${opportunities.stageChangedAt})) / 86400))`;
     const firstActivityAt = sql<Date | null>`(
       select min(first_activity.occurred_at) from (
@@ -215,8 +230,8 @@ export class ReportsRepository {
           and message.occurred_at >= ${handoffs.acceptedAt}
       ) first_activity
     )`;
-    const cohortDate = sql<string>`to_char(date_trunc('day', ${leads.createdAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
-    const [stageRows, pipelineValueRows, openRows, withoutNextActionRows, overdueRows, createdRows, closedRows, wonAmountRows, handoffResponseRows, leadStatusRows, leadCreatedRows, leadTrendRows, opportunityTrendRows, closedTrendRows, cohortLeadRows, cohortResponseRows, cohortConvertedToSdrRows, cohortOpportunityRows] = await runQueriesInBatches([
+    const cohortDate = sql<string>`to_char(date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD')`;
+    const [stageRows, pipelineValueRows, openRows, withoutNextActionRows, overdueRows, createdRows, closedRows, wonAmountRows, handoffResponseRows, leadStatusRows, leadCreatedRows, leadTrendRows, opportunityTrendRows, closedTrendRows, cohortLeadRows, cohortResponseRows, cohortConvertedToSdrRows, cohortOpportunityRows, sellerRows] = await runQueriesInBatches([
       database.select({
         stage: opportunities.stage,
         pipelineStageKey: opportunities.pipelineStageKey,
@@ -242,28 +257,30 @@ export class ReportsRepository {
         .where(and(eq(handoffs.organizationId, input.organizationId), gte(handoffs.acceptedAt, from), lt(handoffs.acceptedAt, toExclusive), this.handoffLineScope(input))),
       database.select({ status: leads.status, count: count() }).from(leads).where(and(eq(leads.organizationId, input.organizationId), this.leadLineScope(input))).groupBy(leads.status),
       database.select({ count: count() }).from(leads).where(and(eq(leads.organizationId, input.organizationId), this.leadLineScope(input), gte(leads.createdAt, from), lt(leads.createdAt, toExclusive))),
-      database.select({ date: sql<string>`to_char(date_trunc('day', ${leads.createdAt} at time zone 'UTC'), 'YYYY-MM-DD')`, count: count() }).from(leads)
-        .where(and(eq(leads.organizationId, input.organizationId), this.leadLineScope(input), gte(leads.createdAt, from), lt(leads.createdAt, toExclusive))).groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'UTC')`),
-      database.select({ date: sql<string>`to_char(date_trunc('day', ${opportunities.createdAt} at time zone 'UTC'), 'YYYY-MM-DD')`, count: count() }).from(opportunities)
-        .where(and(tenant, gte(opportunities.createdAt, from), lt(opportunities.createdAt, toExclusive))).groupBy(sql`date_trunc('day', ${opportunities.createdAt} at time zone 'UTC')`),
-      database.select({ date: sql<string>`to_char(date_trunc('day', ${opportunities.closedAt} at time zone 'UTC'), 'YYYY-MM-DD')`, stage: opportunities.stage, count: count() }).from(opportunities)
+      database.select({ date: sql<string>`to_char(date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD')`, count: count() }).from(leads)
+        .where(and(eq(leads.organizationId, input.organizationId), this.leadLineScope(input), gte(leads.createdAt, from), lt(leads.createdAt, toExclusive))).groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo')`),
+      database.select({ date: sql<string>`to_char(date_trunc('day', ${opportunities.createdAt} at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD')`, count: count() }).from(opportunities)
+        .where(and(tenant, gte(opportunities.createdAt, from), lt(opportunities.createdAt, toExclusive))).groupBy(sql`date_trunc('day', ${opportunities.createdAt} at time zone 'America/Sao_Paulo')`),
+      database.select({ date: sql<string>`to_char(date_trunc('day', ${opportunities.closedAt} at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD')`, stage: opportunities.stage, count: count() }).from(opportunities)
         .where(and(tenant, gte(opportunities.closedAt, from), lt(opportunities.closedAt, toExclusive), inArray(opportunities.stage, [...terminalStages])))
-        .groupBy(sql`date_trunc('day', ${opportunities.closedAt} at time zone 'UTC')`, opportunities.stage),
+        .groupBy(sql`date_trunc('day', ${opportunities.closedAt} at time zone 'America/Sao_Paulo')`, opportunities.stage),
       database.select({ date: cohortDate, count: count() }).from(leads)
         .where(and(eq(leads.organizationId, input.organizationId), this.leadLineScope(input), gte(leads.createdAt, from), lt(leads.createdAt, toExclusive)))
-        .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'UTC')`),
+        .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo')`),
       database.select({ date: cohortDate, count: countDistinct(leadStatusHistory.leadId) }).from(leadStatusHistory)
         .innerJoin(leads, and(eq(leads.id, leadStatusHistory.leadId), eq(leads.organizationId, leadStatusHistory.organizationId)))
         .where(and(eq(leadStatusHistory.organizationId, input.organizationId), this.leadLineScope(input), gte(leads.createdAt, from), lt(leads.createdAt, toExclusive), gte(leadStatusHistory.changedAt, leads.createdAt), lt(leadStatusHistory.changedAt, toExclusive), inArray(leadStatusHistory.toStatus, [LEAD_STATUS.responded, LEAD_STATUS.convertedToSdr])))
-        .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'UTC')`),
+        .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo')`),
       database.select({ date: cohortDate, count: countDistinct(leadStatusHistory.leadId) }).from(leadStatusHistory)
         .innerJoin(leads, and(eq(leads.id, leadStatusHistory.leadId), eq(leads.organizationId, leadStatusHistory.organizationId)))
         .where(and(eq(leadStatusHistory.organizationId, input.organizationId), this.leadLineScope(input), gte(leads.createdAt, from), lt(leads.createdAt, toExclusive), gte(leadStatusHistory.changedAt, leads.createdAt), lt(leadStatusHistory.changedAt, toExclusive), eq(leadStatusHistory.toStatus, LEAD_STATUS.convertedToSdr)))
-        .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'UTC')`),
+        .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo')`),
       database.select({ date: cohortDate, count: countDistinct(leads.id) }).from(leads)
         .innerJoin(opportunities, and(eq(opportunities.leadId, leads.id), eq(opportunities.organizationId, leads.organizationId)))
         .where(and(eq(leads.organizationId, input.organizationId), this.leadLineScope(input), this.opportunityLineScope(input), gte(leads.createdAt, from), lt(leads.createdAt, toExclusive), gte(opportunities.createdAt, leads.createdAt), lt(opportunities.createdAt, toExclusive)))
-        .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'UTC')`),
+        .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo')`),
+      database.select({ ownerUserId: opportunities.ownerUserId, ownerName: seller.name, openCount: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost'))::int`, openWithoutNextActionCount: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.nextActionAt} is null)::int`, overdueNextActionCount: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.nextActionAt} < now())::int`, wonInPeriodCount: sql<number>`count(*) filter (where ${opportunities.stage} = 'won' and ${opportunities.closedAt} >= ${from} and ${opportunities.closedAt} < ${toExclusive})::int`, lostInPeriodCount: sql<number>`count(*) filter (where ${opportunities.stage} = 'lost' and ${opportunities.closedAt} >= ${from} and ${opportunities.closedAt} < ${toExclusive})::int` }).from(opportunities)
+        .leftJoin(seller, eq(seller.id, opportunities.ownerUserId)).where(tenant).groupBy(opportunities.ownerUserId, seller.name),
     ] as const, 6);
     const closedCount = (stage: 'won' | 'lost') => Number(closedRows.find((row) => row.stage === stage)?.count ?? 0);
     const trends = new Map<string, { leads: number; opportunities: number; won: number; lost: number }>();
@@ -324,6 +341,7 @@ export class ReportsRepository {
       Number(leadCreatedRows[0]?.count ?? 0),
       salesTrend,
       leadCohorts,
+      sellerRows.map((row) => new FunnelReportSellerDto(row.ownerUserId, row.ownerName, Number(row.openCount), Number(row.openWithoutNextActionCount), Number(row.overdueNextActionCount), Number(row.wonInPeriodCount), Number(row.lostInPeriodCount))),
       new Date().toISOString(),
     );
   }

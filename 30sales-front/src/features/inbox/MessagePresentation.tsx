@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, MessageSquareText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../lib/api'
+import { operationDateKey } from '../../lib/dateTime'
 import { Button } from '../../components/ui/Button'
 
 const messageUrlPattern = /(https?:\/\/[^\s<>"']+)/gi
@@ -20,10 +21,10 @@ export function getGroupClass(message: { direction: string; occurredAt: string }
   const time = new Date(message.occurredAt).getTime()
   const prevGrouped = prev && prev.direction === message.direction && prev.direction !== 'internal' &&
     time - new Date(prev.occurredAt).getTime() < MSG_GROUP_THRESHOLD_MS &&
-    new Date(message.occurredAt).toDateString() === new Date(prev.occurredAt).toDateString()
+    operationDateKey(message.occurredAt) === operationDateKey(prev.occurredAt)
   const nextGrouped = next && next.direction === message.direction && next.direction !== 'internal' &&
     new Date(next.occurredAt).getTime() - time < MSG_GROUP_THRESHOLD_MS &&
-    new Date(message.occurredAt).toDateString() === new Date(next.occurredAt).toDateString()
+    operationDateKey(message.occurredAt) === operationDateKey(next.occurredAt)
   if (prevGrouped && nextGrouped) return ' is-group-middle'
   if (prevGrouped) return ' is-group-end'
   if (nextGrouped) return ' is-group-start'

@@ -1,0 +1,148 @@
+.task-calendar-panel{display:grid;gap:0;min-width:0;overflow:hidden;border:1px solid var(--app-border);border-radius:12px;background:var(--app-surface);color:var(--brand-dark)}
+.task-calendar-summary{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:19px 21px 15px;border-bottom:1px solid #e8edf4}
+.task-calendar-summary-title{display:flex;align-items:center;gap:12px;min-width:0}
+.task-calendar-mark{width:4px;height:36px;flex:none;border-radius:4px;background:var(--brand-action)}
+.task-calendar-summary-title h3{margin:0;color:var(--brand-dark);font:700 var(--font-size-base)/1.3 var(--brand-display-font)}
+.task-calendar-summary-title p{margin:3px 0 0;color:var(--app-muted);font-size:var(--font-size-xs);line-height:1.45}
+.task-calendar-summary-counts{display:flex;align-items:center;gap:8px;flex:none}
+.task-calendar-summary-counts span{display:inline-flex;align-items:baseline;gap:5px;padding:7px 10px;border:1px solid #e2eaf2;border-radius:7px;background:#f8fafc;color:#55677c;font-size:var(--font-size-xs);white-space:nowrap}
+.task-calendar-summary-counts strong{color:var(--brand-dark);font-size:var(--font-size-sm);font-weight:700}
+.task-calendar-summary-counts .task-calendar-summary-meetings{border-color:#d5e9df;background:#f3faf6;color:#3a7254}
+.task-calendar-summary-counts .task-calendar-summary-meetings strong{color:#176b45}
+.task-calendar-toolbar{display:grid;grid-template-columns:minmax(220px,1fr) minmax(180px,auto);align-items:center;gap:12px;padding:12px 20px 7px}
+.task-calendar-filters{display:grid;grid-template-columns:minmax(155px,190px) minmax(180px,1fr) minmax(140px,190px);align-items:center;gap:9px;min-width:0}
+.task-calendar-filters input,.task-calendar-filters button{width:100%;min-width:0;font-family:var(--brand-ui-font);font-size:var(--font-size-xs)}
+.task-calendar-toolbar-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;min-width:0}
+.task-calendar-toolbar-actions p{max-width:40ch;margin:0;color:var(--app-muted);font-size:var(--font-size-xs);line-height:1.5}
+.task-calendar-create{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:7px 11px;border:1px solid #cbd9e7;border-radius:7px;background:#fff;color:var(--brand-dark);font:600 var(--font-size-xs)/1.2 var(--brand-ui-font);white-space:nowrap}
+.task-calendar-create:hover{border-color:#9eb4c9;background:#f8fafc}
+.task-calendar-create:focus-visible{outline:2px solid var(--brand-primary);outline-offset:2px}
+.task-calendar-legend{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px;padding:5px 20px 13px;color:#52627a;font-size:var(--font-size-xs)}
+.task-calendar-legend>span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.task-calendar-legend>span>i{width:15px;height:11px;border:1px solid #d8e4f2;border-radius:3px;background:#f1f6fc}
+.task-calendar-legend>span>.task-calendar-legend-saturday{border-color:#b8d5ef;background:#eaf4ff}
+.task-calendar-legend>span>.task-calendar-legend-sunday{border-color:#c9c5eb;background:#f0effb}
+.task-calendar-legend>span>.task-calendar-legend-holiday{border-color:#f2d28a;background:#fff0c2}
+.task-calendar-legend .task-calendar-event-key>i{width:9px;height:9px;border:0;border-radius:50%;background:#13805b}
+.task-calendar-legend .task-calendar-event-key.is-task>i{background:#496785}
+.task-calendar-notice{margin:0 20px 10px;padding:8px 10px;border:1px solid #ead8a8;border-radius:6px;background:#fff9e8;color:#745b25;font-size:var(--font-size-xs);line-height:1.5}
+.task-calendar-notice.is-error{border-color:#efc7c7;background:#fff5f5;color:#9b3333}
+.task-calendar-empty,.task-calendar-shell>.ui-workspace-state{margin:0 20px 12px}
+.task-calendar-empty{padding:9px 11px;border-left:3px solid #d7e3ee;background:#f7f9fc;color:#607187;font-size:var(--font-size-xs);line-height:1.5}
+.task-calendar-empty.is-error{border-color:#c65353;background:#fff5f5;color:#9b3333}
+.task-calendar-shell{min-width:0;padding:0 16px 17px}
+.task-calendar-shell .fc{--fc-border-color:#e6ebf2;--fc-page-bg-color:#fff;--fc-neutral-bg-color:#f8fafc;--fc-list-event-hover-bg-color:#f4f7fa;--fc-today-bg-color:#eff6ff;font-family:var(--brand-ui-font);font-size:var(--font-size-xs);color:var(--brand-dark)}
+.task-calendar-shell .fc .fc-toolbar.fc-header-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'left right' 'center center';align-items:center;gap:10px;margin:0;padding:10px 0 14px}
+.task-calendar-shell .fc .fc-toolbar-chunk:nth-child(1){grid-area:left}
+.task-calendar-shell .fc .fc-toolbar-chunk:nth-child(2){grid-area:center;justify-self:center}
+.task-calendar-shell .fc .fc-toolbar-chunk:nth-child(3){grid-area:right;justify-self:end}
+.task-calendar-shell .fc .fc-toolbar-title{color:var(--brand-dark);font:650 var(--font-size-base)/1.3 var(--brand-display-font);letter-spacing:-.15px}
+.task-calendar-shell .fc .fc-button{min-height:32px;padding:6px 9px;border:1px solid #d7e0ea;border-radius:6px;background:#fff;color:#405268;box-shadow:none;font:600 var(--font-size-xs)/1.2 var(--brand-ui-font)}
+.task-calendar-shell .fc .fc-button:hover{border-color:#aebfd0;background:#f7f9fb;color:var(--brand-dark)}
+.task-calendar-shell .fc .fc-button:focus-visible{outline:2px solid var(--brand-primary);outline-offset:2px;box-shadow:none}
+.task-calendar-shell .fc .fc-button-primary:not(:disabled).fc-button-active,.task-calendar-shell .fc .fc-button-primary:not(:disabled):active{border-color:#bed3e8;background:#eaf3fc;color:#24598a;box-shadow:none}
+.task-calendar-shell .fc .fc-today-button{border-color:#bed8c9;background:#f3faf6;color:#176b45}
+.task-calendar-shell .fc .fc-today-button:disabled{opacity:.52}
+.task-calendar-shell .fc .fc-button-group>.fc-button{border-radius:0}
+.task-calendar-shell .fc .fc-button-group>.fc-button:first-child{border-radius:6px 0 0 6px}
+.task-calendar-shell .fc .fc-button-group>.fc-button:last-child{border-radius:0 6px 6px 0}
+.task-calendar-shell .fc .fc-col-header-cell{background:#f8fafc}
+.task-calendar-shell .fc .fc-col-header-cell-cushion{display:block;padding:9px 5px;color:#52647a;font:600 var(--font-size-xs)/1.4 var(--brand-ui-font);text-decoration:none}
+.task-calendar-day-heading{display:grid;justify-items:center;gap:2px}
+.task-calendar-day-heading small{max-width:100%;overflow:hidden;color:#896500;font-size:10px;font-weight:650;text-overflow:ellipsis;white-space:nowrap}
+.task-calendar-shell .fc .fc-daygrid-day-number{padding:7px 8px;color:#405268;font:550 var(--font-size-xs)/1.35 var(--brand-ui-font);text-decoration:none}
+.task-calendar-day-number{display:grid;justify-items:start;gap:1px}
+.task-calendar-day-number small{max-width:100%;overflow:hidden;color:#896500;font-size:10px;font-weight:650;text-overflow:ellipsis;white-space:nowrap}
+.task-calendar-shell .fc .fc-daygrid-day-frame{min-height:92px}
+.task-calendar-shell .fc .task-calendar-date--saturday{background:#eaf4ff}
+.task-calendar-shell .fc .task-calendar-date--sunday{background:#f0effb}
+.task-calendar-shell .fc .task-calendar-date--holiday{background:#fff0c2}
+.task-calendar-shell .fc .fc-timegrid-col.task-calendar-date--saturday{background:#eaf4ff}
+.task-calendar-shell .fc .fc-timegrid-col.task-calendar-date--sunday{background:#f0effb}
+.task-calendar-shell .fc .fc-timegrid-col.task-calendar-date--holiday{background:#fff0c2}
+.task-calendar-shell .fc .fc-col-header-cell.task-calendar-date--saturday{background:#eaf4ff}
+.task-calendar-shell .fc .fc-col-header-cell.task-calendar-date--sunday{background:#f0effb}
+.task-calendar-shell .fc .fc-col-header-cell.task-calendar-date--holiday{background:#fff0c2}
+.task-calendar-shell .fc .fc-timegrid-now-indicator-line{border-color:#238257;border-width:2px}
+.task-calendar-shell .fc .fc-timegrid-now-indicator-arrow{border-color:#238257}
+.task-calendar-shell .fc .fc-event{border:0;border-radius:5px;padding:2px 3px;box-shadow:0 1px 2px #17304b20;cursor:pointer}
+.task-calendar-shell .fc .fc-event:focus-visible{outline:2px solid #1d4ed8;outline-offset:1px}
+.task-calendar-shell .fc .fc-daygrid-event{margin-top:3px}
+.task-calendar-event-content{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:2px 6px;padding:2px 3px;color:#fff;font-family:var(--brand-ui-font);font-size:var(--font-size-xs);line-height:1.25}
+.task-calendar-event-content strong{min-width:0;overflow:hidden;font-size:var(--font-size-xs);font-weight:650;text-overflow:ellipsis;white-space:nowrap}
+.task-calendar-event-time{grid-row:1 / span 2;font-size:10px;font-weight:700;white-space:nowrap;opacity:.96}
+.task-calendar-event-account,.task-calendar-event-contact{grid-column:2;min-width:0;overflow:hidden;font-size:10px;line-height:1.25;text-overflow:ellipsis;white-space:nowrap;opacity:.88}
+.task-calendar-event-type{grid-column:2;justify-self:start;max-width:100%;overflow:hidden;font-size:10px;line-height:1.2;text-overflow:ellipsis;white-space:nowrap;opacity:.88}
+.task-calendar-event-content.is-compact{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:2px 4px;padding:0 1px;font-size:10px;line-height:1.15}
+.task-calendar-event-content.is-compact strong{font-size:10px}
+.task-calendar-event-content.is-compact .task-calendar-event-time{grid-row:1 / span 2;font-size:9px}
+.task-calendar-event-content.is-compact .task-calendar-event-account{font-size:9px}
+.task-calendar-event-content.is-compact .task-calendar-event-type{display:none}
+.task-calendar-shell .fc .fc-daygrid-more-link{color:#245c8c;font:600 var(--font-size-xs) var(--brand-ui-font)}
+.task-calendar-shell .fc .fc-list{border-color:#e3eaf1}
+.task-calendar-shell .fc .fc-list-day-cushion{background:#f5f8fb;color:#405268;font:650 var(--font-size-sm) var(--brand-ui-font)}
+.task-calendar-shell .fc .fc-list-event-time,.task-calendar-shell .fc .fc-list-event-title{font:500 var(--font-size-sm) var(--brand-ui-font)}
+.task-calendar-shell .fc .fc-list-event-title a{color:var(--brand-dark);text-decoration:none}
+.task-calendar-shell .fc .fc-list-event:hover td{background:#f6f9fc}
+.task-calendar-shell .fc .fc-list-day.task-calendar-date--saturday .fc-list-day-cushion{background:#eaf4ff}
+.task-calendar-shell .fc .fc-list-day.task-calendar-date--sunday .fc-list-day-cushion{background:#f0effb}
+.task-calendar-shell .fc .fc-list-day.task-calendar-date--holiday .fc-list-day-cushion{background:#fff0c2}
+@media(max-width:720px){
+  .task-calendar-summary{align-items:flex-start;flex-direction:column;gap:11px;padding:15px}
+  .task-calendar-summary-counts{width:100%;justify-content:flex-start}
+  .task-calendar-toolbar{grid-template-columns:1fr;padding:11px 15px 7px}
+  .task-calendar-toolbar-actions{justify-content:space-between}
+  .task-calendar-toolbar-actions p{max-width:32ch}
+  .task-calendar-legend{gap:8px 11px;padding-inline:15px}
+  .task-calendar-shell{padding:0 9px 12px}
+  .task-calendar-shell .fc .fc-toolbar.fc-header-toolbar{grid-template-columns:minmax(0,1fr) auto;gap:9px 6px;padding:9px 0 12px}
+  .task-calendar-shell .fc .fc-toolbar-title{font-size:var(--font-size-sm);text-align:center}
+  .task-calendar-shell .fc .fc-button{min-height:32px;padding:6px 7px;font-size:var(--font-size-xs)}
+  .task-calendar-shell .fc .fc-daygrid-day-frame{min-height:72px}
+  .task-calendar-shell .fc .fc-daygrid-day-number{padding:5px}
+  .task-calendar-shell .fc .fc-daygrid-event{margin:2px 1px 0}
+  .task-calendar-shell .fc .fc-event{padding:1px}
+  .task-calendar-event-content.is-compact{grid-template-columns:minmax(0,1fr);gap:0;padding:0 2px}
+  .task-calendar-event-content.is-compact .task-calendar-event-time{display:none}
+  .task-calendar-event-content.is-compact .task-calendar-event-account{display:none}
+  .task-calendar-empty,.task-calendar-shell>.ui-workspace-state{margin-inline:12px}
+}
+@media(max-width:420px){
+  .task-calendar-filters{grid-template-columns:1fr}
+  .task-calendar-toolbar-actions{align-items:flex-start;flex-direction:column}
+  .task-calendar-create{width:100%}
+  .task-calendar-shell .fc .fc-toolbar.fc-header-toolbar{grid-template-columns:1fr;grid-template-areas:'left' 'center' 'right';justify-items:center}
+  .task-calendar-shell .fc .fc-toolbar-chunk:nth-child(1),.task-calendar-shell .fc .fc-toolbar-chunk:nth-child(2),.task-calendar-shell .fc .fc-toolbar-chunk:nth-child(3){justify-self:center}
+  .task-calendar-shell .fc .fc-daygrid-day-frame{min-height:62px}
+  .task-calendar-day-number small{display:none}
+}
+@media(prefers-reduced-motion:reduce){.task-calendar-shell .fc *{scroll-behavior:auto!important;transition:none!important}}
+
+/* Calendar workspace layout and compact month navigator */
+.task-calendar-layout{display:grid;grid-template-columns:210px minmax(0,1fr);align-items:start;gap:16px;padding:0 16px 17px}
+.task-calendar-mini{position:sticky;top:12px;min-width:0;padding:12px 10px;border:1px solid #e3eaf1;border-radius:9px;background:#f8fafc}
+.task-calendar-mini .fc{--fc-border-color:transparent;--fc-page-bg-color:transparent;--fc-today-bg-color:#eaf3fc;font-family:var(--brand-ui-font);font-size:var(--font-size-xs)}
+.task-calendar-mini .fc .fc-toolbar.fc-header-toolbar{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0 0 8px}
+.task-calendar-mini .fc .fc-toolbar-title{color:var(--brand-dark);font:650 var(--font-size-sm)/1.3 var(--brand-display-font)}
+.task-calendar-mini .fc .fc-button{min-height:27px;padding:4px 6px;border:0;border-radius:5px;background:transparent;color:#53667d;box-shadow:none;font:600 var(--font-size-xs)/1 var(--brand-ui-font)}
+.task-calendar-mini .fc .fc-button:hover{background:#e9eff6;color:var(--brand-dark)}
+.task-calendar-mini .fc .fc-col-header-cell{background:transparent}
+.task-calendar-mini .fc .fc-col-header-cell-cushion{padding:5px 0;color:#74849a;font:600 10px/1.2 var(--brand-ui-font);text-decoration:none}
+.task-calendar-mini .fc .fc-daygrid-day-frame{min-height:32px}
+.task-calendar-mini .fc .fc-daygrid-day-number{display:grid;width:26px;height:26px;place-items:center;margin:2px auto;padding:0;border-radius:50%;color:#405268;font:500 var(--font-size-xs)/1 var(--brand-ui-font);text-decoration:none}
+.task-calendar-mini .fc .fc-day-today .fc-daygrid-day-number{background:#2364c5;color:#fff;font-weight:700}
+.task-calendar-mini .fc .fc-daygrid-day{cursor:pointer}
+.task-calendar-mini .fc .fc-daygrid-day:hover .fc-daygrid-day-number{background:#e6edf5}
+.task-calendar-mini .fc .fc-day-today:hover .fc-daygrid-day-number{background:#1d56ab}
+.task-calendar-mini .fc .task-calendar-date--saturday .fc-daygrid-day-number{background:#eaf4ff}
+.task-calendar-mini .fc .task-calendar-date--sunday .fc-daygrid-day-number{background:#f0effb}
+.task-calendar-mini .fc .task-calendar-date--holiday .fc-daygrid-day-number{background:#fff0c2;color:#765d14}
+.task-calendar-mini>p{margin:8px 2px 0;color:var(--app-muted);font-size:10px;line-height:1.45}
+.task-calendar-shell{padding:0;overflow:hidden}
+.task-calendar-shell .fc .fc-toolbar.fc-header-toolbar{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'left center right';gap:12px;margin-bottom:2px;padding:3px 0 13px}
+.task-calendar-shell .fc .fc-toolbar-chunk:nth-child(2){justify-self:center}
+.task-calendar-shell .fc .fc-toolbar-title{font-size:var(--font-size-lg, var(--font-size-base))}
+.task-calendar-shell .fc .fc-button-primary{white-space:nowrap}
+@media(max-width:900px){.task-calendar-layout{grid-template-columns:180px minmax(0,1fr);gap:11px;padding-inline:12px}.task-calendar-shell .fc .fc-toolbar.fc-header-toolbar{grid-template-columns:1fr auto;grid-template-areas:'left right' 'center center';gap:9px 6px}.task-calendar-shell .fc .fc-toolbar-title{font-size:var(--font-size-base)}}
+@media(max-width:720px){.task-calendar-layout{grid-template-columns:minmax(0,1fr);padding:0 9px 12px}.task-calendar-mini{display:none}.task-calendar-shell{overflow:visible}.task-calendar-shell .fc .fc-toolbar.fc-header-toolbar{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'left right' 'center center';gap:9px 6px}.task-calendar-shell .fc .fc-toolbar-title{font-size:var(--font-size-sm)}.task-calendar-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.task-calendar-filters{grid-template-columns:minmax(0,1fr)}.task-calendar-shell .fc .fc-toolbar.fc-header-toolbar{grid-template-columns:1fr;grid-template-areas:'left' 'center' 'right';justify-items:center}}

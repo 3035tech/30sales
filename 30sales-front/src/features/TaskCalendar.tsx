@@ -1,0 +1,258 @@
+import { useCallback, useMemo, useRef, useState } from 'react'
+import FullCalendar, { type CalendarRef } from '@fullcalendar/react'
+import dayGridPlugin from '@fullcalendar/react/daygrid'
+import interactionPlugin from '@fullcalendar/react/interaction'
+import timeGridPlugin from '@fullcalendar/react/timegrid'
+import ptBrLocale from '@fullcalendar/react/locales/pt-br'
+import '@fullcalendar/react/skeleton.css'
+import { Plus } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { Button, SelectField, TextField } from '../components/ui/FormControls'
+import { WorkspaceState } from '../components/ui/WorkspaceState'
+import { TASK_TYPES, type BusinessLineDto, type CampaignNoSendDateDto, type TaskDto } from '../lib/api'
+import './TaskCalendar.css'
+
+const CALENDAR_PLUGINS = [dayGridPlugin, interactionPlugin, timeGridPlugin]
+const TASK_CALENDAR_COLORS: Record<TaskDto['type'], string> = {
+  general: '#496785',
+  follow_up: '#16804a',
+  call: '#2364c5',
+  meeting: '#13805b',
+  email: '#7554b5',
+  message: '#087e8b',
+  research: '#8a5c25',
+}
+
+type CalendarRange = { start: string; end: string }
+
+function dateKey(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function isTaskDto(value: unknown): value is TaskDto {
+  if (!value || typeof value !== 'object') return false
+  const task = value as Partial<TaskDto>
+  return typeof task.id === 'string' && typeof task.title === 'string' && typeof task.type === 'string' && typeof task.dueAt === 'string'
+}
+
+export function TaskCalendar({
+  tasks,
+  holidays,
+  loading,
+  error,
+  total,
+  truncated,
+  holidayError,
+  search,
+  typeFilter,
+  businessLines,
+  businessLineId,
+  onRangeChange,
+  onOpenTask,
+  onCreateTask,
+  onCreateTaskAt,
+  onSearchChange,
+  onTypeFilterChange,
+  onBusinessLineChange,
+}: {
+  tasks: TaskDto[]
+  holidays: CampaignNoSendDateDto[]
+  loading: boolean
+  error: string
+  total: number
+  truncated: boolean
+  holidayError: string
+  search: string
+  typeFilter: TaskDto['type'] | ''
+  businessLines: BusinessLineDto[]
+  businessLineId: string
+  onRangeChange: (range: CalendarRange) => void
+  onOpenTask: (taskId: string) => void
+  onCreateTask: () => void
+  onCreateTaskAt: (date: Date) => void
+  onSearchChange: (value: string) => void
+  onTypeFilterChange: (value: TaskDto['type'] | '') => void
+  onBusinessLineChange: (value: string) => void
+}) {
+  const { t, i18n } = useTranslation()
+  const calendarRef = useRef<CalendarRef>(null)
+  const [miniCalendarDate, setMiniCalendarDate] = useState(() => new Date())
+  const locale = i18n.language
+  const isPortuguese = locale.toLowerCase().startsWith('pt')
+  const holidayByDate = useMemo(() => new Map(holidays.map((holiday) => [holiday.date, holiday])), [holidays])
+  const events = useMemo(() => tasks.map((task) => ({
+    id: task.id,
+    title: task.title,
+    start: task.dueAt,
+    backgroundColor: TASK_CALENDAR_COLORS[task.type],
+    borderColor: TASK_CALENDAR_COLORS[task.type],
+    classNames: [`task-calendar-event--${task.type}`],
+    extendedProps: { task },
+  })), [tasks])
+
+  const classesForDate = useCallback((date: Date) => {
+    const holiday = holidayByDate.get(dateKey(date))
+    if (holiday) return 'task-calendar-date--holiday'
+    if (date.getDay() === 6) return 'task-calendar-date--saturday'
+    if (date.getDay() === 0) return 'task-calendar-date--sunday'
+    return undefined
+  }, [holidayByDate])
+
+  const handleDatesSet = useCallback((range: { start: Date; end: Date; view: { currentStart: Date } }) => {
+    setMiniCalendarDate(new Date(range.view.currentStart.getFullYear(), range.view.currentStart.getMonth(), 1))
+    onRangeChange({ start: range.start.toISOString(), end: range.end.toISOString() })
+  }, [onRangeChange])
+
+  const eventContent = useCallback((info: { timeText: string; event: { title: string; extendedProps: Record<string, unknown> }; view: { type: string } }) => {
+    const taskValue: unknown = info.event.extendedProps.task
+    if (!isTaskDto(taskValue)) return <strong>{info.event.title}</strong>
+    const task = taskValue
+    const compact = info.view.type === 'dayGridMonth'
+    return <div className={`task-calendar-event-content${compact ? ' is-compact' : ''}`}>
+      <span className="task-calendar-event-time">{info.timeText}</span>
+      <strong>{info.event.title}</strong>
+      <span className="task-calendar-event-account">{task.accountName}</span>
+      <span className="task-calendar-event-type">{t(`tasks.types.${task.type}`)}</span>
+      {!compact && task.contactName && <span className="task-calendar-event-contact">{task.contactName}</span>}
+    </div>
+  }, [t])
+
+  const dayHeaderContent = useCallback((info: { date: Date; text: string }) => {
+    const holiday = holidayByDate.get(dateKey(info.date))
+    return <span className="task-calendar-day-heading">
+      <span>{info.text}</span>
+      {holiday && <small title={t('tasks.calendar.holidayNamed', { name: holiday.name })}>{holiday.name}</small>}
+    </span>
+  }, [holidayByDate, t])
+
+  const dayCellContent = useCallback((info: { date: Date; dayNumberText: string; view: { type: string } }) => {
+    const holiday = holidayByDate.get(dateKey(info.date))
+    return <span className="task-calendar-day-number">
+      <span>{info.dayNumberText}</span>
+      {holiday && info.view.type === 'dayGridMonth' && <small title={t('tasks.calendar.holidayNamed', { name: holiday.name })}>{holiday.name}</small>}
+    </span>
+  }, [holidayByDate, t])
+
+  const handleEventClick = useCallback((info: { event: { id: string }; jsEvent: { preventDefault: () => void } }) => {
+    info.jsEvent.preventDefault()
+    onOpenTask(info.event.id)
+  }, [onOpenTask])
+
+  const handleDateClick = useCallback((info: { date: Date; allDay: boolean }) => {
+    const date = new Date(info.date)
+    if (info.allDay) date.setHours(9, 0, 0, 0)
+    onCreateTaskAt(date)
+  }, [onCreateTaskAt])
+
+  const handleMiniDateClick = useCallback((info: { date: Date }) => {
+    calendarRef.current?.getApi().gotoDate(info.date)
+  }, [])
+
+  const meetingCount = tasks.filter((task) => task.type === 'meeting').length
+  const fullCalendarLocale = isPortuguese ? ptBrLocale : 'en'
+
+  return <section className="task-calendar-panel" aria-label={t('tasks.calendar.title')}>
+    <header className="task-calendar-summary">
+      <div className="task-calendar-summary-title">
+        <span className="task-calendar-mark" aria-hidden="true" />
+        <div>
+          <h3>{t('tasks.calendar.title')}</h3>
+          <p>{t('tasks.calendar.description')}</p>
+        </div>
+      </div>
+      <div className="task-calendar-summary-counts" aria-live="polite">
+        <span><strong>{total.toLocaleString(locale)}</strong> {t('tasks.calendar.activityCount', { count: total })}</span>
+        <span className="task-calendar-summary-meetings"><strong>{meetingCount.toLocaleString(locale)}</strong> {t('tasks.calendar.meetingCount', { count: meetingCount })}</span>
+      </div>
+    </header>
+
+    <div className="task-calendar-toolbar">
+      <div className="task-calendar-filters">
+        <SelectField value={businessLineId} onChange={(event) => onBusinessLineChange(event.target.value)} aria-label={t('businessLines.title')}>
+          <option value="">{t('businessLines.allLines')}</option>
+          {businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}
+        </SelectField>
+        <TextField type="search" value={search} onChange={(event) => onSearchChange(event.target.value)} placeholder={t('tasks.searchHint')} aria-label={t('tasks.search')} />
+        <SelectField value={typeFilter} onChange={(event) => onTypeFilterChange(event.target.value as TaskDto['type'] | '')} aria-label={t('tasks.typeLabel')}>
+          <option value="">{t('tasks.allTypes')}</option>
+          {TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}
+        </SelectField>
+      </div>
+      <div className="task-calendar-toolbar-actions">
+        <p>{t('tasks.calendar.createHint')}</p>
+        <Button type="button" className="task-calendar-create" onClick={onCreateTask}><Plus size={16} aria-hidden="true" />{t('tasks.calendar.createTask')}</Button>
+      </div>
+    </div>
+
+    <div className="task-calendar-legend" aria-label={t('tasks.calendar.legend')}>
+      <span><i className="task-calendar-legend-saturday" />{t('tasks.calendar.saturday')}</span>
+      <span><i className="task-calendar-legend-sunday" />{t('tasks.calendar.sunday')}</span>
+      <span><i className="task-calendar-legend-holiday" />{t('tasks.calendar.holiday')}</span>
+      <span className="task-calendar-event-key"><i />{t('tasks.calendar.meeting')}</span>
+      <span className="task-calendar-event-key is-task"><i />{t('tasks.calendar.task')}</span>
+    </div>
+
+    {holidayError && <WorkspaceState kind="partial" compact message={holidayError} />}
+    {error && tasks.length > 0 && <p className="task-calendar-notice is-error" role="alert">{error}</p>}
+    {truncated && <p className="task-calendar-notice" role="status">{t('tasks.calendar.truncated', { shown: tasks.length, total })}</p>}
+    {loading && tasks.length === 0 && <WorkspaceState kind="loading" compact message={t('tasks.calendar.loading')} />}
+    {error && tasks.length === 0 ? <p className="task-calendar-empty is-error" role="alert">{error}</p> : null}
+    {!loading && !error && total === 0 && <WorkspaceState kind="empty" compact message={t('tasks.calendar.empty')} detail={t('tasks.calendar.emptyHint')} />}
+
+    <div className="task-calendar-layout" aria-busy={loading}>
+      <aside className="task-calendar-mini" aria-label={t('tasks.calendar.miniCalendar')}>
+        <FullCalendar
+          plugins={CALENDAR_PLUGINS}
+          initialView="dayGridMonth"
+          initialDate={miniCalendarDate}
+          key={`${miniCalendarDate.getFullYear()}-${miniCalendarDate.getMonth()}`}
+          locale={fullCalendarLocale}
+          firstDay={1}
+          headerToolbar={{ left: 'title', right: 'prev,next' }}
+          dayHeaderFormat={{ weekday: 'narrow' }}
+          dayCellClass={(info) => classesForDate(info.date)}
+          dayCellTopContent={(info) => <span>{info.dayNumberText}</span>}
+          dateClick={handleMiniDateClick}
+          height="auto"
+          fixedWeekCount
+          showNonCurrentDates
+          dayMaxEvents={false}
+        />
+        <p>{t('tasks.calendar.miniCalendarHint')}</p>
+      </aside>
+      <div className="task-calendar-shell">
+      <FullCalendar
+        ref={calendarRef}
+        plugins={CALENDAR_PLUGINS}
+        initialView="timeGridWeek"
+        locale={fullCalendarLocale}
+        firstDay={1}
+        headerToolbar={{ left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' }}
+        events={events}
+        datesSet={handleDatesSet}
+        dayCellClass={(info) => classesForDate(info.date)}
+        dayHeaderClass={(info) => classesForDate(info.date)}
+        dayCellTopContent={dayCellContent}
+        dayHeaderContent={dayHeaderContent}
+        eventContent={eventContent}
+        eventClick={handleEventClick}
+        dateClick={handleDateClick}
+        eventDisplay="block"
+        eventTimeFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
+        nowIndicator
+        scrollTime="08:00:00"
+        slotDuration="00:30:00"
+        height="760px"
+        dayMaxEvents={4}
+        moreLinkClick="day"
+        editable={false}
+        eventStartEditable={false}
+        eventDurationEditable={false}
+      />
+      </div>
+    </div>
+  </section>
+}

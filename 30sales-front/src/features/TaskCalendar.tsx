@@ -81,7 +81,6 @@ export function TaskCalendar({
 }) {
   const { t, i18n } = useTranslation()
   const calendarRef = useRef<CalendarRef>(null)
-  const [miniCalendarDate, setMiniCalendarDate] = useState(() => new Date())
   const [selectedTask, setSelectedTask] = useState<TaskDto | null>(null)
   const [initialCalendarView] = useState<'timeGridDay' | 'timeGridWeek'>(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 720px)').matches ? 'timeGridDay' : 'timeGridWeek')
   const locale = i18n.language
@@ -106,8 +105,7 @@ export function TaskCalendar({
     return undefined
   }, [holidayByDate])
 
-  const handleDatesSet = useCallback((range: { start: Date; end: Date; view: { currentStart: Date } }) => {
-    setMiniCalendarDate(new Date(range.view.currentStart.getFullYear(), range.view.currentStart.getMonth(), 1))
+  const handleDatesSet = useCallback((range: { start: Date; end: Date }) => {
     onRangeChange({ start: range.start.toISOString(), end: range.end.toISOString() })
   }, [onRangeChange])
 
@@ -154,10 +152,6 @@ export function TaskCalendar({
     if (info.allDay) date.setHours(9, 0, 0, 0)
     onCreateTaskAt(date)
   }, [onCreateTaskAt])
-
-  const handleMiniDateClick = useCallback((info: { date: Date }) => {
-    calendarRef.current?.getApi().gotoDate(info.date)
-  }, [])
 
   const meetingCount = tasks.filter((task) => task.type === 'meeting').length
   const fullCalendarLocale = isPortuguese ? ptBrLocale : 'en'
@@ -210,26 +204,6 @@ export function TaskCalendar({
     {!loading && !error && total === 0 && <div className="task-calendar-empty" role="status"><CalendarDays size={16} aria-hidden="true" /><span><strong>{t('tasks.calendar.empty')}</strong><small>{t('tasks.calendar.emptyHint')}</small></span></div>}
 
     <div className="task-calendar-layout" aria-busy={loading}>
-      <aside className="task-calendar-mini" aria-label={t('tasks.calendar.miniCalendar')}>
-        <FullCalendar
-          plugins={CALENDAR_PLUGINS}
-          initialView="dayGridMonth"
-          initialDate={miniCalendarDate}
-          key={`${miniCalendarDate.getFullYear()}-${miniCalendarDate.getMonth()}`}
-          locale={fullCalendarLocale}
-          firstDay={1}
-          headerToolbar={{ left: 'title', right: 'prev,next' }}
-          dayHeaderFormat={{ weekday: 'narrow' }}
-          dayCellClass={(info) => classesForDate(info.date)}
-          dayCellTopContent={(info) => <span>{info.dayNumberText}</span>}
-          dateClick={handleMiniDateClick}
-          height="auto"
-          fixedWeekCount
-          showNonCurrentDates
-          dayMaxEvents={false}
-        />
-        <p>{t('tasks.calendar.miniCalendarHint')}</p>
-      </aside>
       <div className="task-calendar-shell">
       <FullCalendar
         ref={calendarRef}

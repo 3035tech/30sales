@@ -79,12 +79,13 @@ Cada painel deve manter visível se apresenta **retrato atual** ou **eventos den
 
 ### Próximos itens
 
-1. **Timeline comercial unificada:** tarefas recentes do lead vinculado à oportunidade já aparecem na timeline, identificadas como tarefas do lead e limitadas às 50 mais recentes. Não são incluídas notas de conclusão nem resumo de conversa. As versões de proposta enviadas também aparecem com valor/moeda, modelo de cobrança, data e autor; o PDF permanece para download na aba Propostas. Ainda falta agregar eventos da conversa e handoffs por conta/oportunidade sem duplicar eventos.
-2. **Drill-down dos indicadores:** completar o detalhe das faixas de aging e dos demais números com os registros que os compõem e os mesmos filtros/autorização do relatório. Exibir fórmula, população/denominador, período, escopo e moeda.
-3. **Política de envelhecimento:** tornar o limite de sete dias uma configuração versionada por pipeline/etapa, mantendo padrão de sete dias até existir política explícita.
-4. **Janela dos relatórios:** medir volume/latência real antes de impor duração máxima; adicionar agregações por período maior apenas com definição de calendário e retenção.
-5. **Histórico de owner se a regra mudar:** atualmente transferências pós-fechamento são bloqueadas. Se forem permitidas no futuro, registrar owner no fechamento/eventos com tempo efetivo antes de mudar a regra.
-6. **Erros de IA no Inbox:** manter falha tipada e não transformar erro do provider em erro genérico 500; preservar resumo manual e diagnóstico redigido.
+1. **Gerador de propostas:** hoje o closer anexa um PDF pronto e registra os metadados da versão. Templates por linha, pré-preenchimento da identidade comercial, geração/preview de PDF, snapshots imutáveis e revisão assistida por IA estão especificados em [`16_gerador_propostas.md`](16_gerador_propostas.md); ainda não implementados.
+2. **Timeline comercial unificada:** tarefas recentes do lead vinculado à oportunidade já aparecem na timeline, identificadas como tarefas do lead e limitadas às 50 mais recentes. Não são incluídas notas de conclusão nem resumo de conversa. As versões de proposta enviadas também aparecem com valor/moeda, modelo de cobrança, data e autor; o PDF permanece para download na aba Propostas. Ainda falta agregar eventos da conversa e handoffs por conta/oportunidade sem duplicar eventos.
+3. **Drill-down dos indicadores:** completar o detalhe das faixas de aging e dos demais números com os registros que os compõem e os mesmos filtros/autorização do relatório. Exibir fórmula, população/denominador, período, escopo e moeda.
+4. **Política de envelhecimento:** tornar o limite de sete dias uma configuração versionada por pipeline/etapa, mantendo padrão de sete dias até existir política explícita.
+5. **Janela dos relatórios:** medir volume/latência real antes de impor duração máxima; adicionar agregações por período maior apenas com definição de calendário e retenção.
+6. **Histórico de owner se a regra mudar:** atualmente transferências pós-fechamento são bloqueadas. Se forem permitidas no futuro, registrar owner no fechamento/eventos com tempo efetivo antes de mudar a regra.
+7. **Erros de IA no Inbox:** manter falha tipada e não transformar erro do provider em erro genérico 500; preservar resumo manual e diagnóstico redigido.
 
 ## 6. Critérios de aceitação para evolução
 

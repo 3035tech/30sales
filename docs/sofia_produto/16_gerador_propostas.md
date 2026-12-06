@@ -1,0 +1,71 @@
+# Gerador de propostas: templates, versões e PDFs
+
+Documento de visão funcional e evolução proposta. O comportamento descrito como atual foi confirmado no código; o restante é especificação, ainda sem implementação.
+
+## Estado atual
+
+Na oportunidade do Pipeline há uma aba **Propostas**. O closer anexa um PDF já pronto, informa valor, moeda, modelo de cobrança e data de envio. O backend guarda o arquivo no storage privado, cria uma versão numerada vinculada à oportunidade, registra atividade/auditoria e permite baixar o PDF pela tela. A timeline mostra os metadados de cada versão.
+
+Ainda não há cadastro de templates por linha de negócio, preenchimento automático de dados comerciais, editor/preview de proposta nem geração de PDF pelo 30Sales. Portanto, “proposta” hoje significa um PDF final anexado e registrado, não um documento montado pelo sistema.
+
+## Resultado desejado para o closer
+
+Na oportunidade aberta, o closer consegue criar a proposta com poucos passos, conferir o documento completo antes de gerar, salvar cada versão final como PDF e voltar a ela depois. Cada PDF pertence à oportunidade e fica visível na aba **Propostas** e na timeline. A proposta pode ser baixada para envio pelo canal usado pelo closer.
+
+## Fluxo diário
+
+1. Na oportunidade, abrir **Propostas** e escolher **Criar proposta**. O sistema seleciona o template padrão ativo da linha de negócio da oportunidade.
+2. Pré-preencher os dados já conhecidos: conta/empresa, contato, oportunidade, linha de negócio e dados comerciais cadastrados nessa linha (nome, logo e dados de identificação/contato da empresa proponente).
+3. O closer completa ou confirma produto/plano, escopo, preço, moeda, periodicidade, validade, condições comerciais e observações. Campos ausentes ficam explícitos; dados nunca são inventados a partir de campos vazios.
+4. Conferir uma prévia paginada do documento. O closer pode editar os campos permitidos e voltar para corrigir antes de gerar.
+5. Opcionalmente pedir à IA uma variação de texto (por exemplo, resumo executivo ou apresentação do escopo) com instruções e fatos selecionados. A IA não altera preço, moeda, prazo, condições legais ou compromisso sem edição explícita do closer. Toda sugestão é revisada antes de entrar no documento; falha da IA não bloqueia criação manual.
+6. Gerar e salvar a versão. O sistema produz PDF e registra valor/moeda/condição, autor, template e versão do template, data de geração e estado de envio.
+7. Baixar o PDF para enviar. Após enviar por fora do 30Sales, o closer pode registrar a data/canal do envio; o sistema não afirma que houve envio sem confirmação humana ou confirmação do provedor quando houver integração.
+8. Se houver alteração após gerar, criar uma nova versão. Versões anteriores e seus PDFs continuam disponíveis para consulta e download, sem sobrescrita.
+
+## Templates e identidade da linha de negócio
+
+- Template pertence a uma organização e a uma linha de negócio. A oportunidade só pode usar templates da linha associada ao seu pipeline.
+- Cada linha pode ter um template padrão ativo. O MVP começa com um padrão por linha; múltiplas famílias de template podem ser adicionadas depois.
+- A configuração da linha precisa oferecer logo e dados da empresa proponente usados no cabeçalho/rodapé e na identificação do contrato. Esses dados e o logo são versionados/snapshotados junto à versão gerada, para que uma mudança futura na linha não altere PDFs antigos.
+- O template tem campos e blocos identificados, placeholders permitidos e regras de obrigatoriedade. Conteúdo não executa HTML, scripts ou URLs arbitrárias.
+- Edição de templates e identidade da linha exige permissão administrativa adequada. Criar/gerar proposta exige acesso de escrita à oportunidade conforme as permissões existentes.
+
+## Versionamento e dados
+
+- Versão do documento e versão do template são conceitos separados. Cada nova geração final da mesma oportunidade recebe número sequencial próprio; template publicado também tem versões imutáveis.
+- A versão da proposta conserva um snapshot tipado dos dados usados, identidade comercial exibida, referência ao template e arquivo PDF final. Corrigir uma proposta gera nova versão, mesmo que o template seja o mesmo.
+- Cada registro fica ligado a `organization_id`, oportunidade, pipeline/linha e usuário criador. O backend revalida a organização, membership, permissão, owner/linha e vínculo da oportunidade em cada leitura, criação e download.
+- Salvar geração como rascunho e registrar envio são eventos diferentes. Data de envio não deve ser exigida para gerar PDF; só é preenchida quando o closer registra o envio ou uma integração confirma a entrega.
+- Metadados mínimos por versão: número, valor, moeda, modelo de cobrança, nome do arquivo, tamanho, hash, template/template-version, estado (`generated` ou `sent` no primeiro corte), gerado por/em, enviado em/canal quando aplicável. Estados de aceite, recusa e expiração podem ser acrescentados quando houver fluxo comercial definido.
+
+## PDF no S3 e acesso pela oportunidade
+
+- PDF final é armazenado em bucket privado S3, usando a abstração de storage já existente. O banco guarda a chave interna do objeto e metadados; nunca URL pública, credencial ou URL assinada permanente.
+- A aba Propostas lista todas as versões, distingue gerada/enviada e oferece **Visualizar** e **Baixar PDF** para cada uma. O backend valida acesso à oportunidade, audita o download e transmite o arquivo ou emite URL assinada curta, conforme o adapter de storage. A UI trata esse endereço como temporário e não o persiste.
+- Chaves de objeto são namespaced por organização e proposta/versão, não por nome fornecido pelo cliente. Uploads e PDFs gerados têm limite de tamanho, MIME real validado e tratamento de falha consistente; um registro não pode apontar para arquivo de outro tenant.
+- O link compartilhável com cliente não é a URL interna do S3. No MVP, o closer baixa o PDF e envia pelo canal. Se futuramente houver link externo de proposta, será um recurso separado, com token revogável/expirável, escopo de leitura mínimo e auditoria.
+
+## IA: limites funcionais
+
+- IA é opcional e apenas redige blocos autorizados do documento. Fatos comerciais estruturados permanecem fonte de verdade do CRM/template.
+- Enviar ao modelo somente dados da oportunidade necessários e selecionados pelo usuário; não enviar dados de outras oportunidades/tenants nem anexos por padrão.
+- Mostrar texto sugerido como rascunho, exigir revisão humana e registrar que a versão final foi aprovada pelo closer. Não registrar prompts/conteúdo sensível integral em logs.
+- Se o provider rejeitar ou estiver indisponível, mostrar erro estável e manter campos preenchidos e criação manual utilizável.
+
+## Entrega incremental sugerida
+
+1. **Base do template e geração:** campos estruturados + template padrão por linha, identidade/logotipo, prévia, PDF e snapshot imutável. Manter compatibilidade com o fluxo atual de anexar PDF.
+2. **Operação de versões/envio:** listagem com visualizar/baixar, estado gerada/enviada, registro explícito de envio e atualização da timeline sem duplicar atividades.
+3. **Variações assistidas por IA:** geração restrita a blocos textuais, comparação da sugestão, aprovação do closer e medição de custo/falha.
+4. **Compartilhamento integrado:** envio pelo Inbox/e-mail apenas quando houver contrato de entrega, idempotência, auditoria e confirmação do canal.
+
+## Critérios de aceite do MVP
+
+- Um closer com acesso à oportunidade gera proposta usando apenas template/identidade da linha correta e visualiza a prévia antes de salvar.
+- A versão final vira PDF privado no S3 e aparece na aba Propostas da oportunidade com metadados e ações de visualizar/baixar.
+- Uma alteração gera nova versão; nenhum PDF ou snapshot anterior é substituído.
+- Gerar PDF não marca proposta como enviada; envio é registrado separadamente.
+- Links de acesso não expõem objeto público nem continuam válidos indefinidamente; toda operação revalida o tenant e é auditável.
+- Dados e texto sugerido por IA são revisados pelo closer; indisponibilidade do provider não bloqueia geração manual.
+- Fluxos existentes de anexar/baixar PDF continuam disponíveis durante a transição.

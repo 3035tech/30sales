@@ -1,5 +1,9 @@
 # Consulta privada da IA no Inbox
 
+## Fotos de perfil das conversas
+
+O avatar é opcional. Se o CDN do WhatsApp negar ou não encontrar a imagem (`401`, `403` ou `404`), a integração grava um resultado negativo no cache por até 24 horas e a interface mantém o ícone padrão. Essas respostas não são falhas de serviço `503`; erros transitórios restantes continuam retornando indisponibilidade para que possam ser tentados novamente.
+
 ## Resultado funcional
 
 Pessoas autorizadas podem pedir à IA um resumo comercial da conversa ou fazer uma pergunta privada sobre ela. A resposta é exibida somente no 30Sales; não é enviada ao contato. O mesmo resumo pode preencher o campo de contexto ao agendar retorno ou criar oportunidade. O usuário revisa e pode editar o texto antes de salvar essas ações. Os limites gerais de payload do adapter Anthropic também se aplicam a rascunhos e respostas automáticas.

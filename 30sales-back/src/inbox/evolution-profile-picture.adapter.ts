@@ -16,7 +16,9 @@ export class EvolutionProfilePictureAdapter {
     if (!profileUrl) return null;
     const url = this.validatePictureUrl(profileUrl);
     const response = await evolutionFetch(url, { headers: { accept: 'image/jpeg,image/png,image/webp' }, signal: AbortSignal.timeout(PROFILE_PICTURE_TIMEOUT_MS), redirect: 'error' });
-    if (response.status === 404) return null;
+    // WhatsApp CDN links can expire or deny access while the conversation remains valid.
+    // Avatars are optional, so an inaccessible image is a cacheable miss, not a service outage.
+    if ([401, 403, 404].includes(response.status)) return null;
     if (!response.ok) throw this.unavailable();
     const mimeType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
     if (!ALLOWED_IMAGE_TYPES.has(mimeType)) throw this.unavailable();

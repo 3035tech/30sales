@@ -1,5 +1,7 @@
 # Revisão CRM, pipeline e indicadores — 06/12/2026
 
+- Capturas do Inbox mostraram requisições de avatar retornando `503` em série, enquanto a lista continuava funcional. A causa provável era o adapter tratar `401/403` do CDN de imagem do WhatsApp como falha de serviço; agora esses status são cacheados como foto ausente (cache negativo existente: até 24 h), mantendo o fallback visual. Falhas transitórias continuam `503`. Builds ainda precisam ser rodados após a alteração. Não houve deploy.
+
 - Continuidade: timeline da oportunidade agora carrega atividades e mudanças de etapa junto das até 50 tarefas mais recentes do lead associado. Endpoint exige leitura do pipeline e revalida tenant, papel, responsável/linha; a consulta une tarefa e oportunidade pelo mesmo lead e organização. Resposta exclui notas de conclusão e resumo da conversa. Contratos frontend/backend tipados e builds passaram; sem testes automatizados. Próximo: adicionar outras fontes da timeline (propostas, eventos de conversa e handoffs) e avaliar acesso fino de conteúdo por perfil antes de expor novos detalhes.
 
 - O snapshot de oportunidades abertas por estágio no relatório agora permite abrir o Pipeline com aquela etapa selecionada e a mesma linha de negócio. O atalho usa a listagem existente; autorização continua sendo revalidada no backend. Aging por faixa segue sem drill-down exato, pois a lista ainda não oferece filtro por tempo na etapa.

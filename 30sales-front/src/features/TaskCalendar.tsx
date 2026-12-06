@@ -216,8 +216,8 @@ export function TaskCalendar({
         headerToolbar={{ left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' }}
         events={events}
         datesSet={handleDatesSet}
-        dayCellClass={(info) => classesForDate(info.date)}
-        dayHeaderClass={(info) => classesForDate(info.date)}
+        dayCellClass={(info: { date: Date }) => classesForDate(info.date)}
+        dayHeaderClass={(info: { date: Date }) => classesForDate(info.date)}
         dayCellTopContent={dayCellContent}
         dayHeaderContent={dayHeaderContent}
         eventContent={eventContent}

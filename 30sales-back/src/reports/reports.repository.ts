@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { and, count, countDistinct, eq, exists, gte, inArray, isNotNull, isNull, lt, notInArray, sql } from 'drizzle-orm';
+import { and, count, countDistinct, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
 import { assistantRuns, businessLineMembers, businessLines, conversations, handoffs, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, pipelines, pipelineStages } from '../db/schema';
 import { member, user as authUser } from '../db/auth-schema';
 import { LEAD_STATUS } from '../leads/constants';
 import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
-import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportSellerDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, SalesTrendPointDto } from './reports.dto';
+import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportForecastValueDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportSellerDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, SalesTrendPointDto } from './reports.dto';
 
 const terminalStages = ['won', 'lost'] as const;
 const [wonStage, lostStage] = terminalStages;
@@ -231,7 +231,7 @@ export class ReportsRepository {
       ) first_activity
     )`;
     const cohortDate = sql<string>`to_char(date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo'), 'YYYY-MM-DD')`;
-    const [stageRows, pipelineValueRows, openRows, withoutNextActionRows, overdueRows, createdRows, closedRows, wonAmountRows, handoffResponseRows, leadStatusRows, leadCreatedRows, leadTrendRows, opportunityTrendRows, closedTrendRows, cohortLeadRows, cohortResponseRows, cohortConvertedToSdrRows, cohortOpportunityRows, sellerRows] = await runQueriesInBatches([
+    const [stageRows, pipelineValueRows, forecastRows, openRows, withoutNextActionRows, overdueRows, createdRows, closedRows, wonAmountRows, lossReasonRows, handoffResponseRows, leadStatusRows, leadCreatedRows, leadTrendRows, opportunityTrendRows, closedTrendRows, cohortLeadRows, cohortResponseRows, cohortConvertedToSdrRows, cohortOpportunityRows, sellerRows] = await runQueriesInBatches([
       database.select({
         stage: opportunities.stage,
         pipelineStageKey: opportunities.pipelineStageKey,
@@ -246,12 +246,16 @@ export class ReportsRepository {
         .leftJoin(pipelineStages, and(eq(pipelineStages.organizationId, opportunities.organizationId), eq(pipelineStages.pipelineId, opportunities.pipelineId), eq(pipelineStages.key, opportunities.pipelineStageKey)))
         .where(and(open, isNotNull(opportunities.amount), isNotNull(opportunities.currency)))
         .groupBy(opportunities.stage, opportunities.pipelineStageKey, pipelineStages.name, opportunities.currency),
+      database.select({ category: opportunities.forecastCategory, currency: opportunities.currency, amount: sql<string | null>`sum(${opportunities.amount})::text`, opportunityCount: count() }).from(opportunities)
+        .where(and(open, gte(opportunities.estimatedCloseDate, input.query.from), lte(opportunities.estimatedCloseDate, input.query.to), isNotNull(opportunities.amount), isNotNull(opportunities.currency)))
+        .groupBy(opportunities.forecastCategory, opportunities.currency),
       database.select({ count: count(), withoutValueCount: sql<number>`count(*) filter (where ${opportunities.amount} is null or ${opportunities.currency} is null)::int` }).from(opportunities).where(open),
       database.select({ count: count() }).from(opportunities).where(and(open, isNull(opportunities.nextActionAt))),
       database.select({ count: count() }).from(opportunities).where(and(open, lt(opportunities.nextActionAt, new Date()))),
       database.select({ count: count() }).from(opportunities).where(and(tenant, gte(opportunities.createdAt, from), lt(opportunities.createdAt, toExclusive))),
       database.select({ stage: opportunities.stage, count: count() }).from(opportunities).where(and(tenant, gte(opportunities.closedAt, from), lt(opportunities.closedAt, toExclusive), inArray(opportunities.stage, [...terminalStages]))).groupBy(opportunities.stage),
       database.select({ currency: opportunities.currency, amount: sql<string>`coalesce(sum(${opportunities.amount}), 0)::text` }).from(opportunities).where(and(tenant, eq(opportunities.stage, 'won'), gte(opportunities.closedAt, from), lt(opportunities.closedAt, toExclusive), sql`${opportunities.currency} is not null`)).groupBy(opportunities.currency),
+      database.select({ category: sql<string>`coalesce(${opportunities.lossReasonCategory}::text, 'uncategorized')`, count: count() }).from(opportunities).where(and(tenant, eq(opportunities.stage, 'lost'), gte(opportunities.closedAt, from), lt(opportunities.closedAt, toExclusive))).groupBy(sql`coalesce(${opportunities.lossReasonCategory}::text, 'uncategorized')`),
       database.select({ acceptedCount: count(), firstActivityCount: sql<number>`count(${firstActivityAt})::int`, averageMinutes: sql<number | null>`avg(extract(epoch from (${firstActivityAt} - ${handoffs.acceptedAt})) / 60)::float8` })
         .from(handoffs)
         .where(and(eq(handoffs.organizationId, input.organizationId), gte(handoffs.acceptedAt, from), lt(handoffs.acceptedAt, toExclusive), this.handoffLineScope(input))),
@@ -329,10 +333,12 @@ export class ReportsRepository {
       stageRows.map((row) => new FunnelReportStageDto(row.stage, row.pipelineStageKey, row.pipelineStageName, Number(row.count))),
       stageRows.map((row) => new FunnelReportStageAgingDto(row.stage, row.pipelineStageKey, row.pipelineStageName, Number(row.upTo7DaysCount), Number(row.days8To14Count), Number(row.days15To30Count), Number(row.over30DaysCount))),
       pipelineValueRows.map((row) => new FunnelReportPipelineValueDto(row.stage, row.pipelineStageKey, row.pipelineStageName, row.currency, row.amount ?? '0', Number(row.opportunityCount))),
+      forecastRows.map((row) => new FunnelReportForecastValueDto(row.category, row.currency ?? 'BRL', row.amount ?? '0', Number(row.opportunityCount))),
       Number(createdRows[0]?.count ?? 0),
       closedCount('won'),
       closedCount('lost'),
       wonAmountRows.filter((row): row is { currency: string; amount: string } => row.currency !== null),
+      lossReasonRows.map((row) => ({ category: row.category, count: Number(row.count) })),
       Number(handoffResponseRows[0]?.acceptedCount ?? 0),
       Number(handoffResponseRows[0]?.firstActivityCount ?? 0),
       Number(handoffResponseRows[0]?.acceptedCount ?? 0) - Number(handoffResponseRows[0]?.firstActivityCount ?? 0),

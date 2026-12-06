@@ -1,4 +1,4 @@
-import { Button, CalendarField, CheckboxField, IconButton, TextField } from '../../components/ui/FormControls'
+import { Button, CalendarField, CheckboxField, IconButton, SelectField, TextField } from '../../components/ui/FormControls'
 import { PaginationPages } from '../../components/ui/PaginationPages'
 import { Modal } from '../../components/ui/Modal'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
@@ -20,15 +20,18 @@ export function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: Cam
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const [source, setSource] = useState('')
   const load = useCallback(async (nextOffset = 0, initialize = false) => {
     setLoading(true); setError('')
     try {
-      const result = await campaignsApi.campaigns.previewAudience(draft.id, { limit: CAMPAIGN_AUDIENCE_PAGE_SIZE, offset: nextOffset })
+      const result = await campaignsApi.campaigns.previewAudience(draft.id, { limit: CAMPAIGN_AUDIENCE_PAGE_SIZE, offset: nextOffset, search, status: status || undefined, source: source || undefined })
       setPreview(result); setOffset(nextOffset)
       if (initialize) setSelectedLeadIds(new Set(result.selectedLeadIds))
     } catch { setError(t('campaignAudience.loadFailed')) }
     finally { setLoading(false) }
-  }, [draft.id, t])
+  }, [draft.id, search, source, status, t])
   useEffect(() => { void load(0, true) }, [load])
   const toggleLead = (leadId: string, checked: boolean) => {
     setSelectedLeadIds((current) => {
@@ -52,6 +55,12 @@ export function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: Cam
     {error && <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void load(offset)}>{t('sdrPreview.retry')}</Button></WorkspaceState>}
     {saved && <p className="campaign-audience-saved" role="status">{t('campaignAudience.saved')}</p>}
     {preview && <div className="campaign-audience-summary"><strong>{t('campaignAudience.selectionCount', { count: selectedLeadIds.size + preview.restrictedSelectedCount, max: CAMPAIGN_AUDIENCE_MAX_LEADS })}</strong><span>{t('campaignAudience.totalLeads', { count: preview.pagination.total })}</span><span>{t('campaignAudience.eligibleOnPage', { count: preview.pageSummary.eligible })}</span><span>{t('campaignAudience.excludedOnPage', { count: preview.pageSummary.excluded })}</span>{preview.restrictedSelectedCount > 0 && <span>{t('campaignAudience.restrictedSelectedCount', { count: preview.restrictedSelectedCount })}</span>}</div>}
+    <form className="campaign-audience-filters" onSubmit={(event) => { event.preventDefault(); void load(0) }}>
+      <label>{t('campaignAudience.search')}<TextField value={search} maxLength={120} placeholder={t('campaignAudience.searchPlaceholder')} onChange={(event) => setSearch(event.target.value)} /></label>
+      <label>{t('campaignAudience.status')}<SelectField value={status} onChange={(event) => setStatus(event.target.value)}><option value="">{t('campaignAudience.allStatuses')}</option>{['new','researching','ready','queued','contacting','responded','converted_to_sdr','invalid_contact','no_channel','out_of_profile','duplicate_review','no_response','paused','do_not_contact'].map((item) => <option key={item} value={item}>{t(`leadStatuses.${item}`)}</option>)}</SelectField></label>
+      <label>{t('campaignAudience.source')}<SelectField value={source} onChange={(event) => setSource(event.target.value)}><option value="">{t('campaignAudience.allSources')}</option>{['manual','import','whatsapp','referral'].map((item) => <option key={item} value={item}>{t(`leads.sources.${item}`)}</option>)}</SelectField></label>
+      <Button type="submit" disabled={loading}>{t('campaignAudience.applyFilters')}</Button>
+    </form>
     {loading && !preview ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : preview && <>
       {preview.leads.length === 0 ? <WorkspaceState kind="empty" message={t('campaignAudience.empty')} /> : <ul className="campaign-audience-list">{preview.leads.map((lead) => {
         const checked = selectedLeadIds.has(lead.leadId)

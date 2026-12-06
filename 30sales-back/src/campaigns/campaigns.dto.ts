@@ -30,7 +30,7 @@ export const createCampaignDraftSchema = z.object({
 });
 export type CreateCampaignDraftDto = z.infer<typeof createCampaignDraftSchema>;
 
-export const campaignAudiencePreviewQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(CAMPAIGN_AUDIENCE_PAGE_SIZE).default(CAMPAIGN_AUDIENCE_PAGE_SIZE), offset: z.coerce.number().int().min(0).default(0) }).strict();
+export const campaignAudiencePreviewQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(CAMPAIGN_AUDIENCE_PAGE_SIZE).default(CAMPAIGN_AUDIENCE_PAGE_SIZE), offset: z.coerce.number().int().min(0).default(0), search: z.string().trim().max(120).default(''), status: z.enum(LEAD_STATUSES).optional(), source: z.enum(LEAD_SOURCES).optional() }).strict();
 export type CampaignAudiencePreviewQueryDto = z.infer<typeof campaignAudiencePreviewQuerySchema>;
 export const saveCampaignAudienceSchema = z.object({ leadIds: z.array(z.string().uuid()).max(CAMPAIGN_AUDIENCE_MAX_LEADS) }).strict().superRefine((input, context) => {
   if (new Set(input.leadIds).size !== input.leadIds.length) context.addIssue({ code: 'custom', path: ['leadIds'], message: 'A lead can only appear once in a campaign audience.' });

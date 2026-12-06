@@ -55,6 +55,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const [leadResultTotal, setLeadResultTotal] = useState(0)
   const [leadsState, setLeadsState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [leadQuery, setLeadQuery] = useState('')
+  const [leadPickerOpen, setLeadPickerOpen] = useState(false)
   const [selectedLead, setSelectedLead] = useState<LeadDto | null>(null)
   const [activeLeadOption, setActiveLeadOption] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -69,6 +70,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const [completionResult, setCompletionResult] = useState<'completed' | 'contacted' | 'no_response' | 'follow_up'>('completed')
   const [completionNote, setCompletionNote] = useState('')
   const completionSelectRef = useRef<HTMLButtonElement>(null)
+  const leadPickerRef = useRef<HTMLDivElement>(null)
   const [followUpTitle, setFollowUpTitle] = useState('')
   const [followUpDueAt, setFollowUpDueAt] = useState('')
   const requestRevision = useRef(0)
@@ -182,6 +184,14 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     }, 250)
     return () => { active = false; window.clearTimeout(timer) }
   }, [businessLineId, createTaskOpen, leadQuery, selectedLead])
+  useEffect(() => {
+    if (!leadPickerOpen) return
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !leadPickerRef.current?.contains(event.target)) setLeadPickerOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
+  }, [leadPickerOpen])
   useEffect(() => { if (completionTaskId) completionSelectRef.current?.focus() }, [completionTaskId])
 
   const createTask = async (event: React.FormEvent) => {
@@ -209,11 +219,12 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   }
   const dateLabel = (value: string) => formatOperationDateTime(value, i18n.language)
   const openCreateTask = (date?: Date) => {
-    setLeadQuery(''); setSelectedLead(null); setLeads([]); setLeadResultTotal(0); setLeadsState('idle')
+    setLeadQuery(''); setLeadPickerOpen(false); setSelectedLead(null); setLeads([]); setLeadResultTotal(0); setLeadsState('idle')
     setDueAt(date ? operationDateTimeInputFromBrowserDate(date) : '')
     setCreateTaskOpen(true)
   }
   const chooseLead = (lead: LeadDto) => {
+    setLeadPickerOpen(false)
     setSelectedLead(lead)
     setLeadQuery(`${lead.accountName}${lead.contactName ? ` — ${lead.contactName}` : ''}`)
     setLeads([])
@@ -221,7 +232,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   }
   const leadPickerId = 'task-lead-search'
   const leadListId = 'task-lead-search-results'
-  const leadResultsVisible = !selectedLead && leadQuery.trim().length >= 2
+  const leadResultsVisible = leadPickerOpen && !selectedLead && leadQuery.trim().length >= 2
   const changeBusinessLine = (nextBusinessLineId: string) => {
     setOffset(0)
     setSelectedLead(null)
@@ -251,7 +262,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     <Modal open={createTaskOpen} onOpenChange={setCreateTaskOpen} title={t('tasks.newTask')} description={t('tasks.newTaskHint')} closeLabel={t('common.close')} className="task-create-modal">
     <form className="task-form" onSubmit={createTask}>
       <div className="task-fields">
-        <div className="task-lead-picker">
+        <div className="task-lead-picker" ref={leadPickerRef}>
           <label htmlFor={leadPickerId}>{t('tasks.lead')}</label>
           <div className={`task-lead-picker-input${selectedLead ? ' has-selection' : ''}`}>
             <Search size={16} aria-hidden="true" />
@@ -263,19 +274,20 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
               aria-controls={leadResultsVisible && leadsState === 'ready' && leads.length > 0 ? leadListId : undefined}
               aria-activedescendant={leadsState === 'ready' && leads[activeLeadOption] ? `task-lead-option-${leads[activeLeadOption].id}` : undefined}
               value={leadQuery}
-              onChange={(event) => { setLeadQuery(event.target.value); setSelectedLead(null); setLeads([]); setLeadResultTotal(0); setActiveLeadOption(0) }}
+              onFocus={() => setLeadPickerOpen(true)}
+              onChange={(event) => { setLeadPickerOpen(true); setLeadQuery(event.target.value); setSelectedLead(null); setLeads([]); setLeadResultTotal(0); setActiveLeadOption(0) }}
               onKeyDown={(event) => {
                 if (event.key === 'ArrowDown' && leadsState === 'ready' && leads.length) { event.preventDefault(); setActiveLeadOption((index) => Math.min(index + 1, leads.length - 1)) }
                 if (event.key === 'ArrowUp' && leadsState === 'ready' && leads.length) { event.preventDefault(); setActiveLeadOption((index) => Math.max(index - 1, 0)) }
                 if (event.key === 'Enter' && leadsState === 'ready' && leads[activeLeadOption] && leadResultsVisible) { event.preventDefault(); chooseLead(leads[activeLeadOption]) }
-                if (event.key === 'Escape' && leadResultsVisible) { setLeads([]); setLeadsState('idle') }
+                if (event.key === 'Escape' && leadResultsVisible) { event.preventDefault(); setLeadPickerOpen(false) }
               }}
               maxLength={120}
               placeholder={t('tasks.leadSearchPlaceholder')}
               autoComplete="off"
               required
             />
-            {selectedLead && <IconButton className="task-lead-clear" label={t('tasks.clearLead')} onClick={() => { setSelectedLead(null); setLeadQuery(''); setLeads([]); setLeadsState('idle') }}><X size={15} aria-hidden="true" /></IconButton>}
+            {selectedLead && <IconButton className="task-lead-clear" label={t('tasks.clearLead')} onClick={() => { setSelectedLead(null); setLeadQuery(''); setLeads([]); setLeadsState('idle'); setLeadPickerOpen(false) }}><X size={15} aria-hidden="true" /></IconButton>}
           </div>
           {selectedLead && <small className="task-lead-selected">{selectedLead.businessLineId ? businessLines.find((line) => line.id === selectedLead.businessLineId)?.name : null}{selectedLead.phone ? ` · ${selectedLead.phone}` : ''}</small>}
           {!selectedLead && leadQuery.trim().length < 2 && <small className="task-lead-hint">{t('tasks.leadSearchHint')}</small>}

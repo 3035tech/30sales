@@ -1,25 +1,26 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, notInArray, or, SQL, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, SQL, sql, sum } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, activities, auditEvents, businessLineMembers, businessLines, leads, opportunities, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, userNotifications } from '../db/schema';
+import { accounts, activities, auditEvents, businessLineMembers, businessLines, leads, opportunities, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
 import { member, user } from '../db/auth-schema';
-import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityConversationContextsQueryDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto } from './opportunities.dto';
+import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto } from './opportunities.dto';
 import { ORGANIZATION_CLOSER_ROLES } from '../auth/authorization.constants';
 import { TERMINAL_OPPORTUNITY_STAGES } from './opportunities.constants';
 
 const owner = alias(user, 'opportunity_owner');
+const taskOwner = alias(user, 'opportunity_task_owner');
 const creator = alias(user, 'opportunity_creator');
 const historyActor = alias(user, 'opportunity_history_actor');
 const customStage = alias(pipelineStages, 'opportunity_custom_stage');
 const pipelineOrderStage = alias(pipelineStages, 'opportunity_order_stage');
 const fromCustomStage = alias(pipelineStages, 'history_from_custom_stage');
 const toCustomStage = alias(pipelineStages, 'history_to_custom_stage');
-type OpportunityRow = { id: string; leadId: string; name: string; accountName: string; contactName: string | null; contactEmail: string | null; contactPhone: string | null; pipelineId: string | null; stage: OpportunityRecordDto['stage']; pipelineStageKey: string | null; pipelineStageName: string | null; stageChangedAt: Date; ownerUserId: string | null; ownerName: string | null; createdByType: OpportunityRecordDto['createdByType']; createdByName: string | null; amount: string | null; currency: string | null; closedAt: Date | null; estimatedCloseDate: string | null; lossReason: string | null; nextAction: string | null; nextActionAt: Date | null; createdAt: Date; updatedAt: Date; planInterest: OpportunityRecordDto['planInterest']; sourceOrigin: OpportunityRecordDto['sourceOrigin']; latestActivity?: Omit<OpportunityLastActivityDto, 'occurredAt'> & { occurredAt: Date } | null };
+type OpportunityRow = { id: string; leadId: string; name: string; accountName: string; contactName: string | null; contactEmail: string | null; contactPhone: string | null; pipelineId: string | null; stage: OpportunityRecordDto['stage']; pipelineStageKey: string | null; pipelineStageName: string | null; stageChangedAt: Date; ownerUserId: string | null; ownerName: string | null; createdByType: OpportunityRecordDto['createdByType']; createdByName: string | null; amount: string | null; currency: string | null; closedAt: Date | null; estimatedCloseDate: string | null; forecastCategory: OpportunityRecordDto["forecastCategory"]; lossReason: string | null; lossReasonCategory: OpportunityRecordDto["lossReasonCategory"]; nextAction: string | null; nextActionAt: Date | null; createdAt: Date; updatedAt: Date; planInterest: OpportunityRecordDto['planInterest']; sourceOrigin: OpportunityRecordDto['sourceOrigin']; latestActivity?: Omit<OpportunityLastActivityDto, 'occurredAt'> & { occurredAt: Date } | null };
 function mapOpportunity(row: OpportunityRow, canUpdate = false) {
   if (!row.pipelineId) throw new Error('Opportunity pipeline is not initialized');
   const lastActivity = row.latestActivity ? { ...row.latestActivity, occurredAt: row.latestActivity.occurredAt.toISOString() } : null;
-  return new OpportunityRecordDto(row.id, row.leadId, row.name, row.accountName, row.contactName, row.contactEmail, row.contactPhone, row.pipelineId, row.stage, row.pipelineStageKey, row.pipelineStageName, row.stageChangedAt.toISOString(), row.ownerUserId, row.ownerName, row.createdByType, row.createdByName, canUpdate, row.amount, row.currency, row.closedAt?.toISOString() ?? null, row.estimatedCloseDate, row.lossReason, row.nextAction, row.nextActionAt?.toISOString() ?? null, row.createdAt.toISOString(), row.updatedAt.toISOString(), lastActivity, row.planInterest, row.sourceOrigin);
+  return new OpportunityRecordDto(row.id, row.leadId, row.name, row.accountName, row.contactName, row.contactEmail, row.contactPhone, row.pipelineId, row.stage, row.pipelineStageKey, row.pipelineStageName, row.stageChangedAt.toISOString(), row.ownerUserId, row.ownerName, row.createdByType, row.createdByName, canUpdate, row.amount, row.currency, row.closedAt?.toISOString() ?? null, row.estimatedCloseDate, row.forecastCategory, row.lossReason, row.lossReasonCategory, row.nextAction, row.nextActionAt?.toISOString() ?? null, row.createdAt.toISOString(), row.updatedAt.toISOString(), lastActivity, row.planInterest, row.sourceOrigin);
 }
 
 @Injectable()
@@ -75,6 +76,15 @@ export class OpportunitiesRepository {
     if (input.query.noNextAction) conditions.push(isNull(opportunities.nextActionAt));
     if (input.query.dueAfter) conditions.push(gte(opportunities.nextActionAt, new Date(input.query.dueAfter)));
     if (input.query.dueBefore) conditions.push(lt(opportunities.nextActionAt, new Date(input.query.dueBefore)));
+    if (input.query.forecastCategory) conditions.push(eq(opportunities.forecastCategory, input.query.forecastCategory));
+    if (input.query.expectedCloseFrom) conditions.push(gte(opportunities.estimatedCloseDate, input.query.expectedCloseFrom));
+    if (input.query.expectedCloseTo) conditions.push(lte(opportunities.estimatedCloseDate, input.query.expectedCloseTo));
+    if (input.query.currency) conditions.push(eq(opportunities.currency, input.query.currency));
+    if (input.query.lossReasonCategory === 'uncategorized') conditions.push(isNull(opportunities.lossReasonCategory));
+    else if (input.query.lossReasonCategory) conditions.push(eq(opportunities.lossReasonCategory, input.query.lossReasonCategory));
+    if (input.query.closedAfter) conditions.push(gte(opportunities.closedAt, new Date(input.query.closedAfter)));
+    if (input.query.closedBefore) conditions.push(lt(opportunities.closedAt, new Date(input.query.closedBefore)));
+    if (input.query.forecastCategory) conditions.push(notInArray(opportunities.stage, ['won', 'lost']));
     if (input.query.view === 'mine') conditions.push(eq(opportunities.ownerUserId, input.userId));
     if (input.query.view === 'unassigned') conditions.push(isNull(opportunities.ownerUserId));
     if (input.query.view === 'no_next_action') conditions.push(isNull(opportunities.nextActionAt));
@@ -111,7 +121,7 @@ export class OpportunitiesRepository {
               : input.query.sortBy === 'ownerName' ? owner.name
                 : opportunities.nextActionAt;
     const direction = input.query.sortDirection === 'desc' ? desc : asc;
-    const rows = await database.select({ id: opportunities.id, leadId: opportunities.leadId, name: opportunities.name, accountName: accounts.name, contactName: people.name, contactEmail: people.email, contactPhone: people.phone, pipelineId: opportunities.pipelineId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, pipelineStageName: customStage.name, stageChangedAt: opportunities.stageChangedAt, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, createdByType: opportunities.createdByType, createdByName: creator.name, amount: opportunities.amount, planInterest: opportunities.planInterest, sourceOrigin: opportunities.sourceOrigin, currency: opportunities.currency, closedAt: opportunities.closedAt, estimatedCloseDate: opportunities.estimatedCloseDate, lossReason: opportunities.lossReason, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt, createdAt: opportunities.createdAt, updatedAt: opportunities.updatedAt })
+    const rows = await database.select({ id: opportunities.id, leadId: opportunities.leadId, name: opportunities.name, accountName: accounts.name, contactName: people.name, contactEmail: people.email, contactPhone: people.phone, pipelineId: opportunities.pipelineId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, pipelineStageName: customStage.name, stageChangedAt: opportunities.stageChangedAt, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, createdByType: opportunities.createdByType, createdByName: creator.name, amount: opportunities.amount, planInterest: opportunities.planInterest, sourceOrigin: opportunities.sourceOrigin, currency: opportunities.currency, closedAt: opportunities.closedAt, estimatedCloseDate: opportunities.estimatedCloseDate, forecastCategory: opportunities.forecastCategory, lossReason: opportunities.lossReason, lossReasonCategory: opportunities.lossReasonCategory, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt, createdAt: opportunities.createdAt, updatedAt: opportunities.updatedAt })
       .from(opportunities).innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
       .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
       .innerJoin(leads, and(eq(leads.id, opportunities.leadId), eq(leads.organizationId, opportunities.organizationId)))
@@ -142,6 +152,23 @@ export class OpportunitiesRepository {
       .where(and(eq(opportunityConversationContexts.organizationId, input.organizationId), eq(opportunityConversationContexts.opportunityId, opportunity.id)))
       .orderBy(desc(opportunityConversationContexts.capturedAt));
     return rows.map((row) => ({ ...row, capturedAt: row.capturedAt.toISOString() }));
+  }
+
+  async commitments(input: OpportunityCommitmentsQueryDto): Promise<OpportunityCommitmentDto[] | null> {
+    const opportunityConditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId)];
+    if (!input.canManageAll) opportunityConditions.push(eq(opportunities.ownerUserId, input.userId));
+    if (!input.canManageAll) opportunityConditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
+    const [opportunity] = await database.select({ id: opportunities.id, leadId: opportunities.leadId }).from(opportunities)
+      .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+      .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
+      .where(and(...opportunityConditions, eq(businessLines.status, 'active'))).limit(1);
+    if (!opportunity) return null;
+    const rows = await database.select({ id: tasks.id, title: tasks.title, type: tasks.type, dueAt: tasks.dueAt, assignedToName: taskOwner.name }).from(tasks)
+      .innerJoin(leads, and(eq(leads.id, tasks.leadId), eq(leads.organizationId, tasks.organizationId)))
+      .leftJoin(taskOwner, eq(taskOwner.id, tasks.assignedToUserId))
+      .where(and(eq(tasks.organizationId, input.organizationId), eq(tasks.leadId, opportunity.leadId), eq(tasks.status, 'open')))
+      .orderBy(asc(tasks.dueAt)).limit(20);
+    return rows.map((row) => new OpportunityCommitmentDto(row.id, row.title, row.type, row.dueAt.toISOString(), row.assignedToName));
   }
 
   private lineMembershipCondition(organizationId: string, userId: string): SQL {
@@ -261,7 +288,7 @@ export class OpportunitiesRepository {
   }
 
   private async findAssignedOpportunity(input: OpportunityRepositoryAssignOwnerDto): Promise<OpportunityRecordDto | null> {
-    const [row] = await database.select({ id: opportunities.id, leadId: opportunities.leadId, name: opportunities.name, accountName: accounts.name, contactName: people.name, contactEmail: people.email, contactPhone: people.phone, pipelineId: opportunities.pipelineId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, pipelineStageName: customStage.name, stageChangedAt: opportunities.stageChangedAt, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, createdByType: opportunities.createdByType, createdByName: creator.name, amount: opportunities.amount, planInterest: opportunities.planInterest, sourceOrigin: opportunities.sourceOrigin, currency: opportunities.currency, closedAt: opportunities.closedAt, estimatedCloseDate: opportunities.estimatedCloseDate, lossReason: opportunities.lossReason, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt, createdAt: opportunities.createdAt, updatedAt: opportunities.updatedAt })
+    const [row] = await database.select({ id: opportunities.id, leadId: opportunities.leadId, name: opportunities.name, accountName: accounts.name, contactName: people.name, contactEmail: people.email, contactPhone: people.phone, pipelineId: opportunities.pipelineId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, pipelineStageName: customStage.name, stageChangedAt: opportunities.stageChangedAt, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, createdByType: opportunities.createdByType, createdByName: creator.name, amount: opportunities.amount, planInterest: opportunities.planInterest, sourceOrigin: opportunities.sourceOrigin, currency: opportunities.currency, closedAt: opportunities.closedAt, estimatedCloseDate: opportunities.estimatedCloseDate, forecastCategory: opportunities.forecastCategory, lossReason: opportunities.lossReason, lossReasonCategory: opportunities.lossReasonCategory, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt, createdAt: opportunities.createdAt, updatedAt: opportunities.updatedAt })
       .from(opportunities).innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
       .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
       .leftJoin(customStage, and(eq(customStage.organizationId, opportunities.organizationId), eq(customStage.pipelineId, opportunities.pipelineId), eq(customStage.key, opportunities.pipelineStageKey)))
@@ -308,7 +335,9 @@ export class OpportunitiesRepository {
         quotedAt: input.input.stage === 'proposal_sent' && input.input.amount ? new Date() : undefined,
         closedAt: input.input.stage === 'won' && input.input.closedAt ? new Date(input.input.closedAt) : null,
         estimatedCloseDate: input.input.estimatedCloseDate,
+        forecastCategory: input.input.forecastCategory,
         lossReason: input.input.stage === 'lost' ? input.input.lossReason ?? null : null,
+        lossReasonCategory: input.input.stage === 'lost' ? input.input.lossReasonCategory ?? null : null,
       };
       const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(opportunities.stage, current.stage)];
       if (!input.canManageAll) conditions.push(eq(opportunities.ownerUserId, input.actorUserId), this.lineMembershipCondition(input.organizationId, input.actorUserId));
@@ -316,7 +345,7 @@ export class OpportunitiesRepository {
       if (!updated) return null;
       await transaction.insert(opportunityStageHistory).values({ organizationId: input.organizationId, opportunityId: updated.id, fromStage: current.stage, fromPipelineId: current.pipelineId, fromPipelineStageKey: current.pipelineStageKey, toStage: input.input.stage, toPipelineId: targetPipelineId, toPipelineStageKey: input.input.pipelineStageKey ?? null, actorUserId: input.actorUserId, reason: input.input.reason ?? input.input.lossReason ?? null });
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: current.pipelineId === targetPipelineId ? 'opportunity.stage_changed' : 'opportunity.pipeline_changed', entityType: 'opportunity', entityId: updated.id, correlationId: input.correlationId, beforeState: { pipelineId: current.pipelineId, stage: current.stage, pipelineStageKey: current.pipelineStageKey }, afterState: { pipelineId: targetPipelineId, stage: input.input.stage, pipelineStageKey: input.input.pipelineStageKey ?? null } });
-      const [row] = await transaction.select({ id: opportunities.id, leadId: opportunities.leadId, name: opportunities.name, accountName: accounts.name, contactName: people.name, contactEmail: people.email, contactPhone: people.phone, pipelineId: opportunities.pipelineId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, pipelineStageName: customStage.name, stageChangedAt: opportunities.stageChangedAt, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, createdByType: opportunities.createdByType, createdByName: creator.name, amount: opportunities.amount, planInterest: opportunities.planInterest, sourceOrigin: opportunities.sourceOrigin, currency: opportunities.currency, closedAt: opportunities.closedAt, estimatedCloseDate: opportunities.estimatedCloseDate, lossReason: opportunities.lossReason, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt, createdAt: opportunities.createdAt, updatedAt: opportunities.updatedAt })
+      const [row] = await transaction.select({ id: opportunities.id, leadId: opportunities.leadId, name: opportunities.name, accountName: accounts.name, contactName: people.name, contactEmail: people.email, contactPhone: people.phone, pipelineId: opportunities.pipelineId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, pipelineStageName: customStage.name, stageChangedAt: opportunities.stageChangedAt, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, createdByType: opportunities.createdByType, createdByName: creator.name, amount: opportunities.amount, planInterest: opportunities.planInterest, sourceOrigin: opportunities.sourceOrigin, currency: opportunities.currency, closedAt: opportunities.closedAt, estimatedCloseDate: opportunities.estimatedCloseDate, forecastCategory: opportunities.forecastCategory, lossReason: opportunities.lossReason, lossReasonCategory: opportunities.lossReasonCategory, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt, createdAt: opportunities.createdAt, updatedAt: opportunities.updatedAt })
         .from(opportunities).innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId))).leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId))).leftJoin(customStage, and(eq(customStage.organizationId, opportunities.organizationId), eq(customStage.pipelineId, opportunities.pipelineId), eq(customStage.key, opportunities.pipelineStageKey))).leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).leftJoin(creator, eq(creator.id, opportunities.createdByUserId)).where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId))).limit(1);
       return row ? mapOpportunity(row, true) : null;
     });

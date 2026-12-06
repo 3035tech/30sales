@@ -166,6 +166,26 @@
 @media(max-width:720px){.task-calendar-shell .fc .fc-toolbar-title{font-size:var(--font-size-sm)!important}}
 @media(max-width:480px){.task-calendar-detail dl{grid-template-columns:minmax(0,1fr)}.task-calendar-detail dl>.task-calendar-detail-summary{grid-column:auto}}
 
+/* Calendar controls follow the app palette; month events stay on one readable line. */
+.task-calendar-shell .fc .fc-button-primary{border:1px solid var(--app-border)!important;border-radius:7px!important;background:var(--app-surface)!important;color:var(--brand-dark)!important;box-shadow:none!important;font-family:var(--brand-ui-font);font-weight:600}
+.task-calendar-shell .fc .fc-button-primary:hover:not(:disabled){border-color:#b8c9da!important;background:#f5f8fb!important;color:var(--brand-dark)!important}
+.task-calendar-shell .fc .fc-button-primary:focus-visible{outline:2px solid #2364c5;outline-offset:2px;box-shadow:none}
+.task-calendar-shell .fc .fc-button-primary:disabled{background:#f8fafc!important;color:#94a3b8!important;opacity:1}
+.task-calendar-shell .fc .fc-button-primary:not(:disabled).fc-button-active{border-color:#b7d5c3!important;background:#eaf4ee!important;color:#176b45!important}
+.task-calendar-shell .fc .fc-daygrid-day-top{align-items:flex-start}
+.task-calendar-shell .fc .fc-daygrid-day-number{margin-left:auto}
+.task-calendar-day-number{width:100%;justify-items:end;text-align:right}
+.task-calendar-shell .fc .fc-daygrid-day:not(.fc-day-other) .fc-daygrid-day-frame{background:transparent}
+.task-calendar-shell .fc .fc-daygrid-day.task-calendar-date--saturday>.fc-daygrid-day-frame,.task-calendar-shell .fc .fc-daygrid-day.task-calendar-date--saturday .fc-daygrid-day-frame{background:#eaf4ff}
+.task-calendar-shell .fc .fc-daygrid-day.task-calendar-date--sunday>.fc-daygrid-day-frame,.task-calendar-shell .fc .fc-daygrid-day.task-calendar-date--sunday .fc-daygrid-day-frame{background:#f0effb}
+.task-calendar-shell .fc .fc-daygrid-day.task-calendar-date--holiday>.fc-daygrid-day-frame,.task-calendar-shell .fc .fc-daygrid-day.task-calendar-date--holiday .fc-daygrid-day-frame{background:#fff0c2}
+.task-calendar-shell .fc .fc-daygrid-day.task-calendar-date--saturday.fc-day-today>.fc-daygrid-day-frame{background:#eaf4ff}
+.task-calendar-shell .fc .fc-daygrid-day.task-calendar-date--sunday.fc-day-today>.fc-daygrid-day-frame{background:#f0effb}
+.task-calendar-shell .fc .fc-daygrid-day.task-calendar-date--holiday.fc-day-today>.fc-daygrid-day-frame{background:#fff0c2}
+.task-calendar-shell .fc .fc-daygrid-event .task-calendar-event-content.is-compact{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;white-space:nowrap}
+.task-calendar-shell .fc .fc-daygrid-event .task-calendar-event-content.is-compact .task-calendar-event-time,.task-calendar-shell .fc .fc-daygrid-event .task-calendar-event-content.is-compact strong,.task-calendar-shell .fc .fc-daygrid-event .task-calendar-event-content.is-compact .task-calendar-event-account{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-calendar-shell .fc .fc-daygrid-event .task-calendar-event-content.is-compact .task-calendar-event-time{flex:none}
+
 /* Shared layout and control rhythm for the calendar workspace. */
 .task-calendar-panel{--calendar-control-height:40px}
 .task-calendar-summary{padding:18px 20px}

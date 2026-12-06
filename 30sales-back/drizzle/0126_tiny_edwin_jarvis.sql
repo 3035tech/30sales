@@ -1,0 +1,2 @@
+CREATE TYPE "public"."opportunity_loss_reason_category" AS ENUM('timing', 'competitor', 'price', 'fit', 'priority', 'product', 'no_decision_maker', 'no_response', 'other');--> statement-breakpoint
+ALTER TABLE "opportunities" ADD COLUMN "loss_reason_category" "opportunity_loss_reason_category";

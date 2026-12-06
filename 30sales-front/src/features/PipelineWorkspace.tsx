@@ -2,7 +2,7 @@ import { Tabs } from '../components/ui/TabList'
 import { PaginationPages } from '../components/ui/PaginationPages'
 import { Button, CalendarField, CurrencyField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, Clock3, FileText, History, Layers3, LayoutGrid, List, Mail, MessageSquarePlus, Phone, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, Clock3, FileText, Filter, History, Layers3, LayoutGrid, List, Mail, MessageSquarePlus, Phone, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
@@ -44,7 +44,7 @@ function localDateTime(value?: string) {
 }
 
 export function PipelineWorkspace() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const opportunityId = searchParams.get('opportunityId') ?? undefined
@@ -57,6 +57,15 @@ export function PipelineWorkspace() {
   const [pipelines, setPipelines] = useState<PipelinesDto | null>(null)
   const [selectedPipelineId, setSelectedPipelineId] = useState('')
   const selectedBusinessLineId = searchParams.get('businessLineId') ?? 'all'
+  const forecastCategoryParam = searchParams.get('forecastCategory')
+  const forecastCategory = ['pipeline', 'best_case', 'commit', 'omitted'].includes(forecastCategoryParam ?? '') ? forecastCategoryParam as 'pipeline' | 'best_case' | 'commit' | 'omitted' : undefined
+  const expectedCloseFrom = searchParams.get('expectedCloseFrom') ?? undefined
+  const expectedCloseTo = searchParams.get('expectedCloseTo') ?? undefined
+  const forecastCurrency = searchParams.get('forecastCurrency') ?? undefined
+  const lossCategoryParam = searchParams.get('lossReasonCategory')
+  const lossReasonCategory = ['timing', 'competitor', 'price', 'fit', 'priority', 'product', 'no_decision_maker', 'no_response', 'other', 'uncategorized'].includes(lossCategoryParam ?? '') ? lossCategoryParam as 'timing' | 'competitor' | 'price' | 'fit' | 'priority' | 'product' | 'no_decision_maker' | 'no_response' | 'other' | 'uncategorized' : undefined
+  const closedAfter = searchParams.get('closedAfter') ?? undefined
+  const closedBefore = searchParams.get('closedBefore') ?? undefined
   const [total, setTotal] = useState(0)
   const [pageSize, setPageSize] = useState(50)
   const [pageOffset, setPageOffset] = useState(0)
@@ -65,7 +74,7 @@ export function PipelineWorkspace() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [sortBy, setSortBy] = useState<PipelineSortBy>('nextActionAt')
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
-  const [stageFilter, setStageFilter] = useState('')
+  const [stageFilter, setStageFilter] = useState(searchParams.get('stage') ?? '')
   const [ownerFilter, setOwnerFilter] = useState(searchParams.get('assignedToUserId') ?? '')
   const [deadlineFilter, setDeadlineFilter] = useState<DeadlineFilter>('any')
   const [assignableClosers, setAssignableClosers] = useState<OpportunityAssigneeDto[] | null>(null)
@@ -99,8 +108,15 @@ export function PipelineWorkspace() {
     stage: selectedStage?.stage,
     pipelineStageKey: selectedStage?.isSystem ? undefined : selectedStage?.key,
     assignedToUserId: ownerFilter || undefined,
+    lossReasonCategory,
+    closedAfter,
+    closedBefore,
+    forecastCategory,
+    expectedCloseFrom,
+    expectedCloseTo,
+    currency: forecastCurrency,
     ...deadlineRange,
-  }), [deadlineRange, ownerFilter, selectedStage?.isSystem, selectedStage?.key, selectedStage?.stage])
+  }), [deadlineRange, forecastCategory, expectedCloseFrom, expectedCloseTo, forecastCurrency, lossReasonCategory, closedAfter, closedBefore, ownerFilter, selectedStage?.isSystem, selectedStage?.key, selectedStage?.stage])
   const refresh = useCallback(async () => {
     const revision = ++requestRevision.current
     setLoading(true); setLoadingMore(false); setError('')
@@ -162,16 +178,17 @@ export function PipelineWorkspace() {
     Array.from(board.children).forEach((column) => observer.observe(column))
     return () => observer.disconnect()
   }, [activeStageKeys, opportunities.length, syncPipelineStageHeaderLayout])
-  const clearFilters = () => { setSearch(''); setStageFilter(''); setOwnerFilter(''); setDeadlineFilter('any'); if (opportunityId) clearOpportunitySeed() }
+  const clearFilters = () => { setSearch(''); setStageFilter(''); setOwnerFilter(''); setDeadlineFilter('any'); if (forecastCategory || lossReasonCategory) setSearchParams((current) => { const next = new URLSearchParams(current); for (const key of ['forecastCategory', 'forecastCurrency', 'expectedCloseFrom', 'expectedCloseTo', 'lossReasonCategory', 'closedAfter', 'closedBefore']) next.delete(key); if (current.has('lossReasonCategory')) next.delete('stage'); return next }); if (opportunityId) clearOpportunitySeed() }
 
   return <section className="leads-page pipeline-page">
     <header className="leads-heading"><div><h2>{t('pipeline.title')}</h2></div><div className="pipeline-header-actions"><div className="pipeline-mode-toggle" role="group" aria-label={t('pipelineWorklist.mode')}><Button type="button" className={mode === 'board' ? 'selected' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')}><LayoutGrid size={15} />{t('pipelineWorklist.boardMode')}</Button><Button type="button" className={mode === 'list' ? 'selected' : ''} aria-pressed={mode === 'list'} onClick={() => setMode('list')}><List size={15} />{t('pipelineWorklist.listMode')}</Button></div>{pipelines && <label className="pipeline-select-label">{t('pipeline.selectPipeline')}<SelectField value={selectedPipelineId} onChange={(event) => { const nextPipeline = visiblePipelines.find((item) => item.id === event.target.value); if (!nextPipeline) return; setSelectedPipelineId(nextPipeline.id); updateBusinessLineFilter(nextPipeline.businessLineId ?? 'all'); setStageFilter(''); setPageOffset(0) }}>{visiblePipelines.map((item) => <option key={item.id} value={item.id}>{item.name}{item.isDefault ? ` · ${t('pipeline.defaultPipeline')}` : ''}</option>)}</SelectField></label>}{stageSettings.canManage && <Button type="button" onClick={() => navigate('/settings/pipeline')}>{t('pipelineStageSettings.openSettings')}</Button>}<Button className="refresh" onClick={() => void refresh()} aria-label={t('pipeline.refresh')}><RefreshCw size={16} /></Button></div></header>
+    {(forecastCategory || lossReasonCategory) && <div className="pipeline-filter-summary" role="status"><div className="pipeline-filter-summary-copy"><Filter size={15} aria-hidden="true" /><div><strong>{t('pipeline.filterApplied')}</strong><span>{forecastCategory ? t('pipeline.forecastFilter', { category: t(`pipeline.forecastCategories.${forecastCategory}`), from: expectedCloseFrom ? formatOperationDate(expectedCloseFrom, i18n.language) : '', to: expectedCloseTo ? formatOperationDate(expectedCloseTo, i18n.language) : '', currency: forecastCurrency ?? '' }) : t('pipeline.lossFilter', { category: t(`pipeline.lossReasonCategories.${lossReasonCategory}`) })}</span></div></div><Button type="button" onClick={clearFilters}>{t('pipelineWorklist.clearFilters')}</Button></div>}
     {summaryFailed && <WorkspaceState kind="error" compact message={t('errors.loadPipeline')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState>}
     <Tabs className="pipeline-views" role="tablist" aria-label={t('pipeline.views')} onKeyDown={handleTabListKeyDown}>
       {(['mine', 'all', 'unassigned', 'no_next_action', 'overdue', 'stale'] as const).map((item) => <Button key={item} role="tab" aria-selected={view === item} tabIndex={view === item ? 0 : -1} className={`${view === item ? 'selected' : ''}${item === 'overdue' && (viewCounts[item] ?? 0) > 0 ? ' has-overdue' : ''}`} onClick={() => { setView(item); setPageOffset(0); if (opportunityId) clearOpportunitySeed() }}>{t(`pipeline.viewsList.${item}`)}{viewCounts[item] !== undefined && <span className="pipeline-view-count">{viewCounts[item]}</span>}</Button>)}
     </Tabs>
     <div className="pipeline-list-controls"><label>{t('pipeline.search')}<TextField type="search" value={search} onChange={(event) => { setSearch(event.target.value); if (opportunityId) clearOpportunitySeed() }} placeholder={t('pipelineWorklist.searchHint')} /></label>{mode === 'board' && <><label>{t('pipeline.sortBy')}<SelectField value={sortBy} onChange={(event) => { if (isPipelineSortBy(event.target.value)) setSortBy(event.target.value) }}><option value="nextActionAt">{t('pipeline.sort.nextActionAt')}</option><option value="accountName">{t('pipeline.sort.accountName')}</option><option value="contactName">{t('pipeline.sort.contactName')}</option><option value="stageChangedAt">{t('pipeline.sort.stageChangedAt')}</option><option value="opportunityName">{t('pipelineWorklist.sort.opportunity')}</option><option value="stage">{t('pipelineWorklist.sort.stage')}</option><option value="ownerName">{t('pipelineWorklist.sort.owner')}</option></SelectField></label><IconButton label={t(sortDirection === 'asc' ? 'pipeline.sortDescending' : 'pipeline.sortAscending')} onClick={() => setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc')}>{sortDirection === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}</IconButton></>}
-      <label>{t('pipelineWorklist.filterStage')}<SelectField value={stageFilter} onChange={(event) => { const value = event.target.value; const next = stageSettings.stages.find((stage) => stage.key === value && stage.isActive); if (value && !next) return; setStageFilter(next?.key ?? ''); if (opportunityId) clearOpportunitySeed(); if (next?.stage === 'won' || next?.stage === 'lost') setView('all') }}><option value="">{t('pipelineWorklist.allStages')}</option>{stageSettings.stages.filter((stage) => stage.isActive).map((stage) => <option key={stage.key} value={stage.key}>{stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name}</option>)}</SelectField></label>{visibleAssignees && <label>{t('pipelineWorklist.filterOwner')}<SelectField value={ownerFilter} onChange={(event) => { const value = event.target.value; if (value && value !== 'unassigned' && !visibleAssignees.some((closer) => closer.id === value)) return; setOwnerFilter(value); if (value) setView('all'); if (opportunityId) clearOpportunitySeed() }}><option value="">{t('pipelineWorklist.allOwners')}</option><option value="unassigned">{t('pipeline.unassignedOwner')}</option>{visibleAssignees.map((closer) => <option key={closer.id} value={closer.id}>{closer.name}</option>)}</SelectField></label>}<label>{t('pipelineWorklist.filterDeadline')}<SelectField value={deadlineFilter} onChange={(event) => { if (!isDeadlineFilter(event.target.value)) return; setDeadlineFilter(event.target.value); if (opportunityId) clearOpportunitySeed() }}><option value="any">{t('pipelineWorklist.deadline.any')}</option><option value="no_action">{t('pipelineWorklist.deadline.noAction')}</option><option value="overdue">{t('pipelineWorklist.deadline.overdue')}</option><option value="today">{t('pipelineWorklist.deadline.today')}</option><option value="next7">{t('pipelineWorklist.deadline.next7')}</option></SelectField></label>{Boolean(search || stageFilter || ownerFilter || deadlineFilter !== 'any') && <Button type="button" onClick={clearFilters}>{t('pipelineWorklist.clearFilters')}</Button>}
+      <label>{t('pipelineWorklist.filterStage')}<SelectField value={stageFilter} onChange={(event) => { const value = event.target.value; const next = stageSettings.stages.find((stage) => stage.key === value && stage.isActive); if (value && !next) return; setStageFilter(next?.key ?? ''); if (opportunityId) clearOpportunitySeed(); if (next?.stage === 'won' || next?.stage === 'lost') setView('all') }}><option value="">{t('pipelineWorklist.allStages')}</option>{stageSettings.stages.filter((stage) => stage.isActive).map((stage) => <option key={stage.key} value={stage.key}>{stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name}</option>)}</SelectField></label>{visibleAssignees && <label>{t('pipelineWorklist.filterOwner')}<SelectField value={ownerFilter} onChange={(event) => { const value = event.target.value; if (value && value !== 'unassigned' && !visibleAssignees.some((closer) => closer.id === value)) return; setOwnerFilter(value); if (value) setView('all'); if (opportunityId) clearOpportunitySeed() }}><option value="">{t('pipelineWorklist.allOwners')}</option><option value="unassigned">{t('pipeline.unassignedOwner')}</option>{visibleAssignees.map((closer) => <option key={closer.id} value={closer.id}>{closer.name}</option>)}</SelectField></label>}<label>{t('pipelineWorklist.filterDeadline')}<SelectField value={deadlineFilter} onChange={(event) => { if (!isDeadlineFilter(event.target.value)) return; setDeadlineFilter(event.target.value); if (opportunityId) clearOpportunitySeed() }}><option value="any">{t('pipelineWorklist.deadline.any')}</option><option value="no_action">{t('pipelineWorklist.deadline.noAction')}</option><option value="overdue">{t('pipelineWorklist.deadline.overdue')}</option><option value="today">{t('pipelineWorklist.deadline.today')}</option><option value="next7">{t('pipelineWorklist.deadline.next7')}</option></SelectField></label>{Boolean(search || stageFilter || ownerFilter || deadlineFilter !== 'any' || forecastCategory || lossReasonCategory) && <Button type="button" onClick={clearFilters}>{t('pipelineWorklist.clearFilters')}</Button>}
     </div>
     {error && opportunities.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState>}
     {loading && opportunities.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
@@ -299,9 +316,12 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const [open, setOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<OpportunityModalTab>(OPPORTUNITY_MODAL_TAB.overview)
   const [conversationContexts, setConversationContexts] = useState<OpportunityConversationContextDto[] | null>(null)
-  const [conversationContextExpanded, setConversationContextExpanded] = useState(false)
+  const [conversationContextExpanded, setConversationContextExpanded] = useState(true)
   const [contextsLoading, setContextsLoading] = useState(false)
   const [contextsError, setContextsError] = useState(false)
+  const [commitmentTasks, setCommitmentTasks] = useState<Awaited<ReturnType<typeof api.opportunities.commitments>> | null>(null)
+  const [commitmentsLoading, setCommitmentsLoading] = useState(false)
+  const [commitmentsError, setCommitmentsError] = useState(false)
   const [editing, setEditing] = useState(false)
   const currentKey = opportunity.stage === 'custom' ? opportunity.pipelineStageKey ?? '' : opportunity.stage
   const [targetKey, setTargetKey] = useState(currentKey)
@@ -314,9 +334,11 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const [nextActionAt, setNextActionAt] = useState(localDateTime(opportunity.nextActionAt ?? undefined))
   const [amount, setAmount] = useState<number | null>(opportunity.amount === null ? null : Number(opportunity.amount))
   const [estimatedCloseDate, setEstimatedCloseDate] = useState(opportunity.estimatedCloseDate ?? '')
+  const [forecastCategory, setForecastCategory] = useState(opportunity.forecastCategory)
   const [currency, setCurrency] = useState(opportunity.currency ?? 'BRL')
   const [closedAt, setClosedAt] = useState(localDateTime())
   const [lossReason, setLossReason] = useState('')
+  const [lossReasonCategory, setLossReasonCategory] = useState<'timing' | 'competitor' | 'price' | 'fit' | 'priority' | 'product' | 'no_decision_maker' | 'no_response' | 'other'>('other')
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -362,9 +384,19 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     catch { setContextsError(true) }
     finally { setContextsLoading(false) }
   }, [opportunity.id])
+  const loadCommitmentActivities = useCallback(async () => {
+    setCommitmentsLoading(true)
+    setCommitmentsError(false)
+    try { setCommitmentTasks(await api.opportunities.commitments(opportunity.id)) }
+    catch { setCommitmentsError(true) }
+    finally { setCommitmentsLoading(false) }
+  }, [opportunity.id])
   useEffect(() => {
     if (open && activeTab === OPPORTUNITY_MODAL_TAB.overview && conversationContextExpanded && conversationContexts === null && !contextsLoading && !contextsError) void loadConversationContexts()
   }, [activeTab, open, conversationContextExpanded, conversationContexts, contextsLoading, contextsError, loadConversationContexts])
+  useEffect(() => {
+    if (open && activeTab === OPPORTUNITY_MODAL_TAB.overview && conversationContextExpanded && commitmentTasks === null && !commitmentsLoading && !commitmentsError) void loadCommitmentActivities()
+  }, [activeTab, commitmentTasks, commitmentsError, commitmentsLoading, conversationContextExpanded, loadCommitmentActivities, open])
   const selectTargetPipeline = async (nextPipelineId: string) => {
     setTransferLoading(true); setTargetPipelineId(nextPipelineId); setTargetKey(''); setError('')
     try { const result = await api.opportunities.pipelineStages.list(nextPipelineId); const activeStages = result.stages.filter((stage) => stage.isActive); setTargetStages(activeStages); const firstOpen = activeStages.find((stage) => stage.stage !== 'won' && stage.stage !== 'lost'); if (firstOpen) setTargetKey(firstOpen.key) }
@@ -380,7 +412,9 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
         amount: targetStage === 'won' && amount !== null ? String(amount) : !terminal(targetStage) && amount !== null ? String(amount) : undefined, currency: targetStage === 'won' || (!terminal(targetStage) && amount !== null) ? currency : undefined,
         closedAt: targetStage === 'won' ? instantFromOperationDateTimeInput(closedAt) : undefined,
         estimatedCloseDate: terminal(targetStage) ? undefined : estimatedCloseDate || null,
+        forecastCategory: terminal(targetStage) ? undefined : forecastCategory,
         lossReason: targetStage === 'lost' ? lossReason.trim() : undefined,
+        lossReasonCategory: targetStage === 'lost' ? lossReasonCategory : undefined,
       })
       setEditing(false); onUpdated()
     } catch { setError(t('errors.updateOpportunity')) }
@@ -558,9 +592,10 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
         {contextsError && <WorkspaceState kind="error" compact message={t('pipeline.contextLoadFailed')}><Button onClick={() => void loadConversationContexts()}>{t('platform.retry')}</Button></WorkspaceState>}
         {conversationContexts?.length === 0 && <p className="opportunity-context-empty">{t('pipeline.noConversationContext')}</p>}
         {conversationContexts?.map((context) => <article key={context.conversationId} className="opportunity-conversation-context-item"><small>{formatDate(context.capturedAt)}</small><p>{context.summary}</p>{context.confirmedFacts.length > 0 && <div><strong>{t('pipeline.confirmedFacts')}</strong><ul>{context.confirmedFacts.map((fact, index) => <li key={`${context.conversationId}-fact-${index}`}>{fact}</li>)}</ul></div>}{context.unknowns.length > 0 && <div><strong>{t('pipeline.openQuestions')}</strong><ul>{context.unknowns.map((unknown, index) => <li key={`${context.conversationId}-unknown-${index}`}>{unknown}</li>)}</ul></div>}</article>)}
+        <section className="opportunity-commitments"><h4>{t('pipeline.commitmentsTitle')}</h4>{commitmentsLoading && <WorkspaceState kind="loading" compact message={t('pipeline.contextLoading')} />}{commitmentsError && <WorkspaceState kind="error" compact message={t('pipeline.commitmentsLoadFailed')}><Button onClick={() => void loadCommitmentActivities()}>{t('platform.retry')}</Button></WorkspaceState>}{!commitmentsLoading && !commitmentsError && commitmentTasks?.map((task) => <article key={task.id}><span>{t(`tasks.types.${task.type}`)} · {formatDate(task.dueAt)}</span><strong>{task.title}</strong>{task.assignedToName && <small>{t('pipeline.commitmentAssignedTo', { name: task.assignedToName })}</small>}</article>)}{!commitmentsLoading && !commitmentsError && commitmentTasks?.length === 0 && <p className="opportunity-context-empty">{t('pipeline.commitmentsEmpty')}</p>}</section>
       </div>}
     </section>
-    {opportunity.lossReason && <p className="opportunity-loss">{t('pipeline.lossReason')}: {opportunity.lossReason}</p>}
+    {opportunity.lossReason && <p className="opportunity-loss">{t('pipeline.lossReason')}: {opportunity.lossReasonCategory ? `${t(`pipeline.lossReasonCategories.${opportunity.lossReasonCategory}`)} · ` : ''}{opportunity.lossReason}</p>}
     {canMove && <Button className="opportunity-edit" onClick={() => { setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setEditing(true); setActiveTab(OPPORTUNITY_MODAL_TAB.move) }}><TrendingUp size={14} />{t('pipeline.advance')}</Button>}
     {opportunity.canUpdate && <Button className="opportunity-history-toggle" onClick={openActivityForm}><MessageSquarePlus size={14} />{t('pipeline.logActivity')}</Button>}
     {error && !editing && <p className="error">{error}</p>}
@@ -571,7 +606,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
         <label>{t('pipeline.nextStage')}<SelectField value={targetKey} onChange={(event) => setTargetKey(event.target.value)}>{!targetKey && <option value="">{t('pipeline.selectStage')}</option>}{allowedStages.map((stage) => <option key={stage.key} value={stage.key}>{stage.key === currentKey ? t('pipeline.keepStage') + ' · ' : ''}{stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name}</option>)}</SelectField></label>
         {!terminal(targetStage) && <label>{t('pipeline.nextAction')}<TextField value={nextAction} onChange={(event) => setNextAction(event.target.value)} minLength={3} maxLength={500} required /></label>}
       </div>
-      {targetStage === 'won' ? <div className="pipeline-conditional pipeline-conditional-triple"><label>{t('pipeline.amount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} required /></label><label>{t('pipeline.closedAt')}<CalendarField mode="datetime-local" value={closedAt} onValueChange={setClosedAt} required /></label></div> : targetStage === 'lost' ? <label>{t('pipeline.lossReason')}<TextareaField value={lossReason} onChange={(event) => setLossReason(event.target.value)} minLength={3} maxLength={1000} required /></label> : <div className="pipeline-conditional pipeline-conditional-estimated"><label>{t('pipeline.nextActionAt')}<CalendarField mode="datetime-local" value={nextActionAt} onValueChange={setNextActionAt} required /></label><label>{t('pipeline.estimatedCloseDate')}<CalendarField mode="date" value={estimatedCloseDate} onValueChange={setEstimatedCloseDate} required /></label><label>{t('pipeline.estimatedAmount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} /></label></div>}
+      {targetStage === 'won' ? <div className="pipeline-conditional pipeline-conditional-triple"><label>{t('pipeline.amount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} required /></label><label>{t('pipeline.closedAt')}<CalendarField mode="datetime-local" value={closedAt} onValueChange={setClosedAt} required /></label></div> : targetStage === 'lost' ? <div className="pipeline-loss-fields"><label>{t('pipeline.lossReasonCategory')}<SelectField value={lossReasonCategory} onChange={(event) => { if (['timing', 'competitor', 'price', 'fit', 'priority', 'product', 'no_decision_maker', 'no_response', 'other'].includes(event.target.value)) setLossReasonCategory(event.target.value as typeof lossReasonCategory) }}>{(['timing', 'competitor', 'price', 'fit', 'priority', 'product', 'no_decision_maker', 'no_response', 'other'] as const).map((category) => <option key={category} value={category}>{t(`pipeline.lossReasonCategories.${category}`)}</option>)}</SelectField></label><label>{t('pipeline.lossReason')}<TextareaField value={lossReason} onChange={(event) => setLossReason(event.target.value)} minLength={3} maxLength={1000} required /></label></div> : <div className="pipeline-conditional pipeline-conditional-estimated"><label>{t('pipeline.nextActionAt')}<CalendarField mode="datetime-local" value={nextActionAt} onValueChange={setNextActionAt} required /></label><label>{t('pipeline.estimatedCloseDate')}<CalendarField mode="date" value={estimatedCloseDate} onValueChange={setEstimatedCloseDate} required /></label><label>{t('pipeline.forecastCategory')}<SelectField value={forecastCategory} onChange={(event) => { if (['pipeline', 'best_case', 'commit', 'omitted'].includes(event.target.value)) setForecastCategory(event.target.value as typeof forecastCategory) }}>{(['pipeline', 'best_case', 'commit', 'omitted'] as const).map((category) => <option key={category} value={category}>{t(`pipeline.forecastCategories.${category}`)}</option>)}</SelectField></label><label>{t('pipeline.estimatedAmount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} /></label></div>}
       <label>{targetStage === opportunity.stage ? t('pipeline.updateReason') : t('pipeline.transitionNote')}<TextareaField value={reason} onChange={(event) => setReason(event.target.value)} minLength={targetStage === opportunity.stage ? 3 : undefined} maxLength={1000} required={targetStage === opportunity.stage} /></label>
       {targetPipelineId !== opportunity.pipelineId && targetStages.filter((stage) => stage.stage !== 'won' && stage.stage !== 'lost').length === 0 && <p className="pipeline-stage-required-hint">{t('pipelineStageSettings.addStageBeforeMove')}</p>}
       {error && <p className="error">{error}</p>}<Button className="primary" disabled={saving || transferLoading || !targetKey}>{saving ? t('common.saving') : t('pipeline.saveTransition')}<Save size={14} /></Button>

@@ -42,6 +42,7 @@
 .opportunity-conversation-context-item p { margin: 5px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .opportunity-conversation-context-item strong { color: #334155; }
 .opportunity-conversation-context-item ul { margin: 3px 0 6px; padding-left: 20px; }
+.opportunity-commitments{display:grid;gap:7px;margin-top:10px;padding-top:10px;border-top:1px solid #dbeafe}.opportunity-commitments h4{margin:0;color:#334155;font-size:var(--font-size-xs)}.opportunity-commitments article{display:grid;gap:3px;padding:8px 9px;border-radius:7px;background:#fff}.opportunity-commitments article+article{border-top:1px solid #eef2f6}.opportunity-commitments article>span,.opportunity-commitments article>small{color:#64748b;font-size:var(--font-size-xs)}.opportunity-commitments article>strong{color:#334155;font-size:var(--font-size-sm)}.opportunity-commitments article>p{margin:0;color:#475569;font-size:var(--font-size-xs);white-space:pre-wrap;overflow-wrap:anywhere}
 .pipeline-header-actions { align-items: flex-end; }
 .pipeline-select-label { gap: 4px; }
 .pipeline-select-label select, .pipeline-header-actions > button { min-height: 40px; }
@@ -349,3 +350,8 @@
 
 @media(prefers-reduced-motion:reduce){.pipeline-column,.opportunity-card-compact.is-dragging{transition:none;transform:none}}
 .opportunity-card-compact{position:relative}.opportunity-card-log-activity{position:absolute;right:7px;bottom:6px;z-index:2;width:30px;min-width:30px;height:30px;min-height:30px;padding:6px;border-color:#dbe4ef;background:#fff;color:#335779}.opportunity-card-log-activity:hover{border-color:#8bb5dc;background:#f3f8fd;color:#174c7c}.opportunity-card-log-activity:focus-visible{outline:2px solid #2563eb;outline-offset:2px}.opportunity-card-compact-action>span{padding-right:34px}
+
+.pipeline-forecast-filter{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);margin:0 0 var(--space-4);padding:var(--space-3) var(--space-4);border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface);color:var(--color-text-secondary)}
+@media(max-width:640px){.pipeline-forecast-filter{align-items:flex-start;flex-direction:column}}
+.pipeline-loss-fields{display:grid;grid-template-columns:minmax(170px,.8fr) minmax(260px,1.2fr);gap:12px;align-items:start}.pipeline-loss-fields>label{display:grid;gap:5px;min-width:0}
+@media(max-width:640px){.pipeline-loss-fields{grid-template-columns:minmax(0,1fr)}}

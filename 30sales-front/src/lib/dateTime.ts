@@ -7,6 +7,10 @@ export function operationDayBoundary(daysOffset = 0): string {
   return date.toZonedDateTime(OPERATION_TIME_ZONE).toInstant().toString()
 }
 
+export function operationDateBoundary(value: string, daysOffset = 0): string {
+  return Temporal.PlainDate.from(value).add({ days: daysOffset }).toZonedDateTime(OPERATION_TIME_ZONE).toInstant().toString()
+}
+
 export function dateTimeInputInOperationTimeZone(value?: string | null): string {
   if (!value) return ''
   return Temporal.Instant.from(value).toZonedDateTimeISO(OPERATION_TIME_ZONE).toPlainDateTime().toString({ smallestUnit: 'minute' })

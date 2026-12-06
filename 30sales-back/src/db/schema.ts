@@ -9,7 +9,7 @@ import { CAMPAIGN_DRAFT_STATUSES, CAMPAIGN_OPENING_MESSAGE_DEFAULT } from '../ca
 import { CHANNEL_ASSISTANT_SCHEDULE_MODES, CHANNEL_CONNECTION_STATUSES, CHANNEL_DAILY_LIMIT_TIME_ZONE_DEFAULT, CHANNEL_DAILY_MESSAGE_LIMIT_DEFAULT, CHANNEL_OPERATION_MODES } from '../channels/channels.constants';
 import { BUSINESS_LINE_STATUSES } from '../business-lines/business-lines.constants';
 import { ACCOUNT_PERSON_STATUSES, ACCOUNT_PERSON_STATUS } from '../accounts/accounts.constants';
-import { OPPORTUNITY_CREATION_MODES, OPPORTUNITY_PLAN_INTERESTS, OPPORTUNITY_SOURCE_ORIGINS } from '../opportunities/opportunities.constants';
+import { OPPORTUNITY_CREATION_MODES, OPPORTUNITY_FORECAST_CATEGORIES, OPPORTUNITY_LOSS_REASON_CATEGORIES, OPPORTUNITY_PLAN_INTERESTS, OPPORTUNITY_SOURCE_ORIGINS } from '../opportunities/opportunities.constants';
 
 export const leadStatus = pgEnum('lead_status', ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']);
 export const leadSource = pgEnum('lead_source', ['manual', 'import', 'whatsapp', 'referral']);
@@ -27,6 +27,8 @@ export const opportunityStage = pgEnum('opportunity_stage', ['qualification', 'c
 export const opportunityCreationMode = pgEnum('opportunity_creation_mode', OPPORTUNITY_CREATION_MODES);
 export const opportunityPlanInterest = pgEnum('opportunity_plan_interest', OPPORTUNITY_PLAN_INTERESTS);
 export const opportunitySourceOrigin = pgEnum('opportunity_source_origin', OPPORTUNITY_SOURCE_ORIGINS);
+export const opportunityForecastCategory = pgEnum('opportunity_forecast_category', OPPORTUNITY_FORECAST_CATEGORIES);
+export const opportunityLossReasonCategory = pgEnum('opportunity_loss_reason_category', OPPORTUNITY_LOSS_REASON_CATEGORIES);
 export const handoffStatus = pgEnum('handoff_status', ['requested', 'accepted', 'returned', 'cancelled']);
 export const handoffEventType = pgEnum('handoff_event_type', ['requested', 'accepted', 'returned']);
 export const activityType = pgEnum('activity_type', ['call', 'meeting', 'email', 'message', 'task', 'note', 'research']);
@@ -341,7 +343,9 @@ export const opportunities = pgTable('opportunities', {
   quotedAt: timestamp('quoted_at', { withTimezone: true }),
   closedAt: timestamp('closed_at', { withTimezone: true }),
   estimatedCloseDate: date('estimated_close_date', { mode: 'string' }),
+  forecastCategory: opportunityForecastCategory('forecast_category').default('pipeline').notNull(),
   lossReason: text('loss_reason'),
+  lossReasonCategory: opportunityLossReasonCategory('loss_reason_category'),
   nextAction: text('next_action'),
   nextActionAt: timestamp('next_action_at', { withTimezone: true }),
   stageChangedAt: timestamp('stage_changed_at', { withTimezone: true }).defaultNow().notNull(),

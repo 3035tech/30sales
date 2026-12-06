@@ -1,0 +1,2 @@
+CREATE TYPE "public"."opportunity_forecast_category" AS ENUM('pipeline', 'best_case', 'commit', 'omitted');--> statement-breakpoint
+ALTER TABLE "opportunities" ADD COLUMN "forecast_category" "opportunity_forecast_category" DEFAULT 'pipeline' NOT NULL;

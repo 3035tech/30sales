@@ -1,9 +1,11 @@
 import { z } from 'zod';
-import { OPPORTUNITY_CREATION_MODES, OPPORTUNITY_PLAN_INTERESTS, OPPORTUNITY_SOURCE_ORIGINS, OPPORTUNITY_STAGES, type OpportunityStage } from './opportunities.constants';
+import { OPPORTUNITY_CREATION_MODES, OPPORTUNITY_FORECAST_CATEGORIES, OPPORTUNITY_LOSS_REASON_CATEGORIES, OPPORTUNITY_PLAN_INTERESTS, OPPORTUNITY_SOURCE_ORIGINS, OPPORTUNITY_STAGES, type OpportunityStage } from './opportunities.constants';
 import type { ACTIVITY_TYPES } from './activities.dto';
 type ActivityType = (typeof ACTIVITY_TYPES)[number];
 export type OpportunityLastActivityDto = { type: ActivityType; subject: string; result: string | null; occurredAt: string };
 export type OpportunityConversationContextDto = { conversationId: string; summary: string; confirmedFacts: string[]; unknowns: string[]; capturedAt: string };
+export class OpportunityCommitmentDto { constructor(readonly id: string, readonly title: string, readonly type: string, readonly dueAt: string, readonly assignedToName: string | null) {} }
+export class OpportunityCommitmentsQueryDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly userId: string, readonly canManageAll: boolean) {} }
 
 export const PROPOSAL_BILLING_TERMS = ['monthly', 'quarterly', 'annual', 'one_time'] as const;
 export const proposalBillingTermSchema = z.enum(PROPOSAL_BILLING_TERMS);
@@ -33,6 +35,13 @@ export const listOpportunitiesSchema = z.object({
   assignedToUserId: z.union([z.literal('unassigned'), z.string().uuid()]).optional(),
   dueAfter: z.string().datetime({ offset: true }).optional(),
   dueBefore: z.string().datetime({ offset: true }).optional(),
+  forecastCategory: z.enum(OPPORTUNITY_FORECAST_CATEGORIES).optional(),
+  expectedCloseFrom: z.string().date().optional(),
+  expectedCloseTo: z.string().date().optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  lossReasonCategory: z.enum([...OPPORTUNITY_LOSS_REASON_CATEGORIES, 'uncategorized']).optional(),
+  closedAfter: z.string().datetime({ offset: true }).optional(),
+  closedBefore: z.string().datetime({ offset: true }).optional(),
   noNextAction: z.enum(['true']).optional(),
   search: z.string().trim().max(200).optional(),
   sortBy: z.enum(['nextActionAt', 'accountName', 'contactName', 'stageChangedAt', 'opportunityName', 'stage', 'ownerName']).default('nextActionAt'),
@@ -42,6 +51,8 @@ export const listOpportunitiesSchema = z.object({
 }).strict().superRefine((query, context) => {
   if (query.pipelineStageKey && query.stage !== 'custom') context.addIssue({ code: 'custom', message: 'A custom stage key requires stage=custom.', path: ['pipelineStageKey'] });
   if (query.dueAfter && query.dueBefore && new Date(query.dueAfter) > new Date(query.dueBefore)) context.addIssue({ code: 'custom', message: 'The due date range is invalid.', path: ['dueAfter'] });
+  if (query.expectedCloseFrom && query.expectedCloseTo && query.expectedCloseFrom > query.expectedCloseTo) context.addIssue({ code: 'custom', message: 'The expected close date range is invalid.', path: ['expectedCloseFrom'] });
+  if (query.closedAfter && query.closedBefore && new Date(query.closedAfter) >= new Date(query.closedBefore)) context.addIssue({ code: 'custom', message: 'The close date range is invalid.', path: ['closedAfter'] });
 });
 export type ListOpportunitiesQueryDto = z.infer<typeof listOpportunitiesSchema>;
 
@@ -59,7 +70,9 @@ export const transitionOpportunitySchema = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   closedAt: z.string().datetime({ offset: true }).optional(),
   estimatedCloseDate: z.string().date().nullable().optional(),
+  forecastCategory: z.enum(OPPORTUNITY_FORECAST_CATEGORIES).optional(),
   lossReason: z.string().trim().min(3).max(1000).optional(),
+  lossReasonCategory: z.enum(OPPORTUNITY_LOSS_REASON_CATEGORIES).optional(),
 }).strict().superRefine((input, context) => {
   if (input.expectedStage === 'custom' && !input.expectedPipelineStageKey) context.addIssue({ code: 'custom', message: 'The current custom pipeline stage is required.', path: ['expectedPipelineStageKey'] });
   if (input.expectedStage !== 'custom' && input.expectedPipelineStageKey) context.addIssue({ code: 'custom', message: 'A custom pipeline stage can only accompany a custom stage.', path: ['expectedPipelineStageKey'] });
@@ -72,6 +85,7 @@ export const transitionOpportunitySchema = z.object({
   if (input.stage === 'won' && input.amount && Number(input.amount) <= 0) context.addIssue({ code: 'custom', message: 'Won opportunity amount must be greater than zero.', path: ['amount'] });
   if (input.stage === 'won' && input.closedAt && new Date(input.closedAt).getTime() > Date.now()) context.addIssue({ code: 'custom', message: 'Close date must be in the past or present.', path: ['closedAt'] });
   if (input.stage === 'lost' && !input.lossReason) context.addIssue({ code: 'custom', message: 'Lost opportunities require a loss reason.', path: ['lossReason'] });
+  if (input.stage === 'lost' && !input.lossReasonCategory) context.addIssue({ code: 'custom', message: 'Lost opportunities require a reason category.', path: ['lossReasonCategory'] });
   if (input.amount && Number(input.amount) <= 0) context.addIssue({ code: 'custom', message: 'Opportunity amount must be greater than zero.', path: ['amount'] });
   if (input.amount && !input.currency) context.addIssue({ code: 'custom', message: 'An amount requires a currency.', path: ['currency'] });
 });
@@ -102,7 +116,9 @@ export class OpportunityRecordDto {
     readonly currency: string | null,
     readonly closedAt: string | null,
     readonly estimatedCloseDate: string | null,
+    readonly forecastCategory: (typeof OPPORTUNITY_FORECAST_CATEGORIES)[number],
     readonly lossReason: string | null,
+    readonly lossReasonCategory: (typeof OPPORTUNITY_LOSS_REASON_CATEGORIES)[number] | null,
     readonly nextAction: string | null,
     readonly nextActionAt: string | null,
     readonly createdAt: string,

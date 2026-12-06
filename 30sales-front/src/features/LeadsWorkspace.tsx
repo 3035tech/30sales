@@ -37,7 +37,7 @@ type OutreachDraft = { decision: OutreachDecision; basis: OutreachBasis | ''; ev
 type AccountContactPage = Awaited<ReturnType<typeof api.leads.accountContacts>>
 const defaultQualificationFactForm: CreateQualificationFactInput = { factKey: LEAD_QUALIFICATION_FACT_KEY.need, value: '', state: LEAD_QUALIFICATION_FACT_STATE.confirmed, source: LEAD_QUALIFICATION_FACT_SOURCE.manual, evidence: '' }
 
-export function LeadsWorkspace({ initialSearch = '', onSearchInbox, onOpenInbox, isPlatformAdmin = false }: { initialSearch?: string; onSearchInbox: (search: string) => void; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean }) {
+export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbox, onOpenInbox, isPlatformAdmin = false }: { initialSearch?: string; currentUserId?: string; onSearchInbox: (search: string) => void; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean }) {
   const { t } = useTranslation()
   const contactsRequestId = useRef(0)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -123,6 +123,22 @@ export function LeadsWorkspace({ initialSearch = '', onSearchInbox, onOpenInbox,
   const [sdrPreviewError, setSdrPreviewError] = useState(false)
   const [contactForm, setContactForm] = useState<CreateLeadContactInput>({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' })
   const studentRangeInvalid = studentCountMin !== null && studentCountMax !== null && studentCountMin > studentCountMax
+  const isMySdrQueue = Boolean(currentUserId && assigneeFilter === currentUserId && statusFilter === 'queued' && sortBy === 'nextActionAt' && sortDirection === 'asc')
+  const isAllLeadsQueue = !assigneeFilter && !statusFilter
+
+  const showAllLeads = () => {
+    setAssigneeFilter('')
+    setStatusFilter('')
+    setOffset(0)
+  }
+  const showMySdrQueue = () => {
+    if (!currentUserId) return
+    setAssigneeFilter(currentUserId)
+    setStatusFilter('queued')
+    setSortBy('nextActionAt')
+    setSortDirection('asc')
+    setOffset(0)
+  }
 
   const reviewSdrReadiness = async (lead: LeadDto) => {
     setReadinessLead(lead); setReadiness(null); setReadinessError(false); setReadinessLoading(true)
@@ -455,6 +471,10 @@ export function LeadsWorkspace({ initialSearch = '', onSearchInbox, onOpenInbox,
     <header className="leads-heading"><div><p className="eyebrow">{t('leads.eyebrow')}</p><h2>{t('leads.title')}</h2><p className="muted">{t('leads.description')}</p></div>
       <div className="lead-actions"><Button type="button" className="primary add-lead" disabled={businessLines.length === 0} onClick={() => setShowForm(true)}><Plus size={16} />{t('leads.addLead')}</Button><CampaignsWorkspace onOpenInbox={onOpenInbox} /><Button type="button" onClick={openSdrPreview}><Bot size={16} />{t('sdrPreview.open')}</Button><Button type="button" className="refresh" onClick={() => setRefreshVersion((version) => version + 1)} aria-label={t('leads.refresh')}><RefreshCw size={16} /></Button></div>
     </header>
+    <Tabs className="lead-queue-tabs" role="tablist" aria-label={t('leads.queueViews')} onKeyDown={handleTabListKeyDown}>
+      <Button type="button" role="tab" aria-selected={isAllLeadsQueue} tabIndex={isAllLeadsQueue ? 0 : -1} className={isAllLeadsQueue ? 'selected' : ''} onClick={showAllLeads}>{t('leads.allLeadsView')}</Button>
+      <Button type="button" role="tab" aria-selected={isMySdrQueue} tabIndex={isMySdrQueue ? 0 : -1} className={isMySdrQueue ? 'selected' : ''} onClick={showMySdrQueue} disabled={!currentUserId}>{t('leads.mySdrQueueView')}</Button>
+    </Tabs>
     <Modal open={sdrPreviewOpen} onOpenChange={(open) => { setSdrPreviewOpen(open); if (!open) { setSdrPreview(null); setSdrPreviewError(false); setSdrPreviewChannels([]); setSdrPreviewChannelId('') } }} title={t('sdrPreview.title')} description={t('sdrPreview.description')} closeLabel={t('common.close')} className="sdr-preview-modal">
       {sdrPreviewError ? <WorkspaceState kind="error" compact message={t('sdrPreview.loadFailed')}><Button onClick={() => void loadSdrPreview(sdrPreview?.pagination.offset ?? 0)}>{t('sdrPreview.retry')}</Button></WorkspaceState> : sdrPreviewLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : sdrPreview && <>
         <label className="sdr-preview-channel">{t('sdrPreview.channel')}<SelectField value={sdrPreviewChannelId} onChange={(event) => { const channelId = event.target.value; setSdrPreviewChannelId(channelId); void loadSdrPreview(0, channelId) }}><option value="">{t('sdrPreview.chooseChannel')}</option>{sdrPreviewChannels.map((channel) => <option key={channel.id} value={channel.id} disabled={!channel.isActive || !channel.isConfigured}>{channel.displayName}{channel.businessLineName ? ` · ${channel.businessLineName}` : ''} · {channel.phoneNumber} · {t(channel.isActive ? channel.isConfigured ? 'sdrPreview.channelReady' : 'sdrPreview.channelUnconfigured' : 'sdrPreview.channelInactive')}</option>)}</SelectField></label>

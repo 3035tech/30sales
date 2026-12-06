@@ -33,6 +33,7 @@ export class FunnelReportPipelineValueDto {
     readonly opportunityCount: number,
   ) {}
 }
+export class FunnelReportForecastValueDto { constructor(readonly category: string, readonly currency: string, readonly amount: string, readonly opportunityCount: number) {} }
 export class FunnelReportSellerDto { constructor(readonly ownerUserId: string | null, readonly ownerName: string | null, readonly openCount: number, readonly openWithoutNextActionCount: number, readonly overdueNextActionCount: number, readonly wonInPeriodCount: number, readonly lostInPeriodCount: number) {} }
 export class FunnelReportDto {
   constructor(
@@ -45,10 +46,12 @@ export class FunnelReportDto {
     readonly currentStages: FunnelReportStageDto[],
     readonly stageAging: FunnelReportStageAgingDto[],
     readonly pipelineValues: FunnelReportPipelineValueDto[],
+    readonly forecastValues: FunnelReportForecastValueDto[],
     readonly createdInPeriodCount: number,
     readonly wonInPeriodCount: number,
     readonly lostInPeriodCount: number,
     readonly wonAmountByCurrency: Array<{ currency: string; amount: string }>,
+    readonly lossReasons: Array<{ category: string; count: number }>,
     readonly acceptedHandoffsInPeriodCount: number,
     readonly firstActivityCount: number,
     readonly pendingFirstActivityCount: number,

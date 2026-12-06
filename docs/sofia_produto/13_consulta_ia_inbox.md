@@ -34,7 +34,7 @@ Os limites de caracteres protegem o tamanho do payload; não representam contage
 
 ## Comportamento de falha
 
-Se a geração falhar ou a saída não respeitar o contrato, a interface mantém o campo editável para preenchimento manual. O registro de retorno não exige resumo e não cria oportunidade. Um erro da Anthropic não confirma criação de tarefa, envio de mensagem nem outra ação externa.
+Se a geração falhar ou a saída não respeitar o contrato, a interface mantém o campo editável para preenchimento manual. Falhas do modelo em resumo, assistência e rascunho retornam um erro estável `ASSISTANT_GENERATION_FAILED`: `503` quando a falha é recuperável e `502` quando o provider rejeitou a solicitação ou a resposta. O texto bruto do provider não é enviado ao navegador. O log técnico guarda apenas workflow, código, retryability, request ID, categoria e tamanhos agregados do payload. O registro de retorno não exige resumo e não cria oportunidade. Um erro da Anthropic não confirma criação de tarefa, envio de mensagem nem outra ação externa.
 
 ## Implementação e fonte dos limites
 

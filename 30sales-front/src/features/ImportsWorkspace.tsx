@@ -99,6 +99,8 @@ export function ImportsWorkspace() {
     setResult(null); setCommitResult(null); setParseError(''); setFileName(file?.name ?? ''); setRecords([])
     if (!file) return
     try {
+      if (!file.name.toLocaleLowerCase().endsWith('.csv') || (file.type && file.type !== 'text/csv' && file.type !== 'application/vnd.ms-excel')) throw new Error('invalidCsv')
+      if (file.size === 0) throw new Error('emptyCsv')
       if (file.size > IMPORT_CSV_MAX_BYTES) throw new Error('fileTooLarge')
       const parsed = readRecords(await file.text())
       if (parsed.length > 100) throw new Error('tooManyRecords')

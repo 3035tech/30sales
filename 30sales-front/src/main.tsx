@@ -2,7 +2,7 @@ import { StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { HashRouter } from 'react-router-dom'
 import './index.css'
-import './lib/i18n'
+import { initialized } from './lib/i18n'
 import App from './App.tsx'
 import { AcceptInvitationRoute, ResetPasswordRoute, RouteLoading } from './RouteEntrypoints'
 import { AppLoadErrorBoundary } from './components/ui/AppLoadErrorBoundary'
@@ -20,7 +20,7 @@ window.addEventListener('vite:preloadError', (event) => {
   window.location.reload()
 })
 
-createRoot(document.getElementById('root')!).render(
+void initialized.then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppLoadErrorBoundary>
       <>
@@ -33,4 +33,4 @@ createRoot(document.getElementById('root')!).render(
       </>
     </AppLoadErrorBoundary>
   </StrictMode>,
-)
+))

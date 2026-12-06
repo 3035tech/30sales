@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, LogOut, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from './components/ui/WorkspaceState'
 import { Button } from './components/ui/Button'
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from './components/ui/DropdownMenu'
 import { SelectField } from './components/ui/FormControls'
 import { Breadcrumbs } from './components/ui/Breadcrumbs'
 import { api } from './lib/api/api'
@@ -13,7 +14,7 @@ import { USER_NOTIFICATION_TYPE } from './lib/api/notificationConstants'
 import { breadcrumbGroupKeys, navigationGroupForPage, navigationPageGroups, pagePaths, pagesByPath, pageTranslationKeys, roleDefaultPages, rolePages, type NavigationGroup, type Page } from './app/navigation'
 import { isErrorNotification, notificationTitleKeys } from './app/notifications'
 import { setPlatformOrganizationContext } from './lib/api/client'
-import i18n from './lib/i18n'
+import i18n, { changeLocale } from './lib/i18n'
 import { getOrganizationRoles, ORGANIZATION_PROFILE_UPDATE_ROLES, ORGANIZATION_ROLE, ORGANIZATION_SEGMENT_MANAGEMENT_ROLES, PLATFORM_ROLE } from './lib/authorizationConstants'
 import './App.css'
 import './polish.css'
@@ -314,7 +315,7 @@ export default function App() {
   }
 
   const activeOrganization = current?.organizations.find((organization) => organization.id === current.activeOrganizationId) ?? current?.platformOrganization ?? null
-  const toggleLocale = () => { void i18n.changeLanguage(i18n.language === 'pt-BR' ? 'en' : 'pt-BR') }
+  const toggleLocale = () => { void changeLocale(i18n.language === 'pt-BR' ? 'en' : 'pt-BR') }
   const markAllNotificationsRead = async () => {
     if (markingNotificationsRead || unreadNotificationCount === 0) return
     const scopeRevision = notificationScopeRevision.current
@@ -491,7 +492,15 @@ export default function App() {
             {organizationSwitchError && <span className="workspace-error" role="alert">{t('errors.requestFailed')}</span>}
           </div>}
           {activeOrganization && businessLinesLoaded && businessLines.length > 0 && <div className="workspace workspace-selector business-line-global-selector"><Briefcase size={16} aria-hidden="true" /><SelectField className="ui-select" aria-label={t('businessLines.currentLine')} value={activeBusinessLineId} onChange={(event) => chooseBusinessLine(event.target.value)}>{canViewAllBusinessLines && <option value="">{t('businessLines.allLines')}</option>}{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></div>}
-          <Button className="avatar small profile-avatar" type="button" aria-label={`${t('userProfile.nav')}: ${current?.user.name ?? t('common.account')}`} title={t('userProfile.nav')} aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigateToPage('profile')}>{current?.user.name.slice(0, 1) ?? 'S'}</Button>
+          <DropdownMenuRoot>
+            <DropdownMenuTrigger asChild><Button className="avatar small profile-avatar" type="button" aria-label={t('common.userMenu')} title={t('common.userMenu')}>{current?.user.name.slice(0, 1) ?? 'S'}</Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" aria-label={t('common.userMenu')}>
+              <DropdownMenuLabel>{current?.user.name ?? t('common.account')}<br />{current?.user.email}</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => navigateToPage('profile')}><UserRound size={16} aria-hidden="true" /><span>{t('userProfile.nav')}</span></DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => { setPlatformOrganizationContext(null); void api.auth.signOut().then(() => window.location.reload()).catch(() => setError(t('errors.requestFailed'))) }}><LogOut size={16} aria-hidden="true" /><span>{t('common.signOut')}</span></DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenuRoot>
         </div>
       </header>
       <div className={`content${page === 'inbox' ? ' content-inbox' : ''}`} key={current?.activeOrganizationId ?? 'no-organization'}>

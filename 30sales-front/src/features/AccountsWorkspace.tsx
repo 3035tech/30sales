@@ -1,4 +1,5 @@
 import { Button, IconButton, NumericField, SelectField, TextField } from '../components/ui/FormControls'
+import { PhoneField } from '../components/ui/PhoneField'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Building2, RefreshCw, Search, SlidersHorizontal, Tags, UserMinus, UserPlus, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -15,6 +16,7 @@ import i18n from '../lib/i18n'
 import './AccountsWorkspace.css'
 import './AccountProfile.css'
 import { formatOperationDateTime } from '../lib/dateTime'
+import { isValidCnpj } from '../lib/brazilianDocuments'
 
 type AccountRow = Awaited<ReturnType<typeof api.accounts.listPage>>['data'][number]
 const statuses: LeadStatus[] = ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']
@@ -53,6 +55,8 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
   const [profileIndustry, setProfileIndustry] = useState<(typeof ACCOUNT_INDUSTRIES)[number] | typeof ACCOUNT_PROFILE_EMPTY_VALUE>(ACCOUNT_PROFILE_EMPTY_VALUE)
   const [profileLegalName, setProfileLegalName] = useState('')
   const [profileTaxId, setProfileTaxId] = useState('')
+  const [profileTaxIdTouched, setProfileTaxIdTouched] = useState(false)
+  const [profileTaxIdSubmitAttempted, setProfileTaxIdSubmitAttempted] = useState(false)
   const [profilePhone, setProfilePhone] = useState('')
   const [profileAddress, setProfileAddress] = useState('')
   const [profileAddressLine1, setProfileAddressLine1] = useState('')
@@ -97,7 +101,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
       setSegmentError(caught instanceof ApiError && caught.code === ACCOUNT_SEGMENT_ERROR_CODE.alreadyExists ? t('accounts.segmentExists') : t('accounts.segmentSaveFailed'))
     } finally { setSavingSegment(false) }
   }
-  const openProfile = (row: AccountRow) => { setProfileError(''); setProfileAccount(row); setProfileMarketSegment(row.marketSegment ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileStudentCount(row.studentCount); setProfileEmployeeCount(row.employeeCount); setProfileIndustry(row.industry ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileLegalName(row.legalName ?? ''); setProfileTaxId(row.taxId ?? ''); setProfilePhone(row.phone ?? ''); setProfileAddress(row.address ?? ''); setProfileAddressLine1(row.addressLine1 ?? ''); setProfileAddressLine2(row.addressLine2 ?? ''); setProfileAddressPostalCode(row.addressPostalCode ?? ''); setProfileAddressCity(row.addressCity ?? ''); setProfileAddressState(row.addressState ?? ''); setProfileAddressCountry(row.addressCountry ?? '') }
+  const openProfile = (row: AccountRow) => { setProfileError(''); setProfileAccount(row); setProfileMarketSegment(row.marketSegment ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileStudentCount(row.studentCount); setProfileEmployeeCount(row.employeeCount); setProfileIndustry(row.industry ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileLegalName(row.legalName ?? ''); setProfileTaxId(row.taxId ?? ''); setProfileTaxIdTouched(false); setProfileTaxIdSubmitAttempted(false); setProfilePhone(row.phone ?? ''); setProfileAddress(row.address ?? ''); setProfileAddressLine1(row.addressLine1 ?? ''); setProfileAddressLine2(row.addressLine2 ?? ''); setProfileAddressPostalCode(row.addressPostalCode ?? ''); setProfileAddressCity(row.addressCity ?? ''); setProfileAddressState(row.addressState ?? ''); setProfileAddressCountry(row.addressCountry ?? '') }
   const loadAccountContacts = async (accountId: string, offset: number) => {
     setAccountContactsLoading(true)
     setAccountContactsError('')
@@ -140,6 +144,8 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
   const saveProfile = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!profileAccount) return
+    setProfileTaxIdSubmitAttempted(true)
+    if (profileTaxId && !isValidCnpj(profileTaxId)) return
     setProfileSaving(true)
     setProfileError('')
     try {
@@ -169,7 +175,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
     {segmentError && <WorkspaceState kind="error" compact message={segmentError} />}
     {canManageSegments && <div className="account-segment-toolbar"><span><Tags size={16} />{t('accounts.segmentCount', { count: segments.length })}</span><Button type="button" onClick={() => { setSegmentDraft(''); setSegmentError(''); setSegmentModalOpen(true) }}>{t('accounts.manageSegments')}</Button></div>}
     <DataTable rows={rows} columns={columns} getRowId={(row) => row.id} sort={{ key: sortBy, direction: sortDirection }} onSortChange={(key, direction) => { setSortBy(key); setSortDirection(direction); setOffset(0) }} pagination={{ limit, offset, total, hasNextPage }} onPageChange={setOffset} onPageSizeChange={(size) => { setLimit(size); setOffset(0) }} loading={loading} emptyState={emptyState} emptyStateKind={error ? 'error' : 'empty'} filters={<>
-      <label className="account-search"><Search size={15} /><TextField value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('accounts.search')} aria-label={t('accounts.search')} /></label>
+      <label className="account-search"><Search size={15} /><TextField type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('accounts.search')} aria-label={t('accounts.search')} /></label>
       <label className="account-status-filter">{t('common.status')}<SelectField value={leadStatus} onChange={(event) => { setLeadStatus(statuses.find((status) => status === event.target.value) ?? ''); setOffset(0) }}><option value="">{t('accounts.allStatuses')}</option>{statuses.map((status) => <option key={status} value={status}>{t(`leadStatuses.${status}`)}</option>)}</SelectField></label>
       <label className="account-status-filter">{t('accounts.columns.segment')}<SelectField value={segmentFilter} onChange={(event) => { setSegmentFilter(event.target.value); setOffset(0) }}><option value="">{t('accounts.allSegments')}</option><option value={ACCOUNT_SEGMENT_FILTER.unassigned}>{t('accounts.unsegmented')}</option>{segments.map((segment) => <option key={segment.id} value={segment.id}>{segment.name}</option>)}</SelectField></label>
       <label className="account-status-filter">{t('accountProfileFields.marketSegment')}<SelectField value={marketFilter} onChange={(event) => { setMarketFilter(event.target.value); setOffset(0) }}><option value={ACCOUNT_MARKET_FILTER.all}>{t('accountProfileFields.allMarketSegments')}</option><option value={ACCOUNT_MARKET_FILTER.unclassified}>{t('accountProfileFields.unclassifiedMarketSegment')}</option>{ACCOUNT_MARKET_SEGMENTS.map((segment) => <option key={segment} value={segment}>{t(`accountProfileFields.marketSegments.${segment}`)}</option>)}</SelectField></label>
@@ -191,8 +197,8 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
         {profileMarketSegment === 'education' && <label>{t('accountProfileFields.studentCount')}<NumericField mode="integer" min={0} max={10000000} value={profileStudentCount} onValueChange={setProfileStudentCount} /><small>{t('accountProfileFields.studentCountHint')}</small></label>}
         <label>{t('accountProfileFields.employeeCount')}<NumericField mode="integer" min={0} max={10000000} value={profileEmployeeCount} onValueChange={setProfileEmployeeCount} /><small>{t('accountProfileFields.employeeCountHint')}</small></label>
         <label>{t('accountProfileFields.legalName')}<TextField value={profileLegalName} onChange={(event) => setProfileLegalName(event.target.value)} maxLength={240} /></label>
-        <label>{t('accountProfileFields.taxId')}<TextField inputMode="numeric" value={profileTaxId} onChange={(event) => setProfileTaxId(event.target.value)} maxLength={18} /></label>
-        <label>{t('accountProfileFields.phone')}<TextField type="tel" value={profilePhone} onChange={(event) => setProfilePhone(event.target.value)} maxLength={40} /></label>
+        <label>{t('accountProfileFields.taxId')}<TextField inputMode="numeric" pattern="[0-9]{14}" minLength={14} value={profileTaxId} error={(profileTaxIdTouched || profileTaxIdSubmitAttempted) && profileTaxId && !isValidCnpj(profileTaxId) ? t('formControls.invalidFormat') : undefined} onChange={(event) => setProfileTaxId(event.target.value.replace(/\D/g, '').slice(0, 14))} onBlur={() => setProfileTaxIdTouched(true)} onInvalid={() => setProfileTaxIdSubmitAttempted(true)} maxLength={14} /></label>
+        <label>{t('accountProfileFields.phone')}<PhoneField value={profilePhone} onValueChange={setProfilePhone} maxLength={40} /></label>
         <label>{t('accountProfileFields.address')}<TextField value={profileAddress} onChange={(event) => setProfileAddress(event.target.value)} maxLength={1000} /></label>
         <fieldset className="account-profile-address"><legend>{t('accountAddressFields.structuredAddress')}</legend><div className="account-profile-address-grid">
           <label>{t('accountAddressFields.addressLine1')}<TextField value={profileAddressLine1} onChange={(event) => setProfileAddressLine1(event.target.value)} maxLength={240} /></label>

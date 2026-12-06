@@ -3,6 +3,7 @@ import type { MessageAttachmentDto } from '../attachments/attachments.dto';
 import { conversationStatus, messageActorType, messageDeliveryState, messageDirection } from '../db/schema';
 import type { MessageProviderMetadata } from '../db/schema';
 import type { OUTBOUND_MEDIA_TYPE } from './outbound-media.constants';
+import { phoneNumberSchema } from '../common/phone-number';
 
 export const listConversationsSchema = z.object({ conversationId: z.string().uuid().optional(), businessLineId: z.string().uuid().optional(), status: z.enum(conversationStatus.enumValues).optional(), channelId: z.string().uuid().optional(), tagId: z.string().uuid().optional(), ownerUserId: z.union([z.string().uuid(), z.literal('unassigned')]).optional(), search: z.string().trim().max(120).optional(), unreadOnly: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'), limit: z.coerce.number().int().min(1).max(100).default(25), offset: z.coerce.number().int().min(0).default(0) }).strict();
 export type ListConversationsQueryDto = z.infer<typeof listConversationsSchema>;
@@ -18,7 +19,7 @@ export const conversationStatusUpdateSchema = z.object({ status: z.enum(['open',
 export type ConversationStatusUpdateInputDto = z.infer<typeof conversationStatusUpdateSchema>;
 export const assignConversationSchema = z.object({ ownerUserId: z.string().uuid() }).strict();
 export type AssignConversationDto = z.infer<typeof assignConversationSchema>;
-export const reconcileConversationContactSchema = z.object({ leadId: z.string().uuid(), name: z.string().trim().min(2).max(160).optional(), phone: z.string().trim().min(8).max(40).optional(), isPrimary: z.boolean().default(false), isInterested: z.boolean().default(false) }).strict();
+export const reconcileConversationContactSchema = z.object({ leadId: z.string().uuid(), name: z.string().trim().min(2).max(160).optional(), phone: phoneNumberSchema.optional(), isPrimary: z.boolean().default(false), isInterested: z.boolean().default(false) }).strict();
 export type ReconcileConversationContactInputDto = z.infer<typeof reconcileConversationContactSchema>;
 export const updateConversationContactDetailsSchema = z.object({ name: z.string().trim().min(2).max(160), email: z.union([z.email().max(254), z.literal('')]) }).strict();
 export type UpdateConversationContactDetailsInputDto = z.infer<typeof updateConversationContactDetailsSchema>;
@@ -65,7 +66,7 @@ export const sendConversationMediaSchema = z.object({ bodyText: z.string().trim(
 export type SendConversationMediaDto = z.infer<typeof sendConversationMediaSchema>;
 export const sendConversationContactSchema = z.object({
   fullName: z.string().trim().min(2).max(160),
-  phoneNumber: z.string().trim().min(8).max(40),
+  phoneNumber: phoneNumberSchema,
   organization: z.string().trim().max(160).optional(),
   email: z.email().max(254).optional(),
   url: z.url().max(2048).refine((value) => ['http:', 'https:'].includes(new URL(value).protocol)).optional(),

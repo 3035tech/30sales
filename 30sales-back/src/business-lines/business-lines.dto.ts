@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BUSINESS_LINE_STATUSES } from './business-lines.constants';
 import { proposalEditorNodeSchema } from '../opportunities/opportunities.dto';
+import { isValidCnpj, isValidCpf } from '../common/brazilian-documents';
 export const businessLineStatusValues = BUSINESS_LINE_STATUSES;
 export const createBusinessLineSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -16,16 +17,18 @@ export const updateBusinessLineSchema = z.object({
 export const businessLineIdSchema = z.string().uuid();
 export const setBusinessLineMembersSchema = z.object({ memberUserIds: z.array(z.string().uuid()).max(100).refine((ids) => new Set(ids).size === ids.length) }).strict();
 const issuerText = (max: number) => z.string().trim().max(max).nullable().optional().transform((value) => value || null);
+const issuerTaxId = (length: 11 | 14) => z.union([z.string().trim().regex(new RegExp(`^\\d{${length}}$`)), z.literal(''), z.null()]).optional().transform((value) => value || null).refine((value) => !value || (length === 11 ? isValidCpf(value) : isValidCnpj(value)));
+const issuerPhone = z.union([z.string().trim().regex(/^(?:\+[1-9]\d{7,14}|\d{8,15})$/), z.literal(''), z.null()]).optional().transform((value) => value || null);
 export const updateBusinessLineProposalProfileSchema = z.object({
   issuerName: z.union([z.string().trim().min(2).max(120), z.literal(''), z.null()]).optional().transform((value) => value || null),
   issuerRepresentative: issuerText(160),
-  issuerRepresentativeTaxId: issuerText(40),
+  issuerRepresentativeTaxId: issuerTaxId(11),
   issuerStateRegistration: issuerText(40),
   issuerCityRegistration: issuerText(40),
   issuerWebsite: z.union([z.string().trim().url().max(254), z.literal(''), z.null()]).optional().transform((value) => value || null),
-  issuerTaxId: issuerText(40),
+  issuerTaxId: issuerTaxId(14),
   issuerEmail: z.union([z.string().trim().email().max(254), z.literal(''), z.null()]).optional().transform((value) => value || null),
-  issuerPhone: issuerText(40),
+  issuerPhone,
   issuerAddress: issuerText(500),
 }).strict();
 export type CreateBusinessLineDto = z.infer<typeof createBusinessLineSchema>;

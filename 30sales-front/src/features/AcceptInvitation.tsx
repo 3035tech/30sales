@@ -78,7 +78,7 @@ export function AcceptInvitation() {
     </section>}
     {message && invite && <p className="invite-status">{message}</p>}
     {invite && !hasSession && !message && <form className="login-form" onSubmit={submit}>
-      {!loginMode && <label>{t('invitation.yourName')}<TextField autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} required /></label>}
+      {!loginMode && <label>{t('invitation.yourName')}<TextField autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required /></label>}
       <label>{t('invitation.invitedEmail')}<TextField type="email" normalize="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
       <label>{t('invitation.password')}<TextField type="password" autoComplete={loginMode ? 'current-password' : 'new-password'} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
       <Button className="primary" disabled={busy}>{busy ? t('invitation.signingIn') : loginMode ? t('invitation.signInAccept') : t('invitation.createAccount')}<ArrowRight size={16} /></Button>

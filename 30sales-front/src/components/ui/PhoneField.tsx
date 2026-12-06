@@ -17,8 +17,9 @@ export function PhoneField({ value, onValueChange, requireInternational = false,
   const [touched, setTouched] = useState(false)
   const [submitAttempted, setSubmitAttempted] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const phoneIsInvalid = Boolean(value && requireInternational && !/^\+[1-9]\d{7,14}$/.test(value))
+  const phoneIsInvalid = Boolean(value && !isValidPhoneValue(value, requireInternational))
   useEffect(() => { if (document.activeElement !== inputRef.current) setDraft(formatPhoneDisplay(value)) }, [value])
+  useEffect(() => { inputRef.current?.setCustomValidity(phoneIsInvalid ? t('formControls.invalidPhone') : '') }, [phoneIsInvalid, t])
   const visibleError = error ?? (submitAttempted && props.required && !value ? t('formControls.required') : touched && phoneIsInvalid ? t('formControls.invalidPhone') : undefined)
   const hintId = hint ? `${inputId}-hint` : undefined
   const describedBy = [props['aria-describedby'], hintId, visibleError ? `${inputId}-error` : undefined].filter(Boolean).join(' ') || undefined
@@ -45,9 +46,15 @@ export function PhoneField({ value, onValueChange, requireInternational = false,
       }
       input.setSelectionRange(nextCursor, nextCursor)
     })
-    const message = !canonical && props.required && submitAttempted ? t('formControls.required') : canonical && requireInternational && !/^\+[1-9]\d{7,14}$/.test(canonical) ? t('formControls.invalidPhone') : ''
+    const message = !canonical && props.required && submitAttempted ? t('formControls.required') : canonical && !isValidPhoneValue(canonical, requireInternational) ? t('formControls.invalidPhone') : ''
     event.currentTarget.setCustomValidity(message)
-  }} onBlur={(event) => { setTouched(true); setDraft(formatPhoneDisplay(value)); const message = !value && props.required && submitAttempted ? t('formControls.required') : value && requireInternational && !/^\+[1-9]\d{7,14}$/.test(value) ? t('formControls.invalidPhone') : ''; event.currentTarget.setCustomValidity(message); onBlur?.(event) }} onInvalid={(event) => { setTouched(true); setSubmitAttempted(true); const message = !value && props.required ? t('formControls.required') : phoneIsInvalid ? t('formControls.invalidPhone') : ''; event.currentTarget.setCustomValidity(message); event.preventDefault(); onInvalid?.(event) }} />{hint && <small id={hintId} className="ui-field-hint">{hint}</small>}{visibleError && <small id={`${inputId}-error`} className="ui-field-error" role="alert">{visibleError}</small>}</>
+  }} onBlur={(event) => { setTouched(true); setDraft(formatPhoneDisplay(value)); const message = !value && props.required && submitAttempted ? t('formControls.required') : value && !isValidPhoneValue(value, requireInternational) ? t('formControls.invalidPhone') : ''; event.currentTarget.setCustomValidity(message); onBlur?.(event) }} onInvalid={(event) => { setTouched(true); setSubmitAttempted(true); const message = !value && props.required ? t('formControls.required') : phoneIsInvalid ? t('formControls.invalidPhone') : ''; event.currentTarget.setCustomValidity(message); event.preventDefault(); onInvalid?.(event) }} />{hint && <small id={hintId} className="ui-field-hint">{hint}</small>}{visibleError && <small id={`${inputId}-error`} className="ui-field-error" role="alert">{visibleError}</small>}</>
+}
+
+function isValidPhoneValue(value: string, requireInternational: boolean) {
+  const digits = value.replace(/\D/g, '')
+  if (digits.length < 8 || digits.length > 15) return false
+  return requireInternational ? /^\+[1-9]\d{7,14}$/.test(value) : /^\+?\d{8,15}$/.test(value) && /[1-9]/.test(digits)
 }
 
 function formatPhoneDisplay(value: string) {

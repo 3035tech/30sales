@@ -1,10 +1,36 @@
 # Revisão CRM, pipeline e indicadores — 06/12/2026
 
+## Desafio de autenticação 2FA — 06/12/2026
+
+- A ativação do 2FA funcionava, mas o retorno do plugin Better Auth navegava para `/two-factor` como caminho do site. O frontend usa `HashRouter`, e a página de desafio é `#/two-factor`; por isso o navegador voltava à tela comum de login, sem campo para código, enquanto `/api/v1/session` corretamente respondia 401 antes da validação do segundo fator.
+- Corrigido o callback para mudar o hash para `#/two-factor`, preservando o desafio temporário criado pelo Better Auth. Build de produção do frontend passou; `git diff --check` verificado. Não testado com conta real nem implantado; o novo bundle precisa ser publicado para corrigir o ambiente.
+- Polimento da etapa: ao abrir o desafio, o primeiro dos seis campos recebe foco automaticamente; permanece compatível com preenchimento/cópia dos seis dígitos, teclas direcionais e envio automático no último dígito. O primeiro campo aceita até seis caracteres para permitir autofill OTP do sistema, e distribui os dígitos visualmente. Build de produção passou; sem teste com conta real.
+
+## Menu da conta no cabeçalho — 06/12/2026
+
+- O avatar com inicial no topo agora abre um menu acessível com nome/e-mail, atalho para o perfil e ação de sair. O logout limpa o contexto de organização de plataforma, usa o client central da API e recarrega a sessão após sucesso; falha mostra erro localizado. Labels disponíveis em pt-BR/en.
+- Build de produção do frontend passou; Vite mantém aviso de chunk principal acima de 500 kB. `git diff --check` verificado em seguida. Sem testes, commit ou push nesta alteração.
+
+## Validação de campos do frontend — 06/12/2026
+
+- Revisão dos controles de entrada mostrou que `type="tel"` e `inputMode="numeric"` não impedem letras por si só. O `TextField` compartilhado agora normaliza toda entrada numérica para dígitos; campos telefônicos editáveis usam `PhoneField`, que limita o tamanho e marca formatos incompletos/inválidos para impedir o envio.
+- Aplicado aos telefones de perfil de conta e emissor da linha de negócio; metas diária/mensal aceitam apenas inteiros e o salvamento já limita valores a 1–10.000. CPF/CNPJ do perfil de proposta agora têm tamanho e caracteres compatíveis com o documento, e o DTO Nest valida dígitos e comprimentos (11/14) e telefone (8–15 dígitos, ou E.164). O salvamento normaliza documentos já formatados.
+- Campos obrigatórios com apenas espaços agora são inválidos no controle compartilhado, preservando espaços em senhas.
+- CPF e CNPJ agora passam pela validação dos dígitos verificadores na API; os formulários de conta e dados da linha mostram o erro no campo e impedem o salvamento. O `TextField` aplica limites padrão de 254 caracteres para e-mail, 2.048 para URL e 200 para busca, mantendo limites mais específicos declarados por cada formulário.
+- A API também valida telefones enviados em leads, contatos de lead, reconciliação do Inbox, importações e perfil de conta: aceita dígitos com pontuação comum e exige 8–15 dígitos. `PhoneField` já sanitiza a digitação e rejeita letras/quantidade inválida; o formulário de emissor da linha também usa esse controle.
+- Limites numéricos foram alinhados nesta etapa: alunos/funcionários no perfil e filtro de contas aceitam inteiros de 0 a 10.000.000 tanto no frontend quanto na API; valores monetários do pipeline exibem o máximo aceito pelo DTO (12 dígitos inteiros e 2 decimais). Exceções de agenda limitam o seletor ao intervalo máximo de 31 dias que a API já exige.
+- A rota de envio de contato pelo Inbox agora valida o telefone com o mesmo schema (8–15 dígitos e sem letras), e os filtros por quantidade de alunos em Leads passaram a ter o mesmo intervalo de 0 a 10.000.000 na API e na interface. O fuso horário do perfil de agente limita a entrada aos 100 caracteres aceitos pelo DTO; validação semântica de timezone já existia no backend.
+- Uploads também foram conferidos: importação rejeita CSV vazio, extensão/MIME incompatíveis, arquivos acima de 512 KiB e mais de 100 registros; registro de PDF da proposta bloqueia extensão/MIME incompatíveis e arquivos acima de 16 MiB antes da requisição (a API ainda verifica a assinatura real do PDF). Logo da linha já limitava 2 MiB e validava assinatura PNG/JPEG no backend; anexos do Inbox já limitavam 16 MiB no navegador e backend.
+- Builds de produção do frontend e backend passaram após as últimas validações; `git diff --check` passou. Testes automatizados não rodados. A auditoria ampla segue incompleta: ainda é necessário percorrer os formulários restantes e revisar regras condicionais e validações por campo versus DTO.
+- Build de produção do frontend e build Nest passaram; `git diff --check` passou. Testes automatizados não rodados. Sem migration, commit, push ou deploy.
+- A varredura total dos formulários ainda continua. Próximos alvos: revisar formatos condicionais e limites de conteúdo composto em Inbox/importação/canais e conferir inputs nativos de arquivo e controles fora das features principais. Checksum de CPF/CNPJ, caracteres/comprimento de telefone, faixas de conta, moeda e duração de exceção de agenda estão cobertos nos fluxos citados.
+
 ## Otimização da Central do closer — 06/12/2026
 
 - A busca de oportunidades, handoffs, eventos, tarefas e conversas não lidas ainda combina todos os registros no navegador, mas as páginas de cada fonte agora são carregadas em blocos de até quatro chamadas concorrentes, mantendo os limites, filtros, ordenação, contagens e deduplicação atuais. Isso reduz a espera sequencial nas contas com muitas páginas; não reduz o volume total transferido e não substitui o próximo passo de endpoint agregado/paginado no backend.
 - Build de produção do frontend passou; `git diff --check` passou. Vite ainda avisa chunks acima de 500 kB. Sem testes automatizados, commit, push ou deploy.
 - Próximo: desenhar consulta agregada/paginada tenant-scoped que una as fontes sem truncar totais, preservando acesso por linha e as ações atuais; medir latência/volume antes de adicionar índices ou cache. Redis já existe como armazenamento secundário Better Auth; PostgreSQL continua persistindo sessões.
+- O `ProposalRichEditor` (cerca de 458 kB) agora é carregado sob demanda ao abrir a aba de propostas, com estado de carregamento localizado pt-BR/en. Build frontend passou; `PipelineWorkspace` gerado ficou em ~62 kB, mas a entrada segue em ~629 kB e mantém o aviso do Vite. O chunk grande remanescente exige inspeção separada antes de novas divisões.
 
 ## Template padrão de proposta por linha — 06/12/2026
 
@@ -1407,3 +1433,10 @@ Depois: worker/outbox/retry e reconciliação de timeout/callback sem correspond
 - Migration Drizzle aditiva `0132_sleepy_angel.sql`; rollback é remoção das cinco colunas novas da migration (após confirmar que não há dados a preservar). Não aplicada em banco.
 - Build Nest passou depois de corrigir retorno tipado do repository. Build Vite passou; segue aviso existente de chunk acima de 500 kB. Nenhum teste automatizado rodado. `git diff --check` executado.
 - Continuação funcional pendente: editor administrativo de templates contratuais versionados, campos/blocos jurídicos reutilizáveis, e configuração de quais dados entram no corpo do contrato. IA para variantes segue sujeita a revisão humana. Branch/working tree ainda contém todas as mudanças anteriores do gerador; sem commit/push/deploy.
+
+### Performance da Central do closer — 06/12/2026
+
+- A Central do closer agora consulta um endpoint agregado com filtros de linha, tipo, busca, ordenação e paginação. A resposta traz a página visível, totais por categoria e estado parcial quando uma fonte falha. UI deixa de baixar listas completas de handoffs, oportunidades, eventos, tarefas e conversas para então filtrar no browser; busca tem debounce de 250 ms.
+- Consultas de responsáveis e notificações SLA são independentes da página da fila: paginação, busca ou ordenação não as recarregam. Falha total e falha parcial das fontes têm estados separados na interface.
+- O endpoint reaproveita serviços de domínio atuais; tenant, membership e permissões continuam validados por requisição. A agregação e contagem ainda consolidam candidatos em memória no backend. Oportunidades mantêm o limite preexistente de 2.000 registros por chamada de domínio; investigar consultas Drizzle agregadas/paginadas com `EXPLAIN ANALYZE` antes de aumentar esse limite ou afirmar escala sem medição.
+- Builds de backend e frontend passaram; Vite ainda reporta bundle principal acima de 500 kB, enquanto o editor de propostas permanece em chunk lazy separado. `git diff --check` passou. Sem testes automatizados, commit, push ou deploy nesta fatia.

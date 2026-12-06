@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { LEAD_STATUSES, UNASSIGNED_SEGMENT_FILTER } from '../leads/constants';
 import { ACCOUNT_CONTACT_MAX_PAGE_SIZE, ACCOUNT_CONTACT_PAGE_SIZE, ACCOUNT_INDUSTRIES, ACCOUNT_MARKET_SEGMENTS, ACCOUNT_PERSON_STATUSES, QUERY_BOOLEAN_VALUES } from './accounts.constants';
+import { isValidCnpj } from '../common/brazilian-documents';
+import { nullablePhoneNumberSchema } from '../common/phone-number';
 
 export const createAccountSegmentSchema = z.object({ name: z.string().trim().min(2).max(80) }).strict();
 export type CreateAccountSegmentDto = z.infer<typeof createAccountSegmentSchema>;
 export const assignAccountSegmentSchema = z.object({ segmentId: z.string().uuid().nullable() }).strict();
 export type AssignAccountSegmentDto = z.infer<typeof assignAccountSegmentSchema>;
-export const updateAccountProfileSchema = z.object({ marketSegment: z.enum(ACCOUNT_MARKET_SEGMENTS).nullable(), studentCount: z.number().int().nonnegative().nullable(), employeeCount: z.number().int().nonnegative().nullable(), industry: z.enum(ACCOUNT_INDUSTRIES).nullable(), legalName: z.string().trim().max(240).nullable(), taxId: z.string().trim().regex(/^(?:\d{14})?$/).nullable(), phone: z.string().trim().max(40).nullable(), address: z.string().trim().max(1000).nullable(), addressLine1: z.string().trim().max(240).nullable().optional(), addressLine2: z.string().trim().max(240).nullable().optional(), addressPostalCode: z.string().trim().max(32).nullable().optional(), addressCity: z.string().trim().max(120).nullable().optional(), addressState: z.string().trim().max(120).nullable().optional(), addressCountry: z.string().trim().max(120).nullable().optional() }).strict();
+export const updateAccountProfileSchema = z.object({ marketSegment: z.enum(ACCOUNT_MARKET_SEGMENTS).nullable(), studentCount: z.number().int().min(0).max(10_000_000).nullable(), employeeCount: z.number().int().min(0).max(10_000_000).nullable(), industry: z.enum(ACCOUNT_INDUSTRIES).nullable(), legalName: z.string().trim().max(240).nullable(), taxId: z.string().trim().regex(/^(?:\d{14})?$/).nullable().refine((value) => !value || isValidCnpj(value)), phone: nullablePhoneNumberSchema, address: z.string().trim().max(1000).nullable(), addressLine1: z.string().trim().max(240).nullable().optional(), addressLine2: z.string().trim().max(240).nullable().optional(), addressPostalCode: z.string().trim().max(32).nullable().optional(), addressCity: z.string().trim().max(120).nullable().optional(), addressState: z.string().trim().max(120).nullable().optional(), addressCountry: z.string().trim().max(120).nullable().optional() }).strict();
 export type UpdateAccountProfileDto = z.infer<typeof updateAccountProfileSchema>;
 export const accountIdSchema = z.string().uuid();
 export const listAccountContactsSchema = z.object({ businessLineId: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(ACCOUNT_CONTACT_MAX_PAGE_SIZE).default(ACCOUNT_CONTACT_PAGE_SIZE), offset: z.coerce.number().int().nonnegative().default(0) }).strict();
@@ -27,8 +29,8 @@ export const listAccountsSchema = z.object({
   segmentId: z.union([z.string().uuid(), z.literal(UNASSIGNED_SEGMENT_FILTER)]).optional(),
   marketSegment: z.enum(ACCOUNT_MARKET_SEGMENTS).optional(),
   withoutMarketSegment: z.enum([QUERY_BOOLEAN_VALUES.enabled, QUERY_BOOLEAN_VALUES.disabled]).transform((value) => value === QUERY_BOOLEAN_VALUES.enabled).optional(),
-  studentCountMin: z.coerce.number().int().nonnegative().optional(),
-  studentCountMax: z.coerce.number().int().nonnegative().optional(),
+  studentCountMin: z.coerce.number().int().min(0).max(10_000_000).optional(),
+  studentCountMax: z.coerce.number().int().min(0).max(10_000_000).optional(),
   sortBy: z.enum(['accountName', 'segment', 'contactCount', 'leadCount', 'respondedCount', 'opportunityCount', 'latestActivityAt']).default('latestActivityAt'),
   sortDirection: z.enum(['asc', 'desc']).default('desc'),
   limit: z.coerce.number().int().min(1).max(100).default(25),

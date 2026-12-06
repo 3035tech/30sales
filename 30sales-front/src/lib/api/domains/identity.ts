@@ -7,7 +7,7 @@ import { apiAuthFetch } from '../client';
 import { PLATFORM_ORGANIZATION_API_PATH, PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY } from '../../authorizationConstants';
 import { ApiError, request } from '../request';
 
-const authClient = createAuthClient({ baseURL: import.meta.env.VITE_API_URL ?? '', fetchOptions: { customFetchImpl: apiAuthFetch }, plugins: [organizationClient({ ac: access, roles }), twoFactorClient({ onTwoFactorRedirect: () => window.location.assign('/two-factor') })] });
+const authClient = createAuthClient({ baseURL: import.meta.env.VITE_API_URL ?? '', fetchOptions: { customFetchImpl: apiAuthFetch }, plugins: [organizationClient({ ac: access, roles }), twoFactorClient({ onTwoFactorRedirect: () => { window.location.hash = '/two-factor' } })] });
 
 function authError(result: { error?: { message?: string } | null }): { message: string } | null {
   return result.error ? { message: result.error.message ?? 'The request could not be completed.' } : null;

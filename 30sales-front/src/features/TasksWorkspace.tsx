@@ -268,6 +268,8 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
             <Search size={16} aria-hidden="true" />
             <TextField
               id={leadPickerId}
+              type="search"
+              maxLength={120}
               role="combobox"
               aria-autocomplete="list"
               aria-expanded={leadResultsVisible && leadsState === 'ready' && leads.length > 0}
@@ -282,7 +284,6 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
                 if (event.key === 'Enter' && leadsState === 'ready' && leads[activeLeadOption] && leadResultsVisible) { event.preventDefault(); chooseLead(leads[activeLeadOption]) }
                 if (event.key === 'Escape' && leadResultsVisible) { event.preventDefault(); setLeadPickerOpen(false) }
               }}
-              maxLength={120}
               placeholder={t('tasks.leadSearchPlaceholder')}
               autoComplete="off"
               required

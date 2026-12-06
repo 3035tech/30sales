@@ -22,7 +22,7 @@ export type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>
   normalize?: 'email'
 }
 
-export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function TextField({ className = '', type = 'text', error, hint, normalize, onChange, onBlur, onInvalid, value, ...props }, ref) {
+export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function TextField({ className = '', type = 'text', error, hint, normalize, onChange, onBlur, onInvalid, value, inputMode, ...props }, ref) {
   const { t } = useTranslation()
   const generatedId = useId()
   const [validationError, setValidationError] = useState('')
@@ -32,7 +32,10 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
   const hintId = hint ? `${generatedId}-hint` : undefined
   const describedBy = [props['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') || undefined
   const handleChange: TextFieldProps['onChange'] = (event) => {
-    if (normalize === 'email') {
+    if (inputMode === 'numeric') {
+      const normalized = event.target.value.replace(/\D/g, '')
+      if (normalized !== event.target.value) event.target.value = normalized
+    } else if (normalize === 'email') {
       const normalized = event.target.value.replace(/\s/g, '').toLowerCase()
       if (normalized !== event.target.value) {
         event.target.value = normalized
@@ -60,7 +63,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
     onInvalid?.(event)
   }
   return <>
-    <input {...props} ref={ref} type={type} value={value} onChange={handleChange} onBlur={handleBlur} onInvalid={handleInvalid} className={`ui-field-control ui-text-field ${className}`.trim()} aria-invalid={visibleError ? true : props['aria-invalid']} aria-describedby={describedBy} />
+    <input {...props} ref={ref} type={type} inputMode={inputMode} maxLength={props.maxLength ?? (type === 'email' ? 254 : type === 'url' ? 2048 : type === 'search' ? 200 : undefined)} pattern={props.pattern ?? (props.required && type !== 'password' ? '.*\\S.*' : undefined)} value={value} onChange={handleChange} onBlur={handleBlur} onInvalid={handleInvalid} className={`ui-field-control ui-text-field ${className}`.trim()} aria-invalid={visibleError ? true : props['aria-invalid']} aria-describedby={describedBy} />
     {hint && <small id={hintId} className="ui-field-hint">{hint}</small>}
     {visibleError && <small id={errorId} className="ui-field-error" role="alert">{visibleError}</small>}
   </>
@@ -150,9 +153,9 @@ export const TextareaField = forwardRef<HTMLTextAreaElement, TextareaHTMLAttribu
   const describedBy = [props['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') || undefined
   const validate = (element: HTMLTextAreaElement, includeRequired = submitAttempted) => {
     element.setCustomValidity('')
-    const message = getValidationMessage(element, t, includeRequired || !element.required)
+    const message = getValidationMessage(element, t, true)
     element.setCustomValidity(message)
-    setValidationError(message)
+    setValidationError(includeRequired || !element.required || element.value.trim() !== '' ? message : '')
   }
   return <><textarea {...props} ref={ref} className={`ui-field-control ui-textarea ${className}`.trim()} aria-invalid={visibleError ? true : props['aria-invalid']} aria-describedby={describedBy} onChange={(event) => { validate(event.currentTarget); onChange?.(event) }} onBlur={(event) => { validate(event.currentTarget); onBlur?.(event) }} onInvalid={(event) => { setSubmitAttempted(true); validate(event.currentTarget, true); event.preventDefault(); onInvalid?.(event) }} />{hint && <small id={hintId} className="ui-field-hint">{hint}</small>}{visibleError && <small id={errorId} className="ui-field-error" role="alert">{visibleError}</small>}</>
 })
@@ -276,6 +279,8 @@ function numericRangeMessage(value: number, min: number | undefined, max: number
 }
 
 function getValidationMessage(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, translate: ReturnType<typeof useTranslation>['t'], includeRequired = true) {
+  const requiredTextIsBlank = field.required && !(field instanceof HTMLInputElement && field.type === 'password') && field.value.trim() === ''
+  if (requiredTextIsBlank) return includeRequired ? translate('formControls.required') : ''
   if (includeRequired && field.validity.valueMissing) return translate('formControls.required')
   if (field.validity.typeMismatch) return translate(field instanceof HTMLInputElement && field.type === 'email' ? 'formControls.invalidEmail' : 'formControls.invalidFormat')
   if (field.validity.patternMismatch) return translate('formControls.invalidFormat')

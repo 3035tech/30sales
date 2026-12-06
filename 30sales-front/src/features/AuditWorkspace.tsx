@@ -55,7 +55,7 @@ export function AuditWorkspace() {
   return <section className="leads-page audit-page">
     <header className="leads-heading"><div><p className="eyebrow">{t('audit.eyebrow')}</p><h2>{t('audit.title')}</h2><p className="muted">{t('audit.description')}</p></div><Button className="refresh" onClick={() => void refresh()} aria-label={t('audit.refresh')}><RefreshCw size={16} /></Button></header>
     <div className="audit-filters">
-      <label>{t('audit.action')}<TextField value={action} onChange={(event) => { setAction(event.target.value); setOffset(0) }} placeholder={t('audit.actionPlaceholder')} /></label>
+      <label>{t('audit.action')}<TextField type="search" value={action} onChange={(event) => { setAction(event.target.value); setOffset(0) }} placeholder={t('audit.actionPlaceholder')} /></label>
       <label>{t('audit.entityType')}<SelectField value={entityType} onChange={(event) => { setEntityType(event.target.value); setOffset(0) }}><option value="">{t('audit.allEntities')}</option>{['lead','task','handoff','opportunity','activity','invitation','messaging_channel','platform_access'].map((value) => <option key={value} value={value}>{entityLabel(value)}</option>)}</SelectField></label>
       <label>{t('audit.from')}<CalendarField mode="datetime-local" value={from} onValueChange={(value) => { setFrom(value); setOffset(0) }} /></label>
       <label>{t('audit.to')}<CalendarField mode="datetime-local" value={to} onValueChange={(value) => { setTo(value); setOffset(0) }} /></label>

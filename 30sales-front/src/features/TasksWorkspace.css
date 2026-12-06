@@ -37,6 +37,8 @@
 .task-completion-form label{align-content:start;gap:7px;line-height:1.35}
 .task-completion-form .ui-select-trigger,.task-completion-form .ui-text-field{box-sizing:border-box;height:44px;min-height:44px}
 .task-completion-form .ui-textarea{box-sizing:border-box;min-height:88px}
+.task-completion-actions{align-items:center}
+.task-completion-actions>.ui-button{box-sizing:border-box;height:44px;min-height:44px;padding:9px 14px;line-height:1.25}
 .task-follow-up{gap:14px 16px}
 @media(max-width:900px){.task-list-controls .task-sort-direction{justify-self:start}}
 @media(max-width:650px){.task-completion-form{gap:12px}.task-completion-form .ui-textarea{min-height:96px}}

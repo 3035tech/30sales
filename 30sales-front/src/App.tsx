@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, UserRound } from 'lucide-react'
+import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from './components/ui/WorkspaceState'
 import { Button } from './components/ui/Button'
@@ -451,10 +451,11 @@ export default function App() {
           </div>
         </div> : null}
       </nav>
-      <Button className={`nav profile-nav ${page === 'profile' ? 'active' : ''}`} type="button" aria-label={t('userProfile.nav')} title={t('userProfile.nav')} aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigateToPage('profile')}><UserRound size={18} aria-hidden="true" /><span>{t('userProfile.nav')}</span></Button>
       <div className="rail-bottom">
-        <span className="avatar">{current?.user.name.slice(0, 1) ?? 'S'}</span>
-        <div><strong>{current?.user.name ?? t('common.account')}</strong><small>{current?.user.email ?? t('common.secureAccess')}</small></div>
+        <Button className={`rail-profile-trigger ${page === 'profile' ? 'active' : ''}`} type="button" aria-label={`${t('userProfile.nav')}: ${current?.user.name ?? t('common.account')}`} title={t('userProfile.nav')} aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigateToPage('profile')}>
+          <span className="avatar">{current?.user.name.slice(0, 1) ?? 'S'}</span>
+          <span className="rail-profile-copy"><strong>{current?.user.name ?? t('common.account')}</strong><small>{current?.user.email ?? t('common.secureAccess')}</small></span>
+        </Button>
       </div>
     </aside>
     <section className="main">
@@ -490,7 +491,7 @@ export default function App() {
             {organizationSwitchError && <span className="workspace-error" role="alert">{t('errors.requestFailed')}</span>}
           </div>}
           {activeOrganization && businessLinesLoaded && businessLines.length > 0 && <div className="workspace workspace-selector business-line-global-selector"><Briefcase size={16} aria-hidden="true" /><SelectField className="ui-select" aria-label={t('businessLines.currentLine')} value={activeBusinessLineId} onChange={(event) => chooseBusinessLine(event.target.value)}>{canViewAllBusinessLines && <option value="">{t('businessLines.allLines')}</option>}{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></div>}
-          <span className="avatar small">{current?.user.name.slice(0, 1) ?? 'S'}</span>
+          <Button className="avatar small profile-avatar" type="button" aria-label={`${t('userProfile.nav')}: ${current?.user.name ?? t('common.account')}`} title={t('userProfile.nav')} aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigateToPage('profile')}>{current?.user.name.slice(0, 1) ?? 'S'}</Button>
         </div>
       </header>
       <div className={`content${page === 'inbox' ? ' content-inbox' : ''}`} key={current?.activeOrganizationId ?? 'no-organization'}>

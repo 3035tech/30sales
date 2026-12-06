@@ -14,11 +14,72 @@ import { ASSISTANT_AGENT_TYPE, ASSISTANT_AGENT_TYPES, ASSISTANT_SYSTEM_PROMPT_MA
 import type { BusinessLineDto } from '../lib/api'
 import './AssistantSettingsWorkspace.css'
 
+function isWithinLocalWindow(timeZone: string, start: string, end: string, allowedDays?: number[]) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date())
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+    const weekdays: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }
+    const day = weekdays[values.weekday ?? '']
+    const minute = Number(values.hour) * 60 + Number(values.minute)
+    const toMinute = (value: string) => { const [hours, minutes] = value.split(':').map(Number); return hours * 60 + minutes }
+    const from = toMinute(start)
+    const until = toMinute(end)
+    if (day === undefined) return false
+    const scheduleDay = from > until && minute < until ? (day + 6) % 7 : day
+    if (allowedDays && !allowedDays.includes(scheduleDay)) return false
+    return from <= until ? minute >= from && minute < until : minute >= from || minute < until
+  } catch { return false }
+}
+
+function isChannelInAssistantWindow(channel: ChannelDto) {
+  if (!channel.isActive) return false
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: channel.dailyLimitTimeZone, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date())
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
+    const weekdays: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }
+    const date = `${values.year}-${values.month}-${values.day}`
+    const minute = Number(values.hour) * 60 + Number(values.minute)
+    const exception = channel.scheduleExceptions.find((item) => item.localDate === date)
+    if (exception?.endDayOffset == null && exception) {
+      if (!exception.assistantEnabled) return false
+      if (exception.startTime === null && exception.endTime === null) return true
+      if (exception.startTime === null || exception.endTime === null) return false
+      return minute >= toMinutes(exception.startTime) && minute < toMinutes(exception.endTime)
+    }
+    if (exception && !exception.assistantEnabled) return false
+    if (exception?.endDayOffset !== null && exception?.endDayOffset !== undefined && exception.startTime === null && exception.endTime === null) return true
+    if (channel.scheduleExceptions.some((item) => {
+      if (!item.assistantEnabled || item.endDayOffset == null || item.startTime === null || item.endTime === null) return false
+      const elapsedDays = (Date.parse(`${date}T00:00:00.000Z`) - Date.parse(`${item.localDate}T00:00:00.000Z`)) / 86_400_000
+      return elapsedDays >= 0 && elapsedDays <= item.endDayOffset && elapsedDays * 1440 + minute >= toMinutes(item.startTime) && elapsedDays * 1440 + minute < item.endDayOffset * 1440 + toMinutes(item.endTime)
+    })) return true
+    if (exception) return false
+    if (channel.assistantScheduleMode === 'always') return true
+    if (channel.assistantScheduleMode === 'disabled') return false
+    const day = weekdays[values.weekday ?? '']
+    if (day === undefined) return false
+    const scheduled = channel.businessHours.length === 0 || channel.businessHours.some((entry) => {
+      const start = toMinutes(entry.startTime)
+      const end = toMinutes(entry.endTime)
+      if (entry.dayOfWeek === day) return start < end ? minute >= start && minute < end : minute >= start
+      return entry.dayOfWeek === (day + 6) % 7 && start > end && minute < end
+    })
+    return channel.assistantScheduleMode === 'business_hours' ? scheduled : !scheduled
+  } catch { return false }
+}
+
+function toMinutes(value: string) {
+  const [hours, minutes] = value.split(':').map(Number)
+  return hours * 60 + minutes
+}
+
 export function AssistantSettingsWorkspace() {
   const { t, i18n } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [settings, setSettings] = useState<AssistantSettingsDto | null>(null)
   const [businessLines, setBusinessLines] = useState<BusinessLineDto[]>([])
+  const [businessLinesLoading, setBusinessLinesLoading] = useState(true)
+  const [businessLinesLoadFailed, setBusinessLinesLoadFailed] = useState(false)
   const [businessLineId, setBusinessLineId] = useState<string | null>(null)
   const [enabled, setEnabled] = useState(false)
   const [model, setModel] = useState('claude-haiku-5-5')
@@ -42,17 +103,21 @@ export function AssistantSettingsWorkspace() {
   const [assignmentChannelId, setAssignmentChannelId] = useState('')
   const [profileAssignmentSaving, setProfileAssignmentSaving] = useState(false)
   const [profilesLoading, setProfilesLoading] = useState(false)
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'general' | 'profiles'>('general')
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'general' | 'profiles'>('profiles')
 
   useEffect(() => {
     const selectedBusinessLineId = searchParams.get('businessLineId')
     setBusinessLineId(selectedBusinessLineId)
-    if (!selectedBusinessLineId) setActiveSettingsTab('general')
   }, [searchParams])
 
   useEffect(() => {
     let active = true
-    api.businessLines.list().then((result) => { if (active) setBusinessLines(result.data.filter((line) => line.status === 'active')) }).catch(() => undefined)
+    api.businessLines.list().then((result) => { if (active) setBusinessLines(result.data) }).catch(() => { if (active) setBusinessLinesLoadFailed(true) }).finally(() => { if (active) setBusinessLinesLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
     setLoading(true)
     setSettings(null)
     setError('')
@@ -77,24 +142,29 @@ export function AssistantSettingsWorkspace() {
     setProfileEditingId(null)
     setProfileToAssign(null)
     setAssignmentChannelId('')
-    setProfileError('')
-    if (!businessLineId) return () => { active = false }
+    setProfileError(businessLinesLoadFailed ? t('assistantSettings.profilesLoadFailed') : '')
+    if (!businessLines.length) {
+      if (!businessLinesLoading) setProfilesLoading(false)
+      return () => { active = false }
+    }
     setProfilesLoading(true)
-    Promise.allSettled([api.agents.listAssistantProfiles(businessLineId), api.channels.list(businessLineId)] as const)
-      .then(([profileResult, channelResult]) => {
+    Promise.all(businessLines.map(async (line) => {
+      const [profileResult, channelResult] = await Promise.allSettled([api.agents.listAssistantProfiles(line.id), api.channels.list(line.id)] as const)
+      return { profileResult, channelResult }
+    })).then((results) => {
         if (!active) return
-        if (profileResult.status === 'fulfilled') setProfiles(profileResult.value)
-        else setProfileError(t('assistantSettings.profilesLoadFailed'))
-        if (channelResult.status === 'fulfilled') setLineChannels(channelResult.value)
-        else setLineChannelsLoadFailed(true)
+        setProfiles(results.flatMap(({ profileResult }) => profileResult.status === 'fulfilled' ? profileResult.value : []))
+        setLineChannels(results.flatMap(({ channelResult }) => channelResult.status === 'fulfilled' ? channelResult.value : []))
+        if (results.some(({ profileResult }) => profileResult.status === 'rejected')) setProfileError(t('assistantSettings.profilesLoadFailed'))
+        if (results.some(({ channelResult }) => channelResult.status === 'rejected')) setLineChannelsLoadFailed(true)
       })
       .finally(() => { if (active) setProfilesLoading(false) })
     return () => { active = false }
-  }, [businessLineId, t])
+  }, [businessLines, businessLinesLoadFailed, businessLinesLoading, t])
 
-  const startProfile = (profile?: AssistantProfileDto) => {
+  const startProfile = (profile?: AssistantProfileDto, targetBusinessLineId?: string) => {
     setProfileEditingId(profile?.id ?? null)
-    setProfileDraft(profile ? { businessLineId: profile.businessLineId, direction: profile.direction, agentType: profile.agentType, replyContext: profile.replyContext, name: profile.name, enabled: profile.enabled, model: profile.model, transcribeAudio: profile.transcribeAudio, systemPrompt: profile.systemPrompt, outreachWindowStart: profile.outreachWindowStart, outreachWindowEnd: profile.outreachWindowEnd, outreachTimeZone: profile.outreachTimeZone, outreachDailyFirstContactLimit: profile.outreachDailyFirstContactLimit, outreachAllowSaturday: profile.outreachAllowSaturday, outreachAllowSunday: profile.outreachAllowSunday, outreachRespectHolidayCalendar: profile.outreachRespectHolidayCalendar, firstContactMessageVariants: profile.firstContactMessageVariants } : { businessLineId: businessLineId ?? '', direction: 'inbound', agentType: ASSISTANT_AGENT_TYPE.reply, replyContext: 'inbound', name: '', enabled: false, model: settings?.model ?? 'claude-haiku-5-5', transcribeAudio: false, systemPrompt: '', outreachWindowStart: '09:00', outreachWindowEnd: '17:00', outreachTimeZone: 'America/Sao_Paulo', outreachDailyFirstContactLimit: 60, outreachAllowSaturday: false, outreachAllowSunday: false, outreachRespectHolidayCalendar: true, firstContactMessageVariants: [] })
+    setProfileDraft(profile ? { businessLineId: profile.businessLineId, direction: profile.direction, agentType: profile.agentType, replyContext: profile.replyContext, name: profile.name, enabled: profile.enabled, model: profile.model, transcribeAudio: profile.transcribeAudio, systemPrompt: profile.systemPrompt, outreachWindowStart: profile.outreachWindowStart, outreachWindowEnd: profile.outreachWindowEnd, outreachTimeZone: profile.outreachTimeZone, outreachDailyFirstContactLimit: profile.outreachDailyFirstContactLimit, outreachAllowSaturday: profile.outreachAllowSaturday, outreachAllowSunday: profile.outreachAllowSunday, outreachRespectHolidayCalendar: profile.outreachRespectHolidayCalendar, firstContactMessageVariants: profile.firstContactMessageVariants } : { businessLineId: targetBusinessLineId ?? businessLines.find((line) => line.id === businessLineId && line.status === 'active')?.id ?? businessLines.find((line) => line.status === 'active')?.id ?? '', direction: 'inbound', agentType: ASSISTANT_AGENT_TYPE.reply, replyContext: 'inbound', name: '', enabled: false, model: settings?.model ?? 'claude-haiku-5-5', transcribeAudio: false, systemPrompt: '', outreachWindowStart: '09:00', outreachWindowEnd: '17:00', outreachTimeZone: 'America/Sao_Paulo', outreachDailyFirstContactLimit: 60, outreachAllowSaturday: false, outreachAllowSunday: false, outreachRespectHolidayCalendar: true, firstContactMessageVariants: [] })
     setProfileError('')
     setProfilePreview('')
     setProfilePreviewError('')
@@ -123,7 +193,7 @@ export function AssistantSettingsWorkspace() {
 
   const saveProfile = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!profileDraft) return
+    if (!profileDraft?.businessLineId) { setProfileError(t('assistantSettings.profilesNeedLine')); return }
     setProfileSaving(true)
     setProfileError('')
     try {
@@ -216,20 +286,20 @@ export function AssistantSettingsWorkspace() {
     ? profileToAssign.replyContext === 'prospecting' ? assignmentTargetChannel.outboundReplyAssistantProfileId : profileToAssign.replyContext === 'campaign' ? assignmentTargetChannel.campaignReplyAssistantProfileId : assignmentTargetChannel.inboundAssistantProfileId
     : assignmentTargetChannel?.outboundAssistantProfileId ?? null
   const assignmentTargetProfile = profiles.find((profile) => profile.id === assignmentTargetProfileId)
-  const compatibleAssignmentChannels = profileToAssign ? lineChannels.filter((channel) => {
+  const compatibleAssignmentChannels = profileToAssign ? lineChannels.filter((channel) => channel.businessLineId === profileToAssign.businessLineId && (() => {
     const supportsDirection = profileToAssign.direction === 'outbound' || profileToAssign.replyContext !== 'inbound' ? channel.operationMode !== 'inbound' : channel.operationMode !== 'outbound'
     const assignedProfileId = profileToAssign.direction === 'inbound' ? profileToAssign.replyContext === 'prospecting' ? channel.outboundReplyAssistantProfileId : profileToAssign.replyContext === 'campaign' ? channel.campaignReplyAssistantProfileId : channel.inboundAssistantProfileId : channel.outboundAssistantProfileId
     return supportsDirection && assignedProfileId !== profileToAssign.id
-  }) : []
+  })()) : []
 
   return <section className="assistant-settings-page">
     <header className="assistant-settings-heading"><div><p className="eyebrow">{t('assistantSettings.eyebrow')}</p><h2>{t('assistantSettings.title')}</h2><p className="muted">{t('assistantSettings.description')}</p></div></header>
-    {!loading && settings && <label className="assistant-settings-scope"><span><strong>{t('assistantSettings.scope')}</strong><SelectField value={businessLineId ?? ''} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineId(nextLineId || null); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('assistantSettings.organizationDefault')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField><small>{settings.inherited ? t('assistantSettings.inherited') : t('assistantSettings.scopeHint')}</small></span></label>}
     <Tabs className="assistant-settings-tabs" role="tablist" aria-label={t('assistantSettings.tabsLabel')} onKeyDown={handleTabListKeyDown}>
       <Button type="button" role="tab" id="assistant-settings-tab-general" aria-selected={activeSettingsTab === 'general'} aria-controls="assistant-settings-panel-general" tabIndex={activeSettingsTab === 'general' ? 0 : -1} className={activeSettingsTab === 'general' ? 'is-active' : ''} onClick={() => setActiveSettingsTab('general')}>{t('assistantSettings.generalTab')}</Button>
       <Button type="button" role="tab" id="assistant-settings-tab-profiles" aria-selected={activeSettingsTab === 'profiles'} aria-controls="assistant-settings-panel-profiles" tabIndex={activeSettingsTab === 'profiles' ? 0 : -1} className={activeSettingsTab === 'profiles' ? 'is-active' : ''} onClick={() => setActiveSettingsTab('profiles')}>{t('assistantSettings.profilesTab')}</Button>
     </Tabs>
     <section id="assistant-settings-panel-general" role="tabpanel" aria-labelledby="assistant-settings-tab-general" className="assistant-settings-tab-panel" hidden={activeSettingsTab !== 'general'}>
+    {!loading && settings && <label className="assistant-settings-scope"><span><strong>{t('assistantSettings.scope')}</strong><SelectField value={businessLineId ?? ''} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineId(nextLineId || null); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('assistantSettings.organizationDefault')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField><small>{settings.inherited ? t('assistantSettings.inherited') : t('assistantSettings.scopeHint')}</small></span></label>}
     {loading ? <WorkspaceState kind="loading" message={t('common.loading')} /> : !settings ? <WorkspaceState kind="error" message={error || t('assistantSettings.loadFailed')} /> : <form className="assistant-settings-panel" onSubmit={save}>
       <label className="assistant-settings-model"><Bot size={20} /><span><strong>{t('assistantSettings.model')}</strong><SelectField value={model} onChange={(event) => setModel(event.target.value)}>{settings.availableModels.map((option) => <option key={option.id} value={option.id}>{option.name} · {option.provider}</option>)}</SelectField><small>{t('assistantSettings.modelHint')}</small></span></label>
       <label className="assistant-settings-toggle"><CheckboxField checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /><span><strong>{t('assistantSettings.enabled')}</strong><small>{t('assistantSettings.enabledHint')}</small></span></label>
@@ -241,39 +311,35 @@ export function AssistantSettingsWorkspace() {
       {transcribeAudio && <p className="assistant-settings-runtime">{t(settings.transcriptionAvailable ? 'assistantSettings.transcriptionReady' : 'assistantSettings.transcriptionMissing')}</p>}
     </form>}
     </section>
-    {businessLineId ? <section id="assistant-settings-panel-profiles" role="tabpanel" aria-labelledby="assistant-settings-tab-profiles" className="assistant-settings-tab-panel assistant-profile-panel" hidden={activeSettingsTab !== 'profiles'}>
-      <header><div><h3>{t('assistantSettings.profilesTitle')}</h3><p>{t('assistantSettings.profilesDescription')}</p></div><Button type="button" className="primary" onClick={() => startProfile()}><Plus size={16} />{t('assistantSettings.newProfile')}</Button></header>
-      <ol className="assistant-profile-steps" aria-label={t('assistantSettings.profileSetupSteps')}>
-        <li><span className="assistant-profile-step-number">1</span><div><strong>{t('assistantSettings.profileStepCreateTitle')}</strong><p>{t('assistantSettings.profileStepCreateHint')}</p></div></li>
-        <li><span className="assistant-profile-step-number">2</span><div><strong>{t('assistantSettings.profileStepAssignTitle')}</strong><p>{t('assistantSettings.profileStepAssignHint')}</p></div></li>
-        <li><span className="assistant-profile-step-number">3</span><div><strong>{t('assistantSettings.profileStepRunTitle')}</strong><p>{t('assistantSettings.profileStepRunHint')}</p></div></li>
-      </ol>
-      {!profilesLoading && profiles.length > 0 && <section className="assistant-agent-overview" aria-labelledby="assistant-agent-overview-title">
-        <div className="assistant-agent-overview-heading"><div><h4 id="assistant-agent-overview-title">{t('assistantSettings.agentOverviewTitle')}</h4><p>{t('assistantSettings.agentOverviewDescription')}</p></div><span>{t('assistantSettings.agentOverviewCounts', { active: profiles.filter((profile) => profile.enabled).length, total: profiles.length })}</span></div>
-        <ul>{profiles.map((profile) => {
-          const assignedChannels = lineChannels.filter((channel) => profile.direction === 'inbound' ? (profile.replyContext === 'prospecting' ? channel.outboundReplyAssistantProfileId : profile.replyContext === 'campaign' ? channel.campaignReplyAssistantProfileId : channel.inboundAssistantProfileId) === profile.id : channel.outboundAssistantProfileId === profile.id)
-          const schedule = profile.agentType === ASSISTANT_AGENT_TYPE.firstContact
-            ? t('assistantSettings.agentOverviewOutreachSchedule', { start: profile.outreachWindowStart, end: profile.outreachWindowEnd, timeZone: profile.outreachTimeZone, limit: profile.outreachDailyFirstContactLimit })
-            : profile.agentType === ASSISTANT_AGENT_TYPE.followUp ? t('assistantSettings.agentOverviewFollowUpSchedule') : t('assistantSettings.agentOverviewReplySchedule')
-          const workDays = profile.agentType === ASSISTANT_AGENT_TYPE.firstContact
-            ? t('assistantSettings.agentOverviewOutreachDays', { saturday: t(profile.outreachAllowSaturday ? 'assistantSettings.allowSaturday' : 'assistantSettings.blockSaturday'), sunday: t(profile.outreachAllowSunday ? 'assistantSettings.allowSunday' : 'assistantSettings.blockSunday'), holidays: t(profile.outreachRespectHolidayCalendar ? 'assistantSettings.respectHolidays' : 'assistantSettings.allowHolidays') })
-            : profile.agentType === ASSISTANT_AGENT_TYPE.followUp ? t('assistantSettings.agentOverviewFollowUpUnavailable') : t('assistantSettings.agentOverviewReplyContext')
-          return <li key={profile.id}>
-            <div className="assistant-agent-overview-name"><strong>{profile.name}</strong><span className={`assistant-profile-status${profile.enabled ? ' is-enabled' : ''}`}>{profile.enabled ? t('assistantSettings.enabled') : t('assistantSettings.disabled')}</span><small>{t(profile.agentType === ASSISTANT_AGENT_TYPE.firstContact ? 'assistantSettings.firstContactAgent' : profile.agentType === ASSISTANT_AGENT_TYPE.followUp ? 'assistantSettings.followUpAgent' : 'assistantSettings.replyAgent')}</small></div>
-            <div className="assistant-agent-overview-details"><span>{schedule}</span><span>{workDays}</span><span>{assignedChannels.length ? assignedChannels.map((channel) => `${channel.displayName} · ${channel.phoneNumber}`).join(', ') : t('assistantSettings.profileNotAssigned')}</span></div>
-          </li>
-        })}</ul>
-      </section>}
+    <section id="assistant-settings-panel-profiles" role="tabpanel" aria-labelledby="assistant-settings-tab-profiles" className="assistant-settings-tab-panel assistant-profile-panel" hidden={activeSettingsTab !== 'profiles'}>
+      <header><div><h3>{t('assistantSettings.agentOverviewTitle')}</h3><p>{t('assistantSettings.agentOverviewDescription')}</p></div><div className="assistant-profile-header-actions">{!profilesLoading && !businessLinesLoading && <span className="assistant-agent-count">{t('assistantSettings.agentOverviewCounts', { active: profiles.filter((profile) => profile.enabled).length, total: profiles.length })}</span>}<Button type="button" className="primary" onClick={() => startProfile()} disabled={!businessLines.some((line) => line.status === 'active')}><Plus size={16} />{t('assistantSettings.newProfile')}</Button></div></header>
       {profileError && <WorkspaceState kind="error" compact message={profileError} />}
-      {profilesLoading && <WorkspaceState kind="loading" compact message={t('common.loading')} />}
-      {!profilesLoading && !profileError && profiles.length === 0 && !profileDraft && <p className="assistant-profile-empty">{t('assistantSettings.profilesEmpty')}</p>}
+      {(profilesLoading || businessLinesLoading) && <WorkspaceState kind="loading" compact message={t('common.loading')} />}
+      {!profilesLoading && !businessLinesLoading && !profileError && profiles.length === 0 && !profileDraft && <p className="assistant-profile-empty">{t('assistantSettings.profilesEmpty')}</p>}
       {lineChannelsLoadFailed && <WorkspaceState kind="error" compact message={t('assistantSettings.profileAssignmentsLoadFailed')} />}
-      <div className="assistant-profile-list">{profiles.map((profile) => {
-        const assignedChannels = lineChannels.filter((channel) => profile.direction === 'inbound' ? (profile.replyContext === 'prospecting' ? channel.outboundReplyAssistantProfileId : profile.replyContext === 'campaign' ? channel.campaignReplyAssistantProfileId : channel.inboundAssistantProfileId) === profile.id : channel.outboundAssistantProfileId === profile.id)
-        return <article className="assistant-profile-card" key={profile.id}><div className="assistant-profile-card-info"><div className="assistant-profile-card-heading"><strong>{profile.name}</strong><span className={`assistant-profile-status${profile.enabled ? ' is-enabled' : ''}`}>{profile.enabled ? t('assistantSettings.enabled') : t('assistantSettings.disabled')}</span></div><span>{t(profile.agentType === ASSISTANT_AGENT_TYPE.firstContact ? 'assistantSettings.firstContactAgent' : profile.agentType === ASSISTANT_AGENT_TYPE.followUp ? 'assistantSettings.followUpAgent' : 'assistantSettings.replyAgent')}</span><div className="assistant-profile-assigned"><strong>{t('assistantSettings.profileAssignedNumbers')}</strong><div className="assistant-profile-assigned-list">{lineChannelsLoadFailed ? <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileAssignmentsUnavailable')}</span> : assignedChannels.length ? assignedChannels.map((channel) => <span className="assistant-profile-assigned-number" key={channel.id}>{channel.displayName} · {channel.phoneNumber}</span>) : <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileNotAssigned')}</span>}</div></div></div><div className="assistant-profile-actions"><Button type="button" onClick={() => startProfileAssignment(profile)} disabled={lineChannelsLoadFailed}><Link2 size={15} />{t(assignedChannels.length ? 'assistantSettings.assignAnotherNumber' : 'assistantSettings.assignNumber')}</Button><IconButton label={t('assistantSettings.editProfile', { name: profile.name })} onClick={() => startProfile(profile)}><Pencil size={15} /></IconButton><IconButton label={t('assistantSettings.deleteProfile', { name: profile.name })} onClick={() => setProfileToDelete(profile)}><Trash2 size={15} /></IconButton></div></article>
-      })}</div>
+      {!profilesLoading && !businessLinesLoading && <div className="assistant-profile-groups">{businessLines.map((line) => {
+        const lineProfiles = profiles.filter((profile) => profile.businessLineId === line.id)
+        if (!lineProfiles.length) return null
+        return <section className="assistant-profile-group" key={line.id} aria-labelledby={`assistant-line-${line.id}`}><header><div><h4 id={`assistant-line-${line.id}`}>{line.name}</h4><span>{t('assistantSettings.agentOverviewProfiles', { count: lineProfiles.length })}</span></div>{line.status === 'active' && <Button type="button" onClick={() => startProfile(undefined, line.id)}><Plus size={15} />{t('assistantSettings.newProfile')}</Button>}</header><div className="assistant-profile-list">{lineProfiles.map((profile) => {
+          const assignedChannels = lineChannels.filter((channel) => channel.businessLineId === line.id && (profile.direction === 'inbound' ? (profile.replyContext === 'prospecting' ? channel.outboundReplyAssistantProfileId : profile.replyContext === 'campaign' ? channel.campaignReplyAssistantProfileId : channel.inboundAssistantProfileId) === profile.id : channel.outboundAssistantProfileId === profile.id))
+          const inSchedule = profile.agentType === ASSISTANT_AGENT_TYPE.firstContact
+            ? isWithinLocalWindow(profile.outreachTimeZone, profile.outreachWindowStart, profile.outreachWindowEnd, [1, 2, 3, 4, 5, ...(profile.outreachAllowSaturday ? [6] : []), ...(profile.outreachAllowSunday ? [0] : [])])
+            : profile.agentType === ASSISTANT_AGENT_TYPE.reply && assignedChannels.some(isChannelInAssistantWindow)
+          const scheduleStatus = profile.agentType === ASSISTANT_AGENT_TYPE.followUp ? t('assistantSettings.agentOverviewFollowUpUnavailable') : !assignedChannels.length ? t('assistantSettings.agentOverviewUnassigned') : inSchedule ? t('assistantSettings.agentWindowOpen') : t('assistantSettings.agentWindowClosed')
+          const schedule = profile.agentType === ASSISTANT_AGENT_TYPE.firstContact ? t('assistantSettings.agentOverviewOutreachSchedule', { start: profile.outreachWindowStart, end: profile.outreachWindowEnd, timeZone: profile.outreachTimeZone, limit: profile.outreachDailyFirstContactLimit }) : profile.agentType === ASSISTANT_AGENT_TYPE.followUp ? t('assistantSettings.agentOverviewFollowUpSchedule') : t('assistantSettings.agentOverviewReplySchedule')
+          return <article className="assistant-profile-card" key={profile.id}>
+            <div className="assistant-profile-card-info">
+              <div className="assistant-profile-card-heading"><strong>{profile.name}</strong><span className={`assistant-profile-status${profile.enabled ? ' is-enabled' : ''}`}>{profile.enabled ? t('assistantSettings.enabled') : t('assistantSettings.disabled')}</span>{profile.enabled && <span className={`assistant-profile-window${inSchedule ? ' is-open' : ''}`}>{scheduleStatus}</span>}</div>
+              <span>{t(profile.agentType === ASSISTANT_AGENT_TYPE.firstContact ? 'assistantSettings.firstContactAgent' : profile.agentType === ASSISTANT_AGENT_TYPE.followUp ? 'assistantSettings.followUpAgent' : 'assistantSettings.replyAgent')} · {schedule}</span>
+              <div className="assistant-profile-assigned"><strong>{t('assistantSettings.profileAssignedNumbers')}</strong><div className="assistant-profile-assigned-list">{lineChannelsLoadFailed ? <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileAssignmentsUnavailable')}</span> : assignedChannels.length ? assignedChannels.map((channel) => <span className="assistant-profile-assigned-number" key={channel.id}>{channel.displayName} · {channel.phoneNumber}</span>) : <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileNotAssigned')}</span>}</div></div>
+            </div>
+            <div className="assistant-profile-actions"><Button type="button" onClick={() => startProfileAssignment(profile)} disabled={lineChannelsLoadFailed}><Link2 size={15} />{t(assignedChannels.length ? 'assistantSettings.assignAnotherNumber' : 'assistantSettings.assignNumber')}</Button><Button type="button" onClick={() => startProfile(profile)}><Pencil size={15} />{t('assistantSettings.editProfileShort')}</Button><IconButton label={t('assistantSettings.deleteProfile', { name: profile.name })} onClick={() => setProfileToDelete(profile)}><Trash2 size={15} /></IconButton></div>
+          </article>
+        })}</div></section>
+      })}</div>}
       <Modal open={profileDraft !== null} onOpenChange={(open) => { if (!open) { setProfileDraft(null); setProfileEditingId(null) } }} title={t(profileEditingId ? 'assistantSettings.editProfileTitle' : 'assistantSettings.newProfile')} closeLabel={t('common.close')} className="assistant-profile-modal">
       {profileDraft && <form className="assistant-profile-editor" onSubmit={(event) => void saveProfile(event)}>
+        <label className="assistant-profile-line"><span>{t('assistantSettings.businessLine')}</span><SelectField value={profileDraft.businessLineId} disabled={Boolean(profileEditingId) || profilePreviewing} onChange={(event) => updateProfileDraft({ businessLineId: event.target.value })}>{businessLines.filter((line) => line.status === 'active').map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
         <label className="assistant-profile-name"><span>{t('assistantSettings.profileName')}</span><TextField required minLength={2} maxLength={120} value={profileDraft.name} placeholder={t('assistantSettings.profileNamePlaceholder')} disabled={profilePreviewing} onChange={(event) => updateProfileDraft({ name: event.target.value })} /></label>
         <label className="assistant-profile-direction"><span>{t('assistantSettings.agentType')}</span><SelectField value={profileDraft.agentType} disabled={profilePreviewing} onChange={(event) => {
           const agentType = ASSISTANT_AGENT_TYPES.find((candidate) => candidate === event.target.value)
@@ -305,7 +371,7 @@ export function AssistantSettingsWorkspace() {
           <footer><Button type="button" onClick={() => void assignProfileToChannel()} className="primary" disabled={!assignmentChannelId || profileAssignmentSaving}>{profileAssignmentSaving ? t('assistantSettings.assigningNumber') : assignmentTargetProfile ? t('assistantSettings.replaceAndAssign') : t('assistantSettings.assignNumber')}</Button></footer>
         </div>}
       </Modal>
-    </section> : <section id="assistant-settings-panel-profiles" role="tabpanel" aria-labelledby="assistant-settings-tab-profiles" className="assistant-settings-tab-panel" hidden={activeSettingsTab !== 'profiles'}><WorkspaceState kind="empty" message={t('assistantSettings.profilesNeedLine')} /></section>}
+    </section>
     <ConfirmDialog open={profileToDelete !== null} onOpenChange={(open) => { if (!open) setProfileToDelete(null) }} title={t('common.confirmAction')} description={profileToDelete ? t('assistantSettings.deleteProfileConfirm', { name: profileToDelete.name }) : ''} confirmLabel={t('assistantSettings.deleteProfile', { name: profileToDelete?.name ?? '' })} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteProfile} />
   </section>
 }

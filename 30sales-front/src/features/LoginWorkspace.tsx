@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight } from 'lucide-react'
 import { Button, CheckboxField, TextField } from '../components/ui/FormControls'
@@ -13,9 +13,66 @@ export function LoginWorkspace({ onError, twoFactorChallenge = false }: { onErro
   const [requestingReset, setRequestingReset] = useState(false)
   const [resetRequested, setResetRequested] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
+  const [verificationDigits, setVerificationDigits] = useState<string[]>(() => Array.from({ length: 6 }, () => ''))
   const [useBackupCode, setUseBackupCode] = useState(false)
+  const verificationInputRefs = useRef<Array<HTMLInputElement | null>>([])
+  const verificationSubmitting = useRef(false)
+  const verifyTwoFactor = async (code: string, backupCode: boolean) => {
+    const normalizedCode = backupCode ? code.trim() : code
+    if (verificationSubmitting.current || (backupCode ? normalizedCode.length < 8 : normalizedCode.length !== 6)) return
+    verificationSubmitting.current = true
+    setBusy(true)
+    onError('')
+    try {
+      const result = backupCode ? await api.auth.verifyBackupCode(normalizedCode) : await api.auth.verifyTotp(normalizedCode)
+      if (result.error) {
+        onError(t('userProfile.twoFactorVerifyFailed'))
+        setVerificationDigits(Array.from({ length: 6 }, () => ''))
+        setVerificationCode('')
+        window.requestAnimationFrame(() => verificationInputRefs.current[0]?.focus())
+      } else window.location.assign('/')
+    } catch {
+      onError(t('userProfile.twoFactorVerifyFailed'))
+      setVerificationDigits(Array.from({ length: 6 }, () => ''))
+      setVerificationCode('')
+      window.requestAnimationFrame(() => verificationInputRefs.current[0]?.focus())
+    } finally {
+      setBusy(false)
+      verificationSubmitting.current = false
+    }
+  }
+  const updateVerificationDigit = (index: number, value: string) => {
+    const entered = value.replace(/[^0-9]/g, '').slice(0, 6 - index)
+    const next = [...verificationDigits]
+    next[index] = entered[0] ?? ''
+    for (let offset = 1; offset < entered.length; offset += 1) next[index + offset] = entered[offset]
+    setVerificationDigits(next)
+    onError('')
+    if (entered && next.every(Boolean)) void verifyTwoFactor(next.join(''), false)
+    else if (entered) verificationInputRefs.current[Math.min(index + entered.length, 5)]?.focus()
+  }
+  const pasteVerificationDigits = (index: number, event: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = event.clipboardData.getData('text').replace(/[^0-9]/g, '').slice(0, 6 - index)
+    if (!pasted) return
+    event.preventDefault()
+    const next = [...verificationDigits]
+    for (let offset = 0; offset < pasted.length; offset += 1) next[index + offset] = pasted[offset]
+    setVerificationDigits(next)
+    onError('')
+    if (next.every(Boolean)) void verifyTwoFactor(next.join(''), false)
+    else verificationInputRefs.current[Math.min(index + pasted.length, 5)]?.focus()
+  }
+  const handleVerificationKeyDown = (index: number, event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Backspace' && !verificationDigits[index] && index > 0) verificationInputRefs.current[index - 1]?.focus()
+    if (event.key === 'ArrowLeft' && index > 0) verificationInputRefs.current[index - 1]?.focus()
+    if (event.key === 'ArrowRight' && index < 5) verificationInputRefs.current[index + 1]?.focus()
+  }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (twoFactorChallenge) {
+      await verifyTwoFactor(useBackupCode ? verificationCode : verificationDigits.join(''), useBackupCode)
+      return
+    }
     setBusy(true)
     onError('')
     try {
@@ -25,17 +82,11 @@ export function LoginWorkspace({ onError, twoFactorChallenge = false }: { onErro
         else setResetRequested(true)
         return
       }
-      if (twoFactorChallenge) {
-        const result = useBackupCode ? await api.auth.verifyBackupCode(verificationCode.trim()) : await api.auth.verifyTotp(verificationCode.replace(/\s/g, ''))
-        if (result.error) onError(t('userProfile.twoFactorVerifyFailed'))
-        else window.location.assign('/')
-        return
-      }
       const result = await api.auth.signInEmail({ email, password, rememberMe })
       if (result.error) onError(t('auth.failedSignIn'))
       else window.location.reload()
     } catch {
-      onError(twoFactorChallenge ? t('userProfile.twoFactorVerifyFailed') : requestingReset ? t('auth.resetRequestFailed') : t('auth.failedSignIn'))
+      onError(requestingReset ? t('auth.resetRequestFailed') : t('auth.failedSignIn'))
     } finally {
       setBusy(false)
     }
@@ -44,9 +95,15 @@ export function LoginWorkspace({ onError, twoFactorChallenge = false }: { onErro
     <h1 id="access-title">{twoFactorChallenge ? t('userProfile.twoFactorChallengeTitle') : requestingReset ? t('auth.resetRequestTitle') : t('home.signInTitle')}</h1>
     <p className="muted">{twoFactorChallenge ? t('userProfile.twoFactorChallengeHint') : requestingReset ? t('auth.resetRequestHint') : t('home.signInHint')}</p>
     {twoFactorChallenge ? <form className="login-form" onSubmit={submit}>
-      <label>{t(useBackupCode ? 'userProfile.backupCode' : 'userProfile.twoFactorCode')}<TextField type="text" inputMode={useBackupCode ? 'text' : 'numeric'} autoComplete="one-time-code" value={verificationCode} onChange={(event) => setVerificationCode(useBackupCode ? event.target.value.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 20) : event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} required minLength={useBackupCode ? 8 : 6} maxLength={useBackupCode ? 20 : 6} /></label>
-      <Button className="primary" disabled={busy || (useBackupCode ? verificationCode.length < 8 : verificationCode.length !== 6)}>{busy ? t('common.loading') : t('userProfile.twoFactorVerify')}<ArrowRight size={16} /></Button>
-      <Button className="text-button" type="button" onClick={() => { setUseBackupCode((enabled) => !enabled); setVerificationCode(''); onError('') }}>{t(useBackupCode ? 'userProfile.useAuthenticatorCode' : 'userProfile.useBackupCode')}</Button>
+      {useBackupCode ? <label>{t('userProfile.backupCode')}<TextField type="text" inputMode="text" autoComplete="one-time-code" value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 20))} required minLength={8} maxLength={20} /></label> : <div className="two-factor-code-field">
+        <span>{t('userProfile.twoFactorCode')}</span>
+        <div className="totp-code-grid" role="group" aria-label={t('userProfile.twoFactorCode')}>
+          {verificationDigits.map((digit, index) => <TextField key={index} ref={(element) => { verificationInputRefs.current[index] = element }} className="totp-code-input" type="text" inputMode="numeric" autoComplete={index === 0 ? 'one-time-code' : 'off'} aria-label={`${t('userProfile.twoFactorCode')} ${index + 1}`} value={digit} onChange={(event) => updateVerificationDigit(index, event.target.value)} onPaste={(event) => pasteVerificationDigits(index, event)} onKeyDown={(event) => handleVerificationKeyDown(index, event)} required maxLength={1} pattern="[0-9]" disabled={busy} />)}
+        </div>
+        <Button className="ui-visually-hidden" type="submit" disabled={busy}>{t('userProfile.twoFactorVerify')}</Button>
+      </div>}
+      {useBackupCode && <Button className="primary" disabled={busy || verificationCode.length < 8}>{busy ? t('common.loading') : t('userProfile.twoFactorVerify')}<ArrowRight size={16} /></Button>}
+      <Button className="text-button" type="button" onClick={() => { setUseBackupCode((enabled) => !enabled); setVerificationCode(''); setVerificationDigits(Array.from({ length: 6 }, () => '')); onError('') }}>{t(useBackupCode ? 'userProfile.useAuthenticatorCode' : 'userProfile.useBackupCode')}</Button>
     </form> : requestingReset ? resetRequested ? <div className="auth-reset-confirmation" role="status">
       <p>{t('auth.resetRequestSent')}</p>
       <Button type="button" className="text-button" onClick={() => { setRequestingReset(false); setResetRequested(false); onError('') }}>{t('auth.backToSignIn')}</Button>

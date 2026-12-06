@@ -6,7 +6,7 @@ import { PhoneField } from '../components/ui/PhoneField'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Bot, Check, ChevronLeft, ChevronRight, MessageCircle, MessageCirclePlus, MessageSquareText, Plus, RefreshCw, Search, Sparkles, Star, Trash2, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
 import { PaginationPages } from '../components/ui/PaginationPages'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
@@ -15,7 +15,7 @@ import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAle
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import { formatOperationDateTime } from '../lib/dateTime'
-import { ACCOUNT_SEGMENT_FILTER, api, ApiError, CONTACT_OUTREACH_BASIS, CONTACT_OUTREACH_BASIS_VALUES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISION_VALUES, LEAD_SOURCE_VALUES, SDR_PREVIEW_PAGE_SIZE, parseLeadStatus, type AccountSegmentDto, type BrazilianCityDto, type BrazilianStateDto, type BusinessLineDto, type ChannelDto, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type LeadAssigneeDto, type LeadContactDto, type LeadDto, type LeadDuplicateCandidateDto, type LeadSortBy, type LeadStatus, type QualificationFactDto, type QualificationFactPageDto, type QualificationSuggestionDto, type SdrPreviewChannelDto, type SdrPreviewDto, type SdrReadinessDto } from '../lib/api'
+import { ACCOUNT_SEGMENT_FILTER, api, ApiError, CONTACT_OUTREACH_BASIS, CONTACT_OUTREACH_BASIS_VALUES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISION_VALUES, LEAD_SOURCE_VALUES, SDR_READINESS_BLOCKER, SDR_PREVIEW_PAGE_SIZE, parseLeadStatus, type AccountSegmentDto, type BrazilianCityDto, type BrazilianStateDto, type BusinessLineDto, type ChannelDto, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type LeadAssigneeDto, type LeadContactDto, type LeadDto, type LeadDuplicateCandidateDto, type LeadSortBy, type LeadStatus, type QualificationFactDto, type QualificationFactPageDto, type QualificationSuggestionDto, type SdrPreviewChannelDto, type SdrPreviewDto, type SdrReadinessDto } from '../lib/api'
 import { ACCOUNT_MARKET_FILTER, ACCOUNT_MARKET_SEGMENTS } from '../lib/accountConstants'
 import { LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_KEYS, LEAD_QUALIFICATION_FACT_LIMITS, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE, LEAD_QUALIFICATION_FACT_STATES, LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE } from '../lib/leadQualificationConstants'
 import { PAGINATION_MINIMUM_PAGE_COUNT, PAGINATION_OFFSET_START } from '../lib/paginationConstants'
@@ -36,9 +36,16 @@ type OutreachBasis = (typeof CONTACT_OUTREACH_BASIS)[keyof typeof CONTACT_OUTREA
 type OutreachDraft = { decision: OutreachDecision; basis: OutreachBasis | ''; evidence: string }
 type AccountContactPage = Awaited<ReturnType<typeof api.leads.accountContacts>>
 const defaultQualificationFactForm: CreateQualificationFactInput = { factKey: LEAD_QUALIFICATION_FACT_KEY.need, value: '', state: LEAD_QUALIFICATION_FACT_STATE.confirmed, source: LEAD_QUALIFICATION_FACT_SOURCE.manual, evidence: '' }
+const readinessActionForBlocker = (blocker: SdrReadinessDto['blockers'][number]): 'contacts' | 'channels' | 'assistant' | null => {
+  if (blocker === SDR_READINESS_BLOCKER.primaryContactMissing || blocker === SDR_READINESS_BLOCKER.phoneMissing) return 'contacts'
+  if (blocker === SDR_READINESS_BLOCKER.activeChannelMissing) return 'channels'
+  if (blocker === SDR_READINESS_BLOCKER.assistantDisabled) return 'assistant'
+  return null
+}
 
 export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbox, onOpenInbox, isPlatformAdmin = false }: { initialSearch?: string; currentUserId?: string; onSearchInbox: (search: string) => void; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean }) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const contactsRequestId = useRef(0)
   const [searchParams, setSearchParams] = useSearchParams()
   const globalBusinessLineId = searchParams.get('businessLineId') ?? ''
@@ -96,6 +103,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
   const [qualificationSuggestionsGenerated, setQualificationSuggestionsGenerated] = useState(false)
   const [qualificationSuggestionsLoading, setQualificationSuggestionsLoading] = useState(false)
   const [qualificationSuggestionsError, setQualificationSuggestionsError] = useState('')
+  const [qualificationConversationMissing, setQualificationConversationMissing] = useState(false)
   const [savingQualificationSuggestionKey, setSavingQualificationSuggestionKey] = useState('')
   const [qualificationFactsOffset, setQualificationFactsOffset] = useState<number>(LEAD_QUALIFICATION_FACT_LIMITS.offsetStart)
   const [qualificationFactForm, setQualificationFactForm] = useState<CreateQualificationFactInput>(defaultQualificationFactForm)
@@ -145,6 +153,14 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
     try { setReadiness(await api.leads.sdrReadiness(lead.id)) }
     catch { setReadinessError(true) }
     finally { setReadinessLoading(false) }
+  }
+  const runReadinessAction = (action: 'contacts' | 'channels' | 'assistant') => {
+    const lead = readinessLead
+    setReadinessLead(null)
+    setReadiness(null)
+    if (action === 'contacts' && lead) void openContacts(lead)
+    if (action === 'channels') navigate('/settings/channels')
+    if (action === 'assistant') navigate('/settings/assistant')
   }
   const loadSdrPreview = async (offset = 0, channelId = sdrPreviewChannelId) => {
     setSdrPreviewLoading(true); setSdrPreviewError(false)
@@ -285,6 +301,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
     setQualificationSuggestions([])
     setQualificationSuggestionsGenerated(false)
     setQualificationSuggestionsError('')
+    setQualificationConversationMissing(false)
     setQualificationFactsOffset(LEAD_QUALIFICATION_FACT_LIMITS.offsetStart)
     setQualificationFactForm(defaultQualificationFactForm)
     setAccountContacts(null)
@@ -349,9 +366,9 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       setQualificationSuggestionsGenerated(true)
     }
     catch (error) {
-      setQualificationSuggestionsError(error instanceof ApiError && error.code === LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE.noConversation
-        ? t('leadQualification.noConversation')
-        : error instanceof ApiError && error.code === LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE.assistantUnavailable
+      if (error instanceof ApiError && error.code === LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE.noConversation) {
+        setQualificationConversationMissing(true)
+      } else setQualificationSuggestionsError(error instanceof ApiError && error.code === LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE.assistantUnavailable
           ? t('leadQualification.assistantUnavailable')
           : t('leadQualification.suggestionsFailed'))
     } finally { setQualificationSuggestionsLoading(false) }
@@ -566,8 +583,9 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
         </div>
         <div hidden={activeContactsTab !== LEAD_CONTACT_MODAL_TAB.qualification} className="lead-contacts-tab-panel" role="tabpanel" id={LEAD_CONTACT_MODAL_TAB_ID.qualificationPanel} aria-labelledby={LEAD_CONTACT_MODAL_TAB_ID.qualification} tabIndex={0}>
         <section className="lead-qualification-facts" aria-labelledby="lead-qualification-title">
-          <header><div><h3 id="lead-qualification-title">{t('leadQualification.title')}</h3><p>{t('leadQualification.description')}</p></div><div className="lead-qualification-heading-actions">{qualificationFacts && <span>{t('leadQualification.factCount', { count: qualificationFacts.pagination.total })}</span>}<Button type="button" disabled={qualificationSuggestionsLoading} onClick={() => void generateQualificationSuggestions()}><Sparkles size={16} />{qualificationSuggestionsLoading ? t('leadQualification.suggesting') : t('leadQualification.suggest')}</Button></div></header>
+          <header><div><h3 id="lead-qualification-title">{t('leadQualification.title')}</h3><p>{t('leadQualification.description')}</p></div><div className="lead-qualification-heading-actions">{qualificationFacts && <span>{t('leadQualification.factCount', { count: qualificationFacts.pagination.total })}</span>}<Button type="button" disabled={qualificationSuggestionsLoading || qualificationConversationMissing} onClick={() => void generateQualificationSuggestions()}><Sparkles size={16} />{qualificationSuggestionsLoading ? t('leadQualification.suggesting') : t('leadQualification.suggest')}</Button></div></header>
           <p className="lead-qualification-suggestion-hint">{t('leadQualification.suggestionReviewHint')}</p>
+          {qualificationConversationMissing && <WorkspaceState kind="empty" compact message={t('leadQualification.noConversation')} />}
           {qualificationSuggestionsError && <WorkspaceState kind="error" compact message={qualificationSuggestionsError} />}
           {qualificationSuggestionsLoading && <WorkspaceState kind="loading" compact message={t('leadQualification.suggesting')} />}
           {qualificationSuggestionsGenerated && !qualificationSuggestionsLoading && !qualificationSuggestionsError && (qualificationSuggestions.length ? <section className="lead-qualification-suggestion-list" aria-label={t('leadQualification.suggestionsTitle')}><h4>{t('leadQualification.suggestionsTitle')}</h4><ul>{qualificationSuggestions.map((suggestion) => {
@@ -603,7 +621,18 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       </>}
     </Modal>
     <Modal open={readinessLead !== null} onOpenChange={(open) => { if (!open) { setReadinessLead(null); setReadiness(null); setReadinessError(false) } }} title={t('sdrReadiness.title', { company: readinessLead?.accountName ?? '' })} description={t('sdrReadiness.description')} closeLabel={t('common.close')}>
-      {readinessLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : readinessError ? <WorkspaceState kind="error" compact message={t('sdrReadiness.loadFailed')} /> : readiness && <><p>{t('sdrReadiness.summary', { count: readiness.blockers.length })}</p><ul className="sdr-readiness-list">{readiness.blockers.map((blocker) => <li key={blocker}>{t(`sdrReadiness.blockers.${blocker}`)}</li>)}</ul><p className="form-hint">{t('sdrReadiness.noSend')}</p></>}
+      {readinessLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : readinessError ? <WorkspaceState kind="error" compact message={t('sdrReadiness.loadFailed')} /> : readiness && <div className="sdr-readiness-content">
+        <div className={`sdr-readiness-summary${readiness.blockers.length ? ' has-blockers' : ' is-ready'}`}><strong>{readiness.blockers.length ? t('sdrReadiness.summary', { count: readiness.blockers.length }) : t('sdrReadiness.readySummary')}</strong></div>
+        {readiness.blockers.length === 0 ? <WorkspaceState kind="empty" compact message={t('sdrReadiness.allClear')} /> : <>
+          {readiness.blockers.some((blocker) => readinessActionForBlocker(blocker)) && <section className="sdr-readiness-group"><h3>{t('sdrReadiness.actionRequired')}</h3><ul className="sdr-readiness-list">{readiness.blockers.filter((blocker) => readinessActionForBlocker(blocker)).map((blocker) => {
+            const action = readinessActionForBlocker(blocker)
+            if (!action) return null
+            return <li key={blocker}><div><strong>{t(`sdrReadiness.blockers.${blocker}`)}</strong><Button type="button" className="text-button" onClick={() => runReadinessAction(action)}>{t(`sdrReadiness.actions.${action}`)}</Button></div></li>
+          })}</ul></section>}
+          {readiness.blockers.some((blocker) => !readinessActionForBlocker(blocker)) && <section className="sdr-readiness-group"><h3>{t('sdrReadiness.reviewConditions')}</h3><ul className="sdr-readiness-list">{readiness.blockers.filter((blocker) => !readinessActionForBlocker(blocker)).map((blocker) => <li key={blocker}><strong>{t(`sdrReadiness.blockers.${blocker}`)}</strong></li>)}</ul></section>}
+        </>}
+        <p className="form-hint">{t('sdrReadiness.noSend')}</p>
+      </div>}
     </Modal>
     {error && leads.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
     <div className="lead-list-panel">

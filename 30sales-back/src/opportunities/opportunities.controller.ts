@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { assignOpportunityOwnerSchema, createPipelineSchema, createPipelineStageSchema, listOpportunitiesSchema, proposalInputSchema, reorderPipelineStagesSchema, transitionOpportunitySchema, updateOpportunityNextActionSchema, updatePipelineSchema, updatePipelineStageSchema } from './opportunities.dto';
-import type { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, ProposalInputDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdateOpportunityNextActionInputDto, UpdatePipelineDto, UpdatePipelineStageDto } from './opportunities.dto';
+import { assignOpportunityOwnerSchema, createPipelineSchema, createPipelineStageSchema, generateProposalSchema, listOpportunitiesSchema, proposalInputSchema, reorderPipelineStagesSchema, transitionOpportunitySchema, updateOpportunityNextActionSchema, updatePipelineSchema, updatePipelineStageSchema } from './opportunities.dto';
+import type { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, GenerateProposalDto, ListOpportunitiesQueryDto, ProposalInputDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdateOpportunityNextActionInputDto, UpdatePipelineDto, UpdatePipelineStageDto } from './opportunities.dto';
 import { OpportunitiesService } from './opportunities.service';
 import { createActivitySchema } from './activities.dto';
 import type { CreateActivityDto } from './activities.dto';
@@ -80,6 +80,16 @@ export class OpportunitiesController {
   @Post(':id/proposals')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 16 * 1024 * 1024, files: 1, fields: 4, parts: 5 } }))
   recordProposal(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Body(new ZodValidationPipe(proposalInputSchema)) input: ProposalInputDto, @UploadedFile() file: IncomingMediaFile | undefined) { return this.opportunitiesService.recordProposal(request, opportunityId, input, file); }
+  @Post(':id/proposals/generate')
+  generateProposal(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Body(new ZodValidationPipe(generateProposalSchema)) input: GenerateProposalDto) { return this.opportunitiesService.generateProposal(request, opportunityId, input); }
+  @Post(':id/proposals/preview')
+  @Header('Cache-Control', 'no-store')
+  async previewProposal(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Body(new ZodValidationPipe(generateProposalSchema)) input: GenerateProposalDto): Promise<StreamableFile> {
+    const pdf = await this.opportunitiesService.previewProposal(request, opportunityId, input);
+    return new StreamableFile(pdf, { type: 'application/pdf', disposition: 'inline' });
+  }
+  @Patch(':id/proposals/:proposalId/mark-sent')
+  markProposalSent(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Param('proposalId', new ZodValidationPipe(opportunityIdSchema)) proposalId: string) { return this.opportunitiesService.markProposalSent(request, opportunityId, proposalId); }
   @Get(':id/proposals/:proposalId/content')
   async downloadProposal(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Param('proposalId', new ZodValidationPipe(opportunityIdSchema)) proposalId: string): Promise<StreamableFile> {
     const file = await this.opportunitiesService.downloadProposal(request, opportunityId, proposalId);

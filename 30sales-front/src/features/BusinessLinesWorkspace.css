@@ -3,6 +3,12 @@
   gap: 16px;
 }
 
+.business-line-proposal-profile-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:14px; }
+.business-line-proposal-profile-form>label { display:grid; min-width:0; gap:6px; color:#334155; font-size:var(--font-size-sm); }
+.business-line-proposal-profile-address { grid-column:1/-1; }
+.business-line-proposal-profile-form>.ui-button { justify-self:start; }
+@media(max-width:640px) { .business-line-proposal-profile-form { grid-template-columns:minmax(0,1fr); }.business-line-proposal-profile-address { grid-column:auto; }.business-line-proposal-profile-form>.ui-button { width:100%; justify-content:center; } }
+
 .business-lines-page .section-head .muted {
   max-width: 760px;
 }

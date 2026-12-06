@@ -1,0 +1,3 @@
+ALTER TABLE "business_lines" ADD COLUMN "proposal_logo_storage_key" text;--> statement-breakpoint
+ALTER TABLE "business_lines" ADD COLUMN "proposal_logo_mime_type" text;--> statement-breakpoint
+ALTER TABLE "business_lines" ADD CONSTRAINT "business_lines_proposal_logo_mime_type_check" CHECK ("business_lines"."proposal_logo_mime_type" is null or "business_lines"."proposal_logo_mime_type" in ('image/png', 'image/jpeg'));

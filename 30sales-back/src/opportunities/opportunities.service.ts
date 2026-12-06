@@ -1,9 +1,9 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, BadRequestException, PayloadTooLargeException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../leads/tenant-access.service';
 import { OPPORTUNITY_TRANSITIONS } from './opportunities.constants';
-import { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, OpportunityAssigneeDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, type OpportunityCommitmentDto, type OpportunityConversationContextDto, OpportunityHistoryRecordDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, PipelineRepositoryArchiveDto, PipelineRepositoryCreateDto, PipelineRepositoryUpdateDto, PipelineStageRepositoryArchiveDto, PipelineStageRepositoryCreateDto, PipelineStageRepositoryReorderDto, PipelineStageRepositoryUpdateDto, PipelineStagesDto, PipelinesDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdatePipelineDto, UpdatePipelineStageDto } from './opportunities.dto';
+import { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, OpportunityAssigneeDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, type OpportunityCommitmentDto, type OpportunityConversationContextDto, OpportunityHistoryRecordDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, PipelineRepositoryArchiveDto, PipelineRepositoryCreateDto, PipelineRepositoryUpdateDto, PipelineStageRepositoryArchiveDto, PipelineStageRepositoryCreateDto, PipelineStageRepositoryReorderDto, PipelineStageRepositoryUpdateDto, PipelineStagesDto, PipelinesDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdatePipelineDto, UpdatePipelineStageDto, type GenerateProposalDto } from './opportunities.dto';
 import { OpportunitiesRepository } from './opportunities.repository';
 import { ActivityRecordDto, ActivityRepositoryCreateDto, ActivityRepositoryDeleteDto, ActivityRepositoryListDto, CreateActivityDto } from './activities.dto';
 import { OpportunityActivitiesRepository } from './activities.repository';
@@ -15,8 +15,18 @@ import type { IncomingMediaFile } from '../inbox/outbound-media';
 import type { OpportunityProposalDto, ProposalInputDto } from './opportunities.dto';
 import { OpportunityNextActionUpdateRepositoryDto } from './opportunities.dto';
 import type { UpdateOpportunityNextActionInputDto } from './opportunities.dto';
+import { renderProposalPdf } from './proposal-pdf';
+import type { JsonValue } from '../db/schema';
 const PROPOSAL_FILE_MAX_BYTES = 16 * 1024 * 1024;
 const PDF_MIME_TYPE = 'application/pdf';
+const PROPOSAL_LOGO_MAX_BYTES = 2 * 1024 * 1024;
+function toJsonValue(value: unknown): JsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return value.map(toJsonValue);
+  if (typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, toJsonValue(item)]));
+  throw new Error('Proposal snapshot contains a non-JSON value.');
+}
 @Injectable()
 export class OpportunitiesService {
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: OpportunitiesRepository, private readonly activitiesRepository: OpportunityActivitiesRepository, private readonly pipelineStagesRepository: PipelineStagesRepository, private readonly pipelinesRepository: PipelinesRepository, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage) {}
@@ -46,6 +56,66 @@ export class OpportunitiesService {
       await this.storage.remove(storageKey).catch(() => undefined);
       throw error;
     }
+  }
+  async generateProposal(request: ApiRequestDto, opportunityId: string, values: GenerateProposalDto): Promise<OpportunityProposalDto> {
+    const context = await this.tenantAccess.require(request, 'update', 'pipeline');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'CLOSER_ROLE_REQUIRED', message: 'Only opportunity owners and sales managers can generate proposals.' });
+    const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    const proposalContext = await this.repository.proposalGenerationContext({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll });
+    if (!proposalContext) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
+    const inputValues = { amount: values.amount, currency: values.currency, billingTerm: values.billingTerm };
+    let pdf: Buffer;
+    try { pdf = await renderProposalPdf(proposalContext, values, await this.proposalLogoBuffer(proposalContext.logoStorageKey)); }
+    catch { throw new ServiceUnavailableException({ code: 'PROPOSAL_RENDER_FAILED', message: 'The proposal PDF could not be generated.' }); }
+    if (pdf.byteLength === 0 || pdf.byteLength > PROPOSAL_FILE_MAX_BYTES) throw new PayloadTooLargeException({ code: 'PROPOSAL_FILE_TOO_LARGE', message: 'The generated proposal exceeds the 16 MiB limit.' });
+    const id = randomUUID();
+    let storageKey: string;
+    try { storageKey = await this.storage.put(context.organizationId, id, pdf, PDF_MIME_TYPE); }
+    catch { throw new ServiceUnavailableException({ code: 'PROPOSAL_STORAGE_FAILED', message: 'The proposal could not be stored.' }); }
+    const fileName = `proposal-${id}.pdf`;
+    const contentSnapshot: JsonValue = { version: 1, templateKey: 'standard', templateVersion: 1, document: toJsonValue(values.document), generatedAt: new Date().toISOString(), locale: values.locale, amount: values.amount, currency: values.currency, billingTerm: values.billingTerm, context: toJsonValue(proposalContext), sha256: createHash('sha256').update(pdf).digest('hex') };
+    try {
+      const proposal = await this.repository.createGeneratedProposal({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll, values: inputValues, fileName, mimeType: PDF_MIME_TYPE, fileSize: pdf.byteLength, storageKey, contentSnapshot, correlationId: request.correlationId ?? undefined });
+      if (!proposal) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found, is not assigned to you, or is outside your active business line.' });
+      return proposal;
+    } catch (error) { await this.storage.remove(storageKey).catch(() => undefined); throw error; }
+  }
+  async previewProposal(request: ApiRequestDto, opportunityId: string, values: GenerateProposalDto): Promise<Buffer> {
+    const context = await this.tenantAccess.require(request, 'update', 'pipeline');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'CLOSER_ROLE_REQUIRED', message: 'Only opportunity owners and sales managers can preview proposals.' });
+    const proposalContext = await this.repository.proposalGenerationContext({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) });
+    if (!proposalContext) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
+    try {
+      const pdf = await renderProposalPdf(proposalContext, values, await this.proposalLogoBuffer(proposalContext.logoStorageKey));
+      if (pdf.byteLength === 0 || pdf.byteLength > PROPOSAL_FILE_MAX_BYTES) throw new PayloadTooLargeException({ code: 'PROPOSAL_FILE_TOO_LARGE', message: 'The generated proposal exceeds the 16 MiB limit.' });
+      return pdf;
+    } catch (error) {
+      if (error instanceof PayloadTooLargeException) throw error;
+      throw new ServiceUnavailableException({ code: 'PROPOSAL_RENDER_FAILED', message: 'The proposal preview could not be generated.' });
+    }
+  }
+  private async proposalLogoBuffer(storageKey: string | null): Promise<Buffer | undefined> {
+    if (!storageKey) return undefined;
+    try {
+      const stream = await this.storage.read(storageKey);
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of stream) {
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += buffer.byteLength;
+        if (size > PROPOSAL_LOGO_MAX_BYTES) throw new Error('Logo exceeds limit');
+        chunks.push(buffer);
+      }
+      return Buffer.concat(chunks);
+    } catch { throw new ServiceUnavailableException({ code: 'BUSINESS_LINE_LOGO_UNAVAILABLE', message: 'The business line logo is temporarily unavailable.' }); }
+  }
+  async markProposalSent(request: ApiRequestDto, opportunityId: string, proposalId: string): Promise<OpportunityProposalDto> {
+    const context = await this.tenantAccess.require(request, 'update', 'pipeline');
+    this.requireOpportunityRecordAccess(context.role);
+    const result = await this.repository.markProposalSent({ organizationId: context.organizationId, opportunityId, proposalId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), correlationId: request.correlationId ?? undefined });
+    if (result === 'already_sent') throw new ConflictException({ code: 'OPPORTUNITY_PROPOSAL_ALREADY_SENT', message: 'This proposal version has already been marked as sent.' });
+    if (!result) throw new NotFoundException({ code: 'OPPORTUNITY_PROPOSAL_NOT_FOUND', message: 'Proposal was not found in the active business line.' });
+    return result;
   }
   async downloadProposal(request: ApiRequestDto, opportunityId: string, proposalId: string) {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');

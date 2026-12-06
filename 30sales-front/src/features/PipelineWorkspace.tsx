@@ -2,14 +2,15 @@ import { Tabs } from '../components/ui/TabList'
 import { PaginationPages } from '../components/ui/PaginationPages'
 import { Button, CalendarField, CurrencyField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, Clock3, FileText, Filter, History, Layers3, LayoutGrid, List, Mail, MessageSquarePlus, Phone, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, Clock3, Eye, FileText, Filter, History, Layers3, LayoutGrid, List, Mail, MessageSquarePlus, Phone, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { ProposalRichEditor } from './ProposalRichEditor'
 import { handleTabListKeyDown } from '../components/ui/tabs'
-import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityPipelineSummaryDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto } from '../lib/api'
+import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityPipelineSummaryDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode } from '../lib/api'
 import { dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey, operationDayBoundary } from '../lib/dateTime'
 import './Pipeline.css'
 import './ActivityTimeline.css'
@@ -274,9 +275,24 @@ function OpportunityProposals({ opportunity, onUpdated }: { opportunity: Opportu
   const [amount, setAmount] = useState<number | null>(null)
   const [currency, setCurrency] = useState('BRL')
   const [billingTerm, setBillingTerm] = useState<OpportunityProposalDto['billingTerm']>('monthly')
+  const [proposalDocument, setDocument] = useState<ProposalEditorNode>(() => ({ type: 'doc', content: [
+    { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: t('proposalEditor.title') }] },
+    { type: 'paragraph', content: [{ type: 'text', text: t('proposalEditor.intro') }] },
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: t('proposalEditor.solutionHeading') }] },
+    { type: 'paragraph', content: [{ type: 'text', text: '{{opportunity.name}}' }] },
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: t('proposalEditor.scopeHeading') }] },
+    { type: 'paragraph' },
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: t('proposalEditor.termsHeading') }] },
+    { type: 'paragraph', content: [{ type: 'text', text: `${t('pipeline.proposalAmount')}: {{proposal.amount}}` }] },
+    { type: 'paragraph', content: [{ type: 'text', text: `${t('pipeline.proposalBillingTerm')}: {{proposal.billing_term}}` }] },
+  ] }))
   const [sentAt, setSentAt] = useState(localDateTime())
   const [file, setFile] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [previewLoading, setPreviewLoading] = useState(false)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const [submitError, setSubmitError] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -286,6 +302,7 @@ function OpportunityProposals({ opportunity, onUpdated }: { opportunity: Opportu
     catch { setLoadError(true) }
   }, [opportunity.id])
   useEffect(() => { void load() }, [load])
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl) }, [previewUrl])
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); if (amount === null || !file) return
     setSaving(true); setSubmitError(false)
@@ -294,17 +311,38 @@ function OpportunityProposals({ opportunity, onUpdated }: { opportunity: Opportu
       setItems((current) => [proposal, ...(current ?? [])]); setFile(null); setAmount(null); if (fileInputRef.current) fileInputRef.current.value = ''; onUpdated()
     } catch { setSubmitError(true) } finally { setSaving(false) }
   }
+  const generate = async (event: React.FormEvent) => {
+    event.preventDefault(); if (amount === null) return
+    setGenerating(true); setSubmitError(false)
+    try {
+      const proposal = await api.opportunities.proposals.generate(opportunity.id, { amount: String(amount), currency, billingTerm, locale: i18n.resolvedLanguage === 'pt-BR' ? 'pt-BR' : 'en', document: proposalDocument })
+      setItems((current) => [proposal, ...(current ?? [])]); onUpdated()
+    } catch { setSubmitError(true) } finally { setGenerating(false) }
+  }
+  const preview = async () => {
+    if (amount === null) return
+    setPreviewLoading(true); setPreviewFailed(false)
+    try {
+      const blob = await api.opportunities.proposals.preview(opportunity.id, { amount: String(amount), currency, billingTerm, locale: i18n.resolvedLanguage === 'pt-BR' ? 'pt-BR' : 'en', document: proposalDocument })
+      setPreviewUrl(URL.createObjectURL(blob))
+    } catch { setPreviewFailed(true) } finally { setPreviewLoading(false) }
+  }
   const download = async (proposal: OpportunityProposalDto) => {
     try { const blob = await api.opportunities.proposals.download(opportunity.id, proposal.id); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = proposal.fileName; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000) } catch { setSubmitError(true) }
   }
-  return <section className="opportunity-proposals"><h4>{t('pipeline.proposals')}</h4>
+  const markSent = async (proposal: OpportunityProposalDto) => {
+    try { const updated = await api.opportunities.proposals.markSent(opportunity.id, proposal.id); setItems((current) => current?.map((item) => item.id === updated.id ? updated : item) ?? [updated]); onUpdated() }
+    catch { setSubmitError(true) }
+  }
+  return <><section className="opportunity-proposals"><h4>{t('pipeline.proposals')}</h4>
     {items === null && !loadError && <p className="opportunity-proposal-state" role="status">{t('pipeline.proposalLoading')}</p>}
     {loadError && <div className="opportunity-proposal-state opportunity-proposal-error" role="alert"><span>{t('pipeline.proposalLoadError')}</span><Button type="button" onClick={() => void load()}>{t('platform.retry')}</Button></div>}
     {items?.length === 0 && <p className="opportunity-proposal-state">{t('pipeline.proposalEmpty')}</p>}
-    {items && items.length > 0 && <ol className="opportunity-proposal-list">{items.map((proposal) => <li className="opportunity-proposal-row" key={proposal.id}><span className="opportunity-proposal-main"><strong>{new Intl.NumberFormat(i18n.language, { style: 'currency', currency: proposal.currency }).format(Number(proposal.amount))}</strong><span>{t('pipeline.proposalVersion', { version: proposal.version })} · {t(`pipeline.billingTerms.${proposal.billingTerm}`)}</span><small>{t('pipeline.proposalSentBy', { name: proposal.createdByName })} · {formatOperationDateTime(proposal.sentAt, i18n.language)}</small><small className="opportunity-proposal-filename">{proposal.fileName}</small></span><Button type="button" onClick={() => void download(proposal)}>{t('pipeline.proposalDownload')}</Button></li>)}</ol>}
+    {items && items.length > 0 && <ol className="opportunity-proposal-list">{items.map((proposal) => <li className="opportunity-proposal-row" key={proposal.id}><span className="opportunity-proposal-main"><strong>{new Intl.NumberFormat(i18n.language, { style: 'currency', currency: proposal.currency }).format(Number(proposal.amount))}</strong><span>{t('pipeline.proposalVersion', { version: proposal.version })} · {t(`pipeline.billingTerms.${proposal.billingTerm}`)} · {t(`proposalEditor.status.${proposal.status}`)}</span><small>{t('pipeline.proposalSentBy', { name: proposal.createdByName })} · {formatOperationDateTime(proposal.sentAt ?? proposal.createdAt, i18n.language)}</small><small className="opportunity-proposal-filename">{proposal.fileName}</small></span><span className="opportunity-proposal-actions"><Button type="button" onClick={() => void download(proposal)}>{t('pipeline.proposalDownload')}</Button>{proposal.status === 'generated' && opportunity.canUpdate && <Button type="button" onClick={() => void markSent(proposal)}>{t('proposalEditor.markSent')}</Button>}</span></li>)}</ol>}
     {submitError && <p className="error" role="alert">{t('pipeline.proposalSaveError')}</p>}
-    {opportunity.canUpdate && <form className="opportunity-proposal-form" onSubmit={(event) => void submit(event)}><div className="opportunity-proposal-form-heading"><strong>{t('pipeline.proposalAddTitle')}</strong><span>{t('pipeline.proposalAddHint')}</span></div><div className="opportunity-proposal-fields"><label>{t('pipeline.proposalAmount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.proposalCurrency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} required /></label><label>{t('pipeline.proposalBillingTerm')}<SelectField value={billingTerm} onChange={(event) => { if (['monthly', 'quarterly', 'annual', 'one_time'].includes(event.target.value)) setBillingTerm(event.target.value as OpportunityProposalDto['billingTerm']) }}>{(['monthly', 'quarterly', 'annual', 'one_time'] as const).map((term) => <option key={term} value={term}>{t(`pipeline.billingTerms.${term}`)}</option>)}</SelectField></label><label>{t('pipeline.proposalSentAt')}<CalendarField mode="datetime-local" value={sentAt} onValueChange={setSentAt} required /></label></div><label className="opportunity-proposal-file-label">{t('pipeline.proposalFile')}<input ref={fileInputRef} type="file" accept="application/pdf,.pdf" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} /><small>{file?.name ?? t('pipeline.proposalFileHint')}</small></label><Button className="primary opportunity-proposal-submit" type="submit" disabled={saving || amount === null || !file}>{saving ? t('common.saving') : t('pipeline.proposalSave')}</Button></form>}
-  </section>
+    {previewFailed && <p className="error" role="alert">{t('proposalEditor.previewError')}</p>}
+    {opportunity.canUpdate && <><form className="opportunity-proposal-form opportunity-proposal-generator" onSubmit={(event) => void generate(event)}><div className="opportunity-proposal-form-heading"><strong>{t('proposalEditor.generatorTitle')}</strong><span>{t('proposalEditor.generatorHint')}</span></div><div className="opportunity-proposal-fields"><label>{t('pipeline.proposalAmount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.proposalCurrency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} required /></label><label>{t('pipeline.proposalBillingTerm')}<SelectField value={billingTerm} onChange={(event) => { if (['monthly', 'quarterly', 'annual', 'one_time'].includes(event.target.value)) setBillingTerm(event.target.value as OpportunityProposalDto['billingTerm']) }}>{(['monthly', 'quarterly', 'annual', 'one_time'] as const).map((term) => <option key={term} value={term}>{t(`pipeline.billingTerms.${term}`)}</option>)}</SelectField></label></div><ProposalRichEditor initialContent={proposalDocument} onChange={setDocument} /><div className="opportunity-proposal-submit-row"><Button type="button" disabled={previewLoading || amount === null} onClick={() => void preview()}>{previewLoading ? t('proposalEditor.previewLoading') : <><Eye size={16} aria-hidden="true" />{t('proposalEditor.preview')}</>}</Button><Button className="primary" type="submit" disabled={generating || amount === null}>{generating ? t('common.saving') : t('proposalEditor.generate')}</Button></div></form><form className="opportunity-proposal-form" onSubmit={(event) => void submit(event)}><div className="opportunity-proposal-form-heading"><strong>{t('pipeline.proposalAddTitle')}</strong><span>{t('pipeline.proposalAddHint')}</span></div><div className="opportunity-proposal-fields"><label>{t('pipeline.proposalAmount')}<CurrencyField currency={currency} min={0.01} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.proposalCurrency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} minLength={3} maxLength={3} required /></label><label>{t('pipeline.proposalBillingTerm')}<SelectField value={billingTerm} onChange={(event) => { if (['monthly', 'quarterly', 'annual', 'one_time'].includes(event.target.value)) setBillingTerm(event.target.value as OpportunityProposalDto['billingTerm']) }}>{(['monthly', 'quarterly', 'annual', 'one_time'] as const).map((term) => <option key={term} value={term}>{t(`pipeline.billingTerms.${term}`)}</option>)}</SelectField></label><label>{t('pipeline.proposalSentAt')}<CalendarField mode="datetime-local" value={sentAt} onValueChange={setSentAt} required /></label></div><label className="opportunity-proposal-file-label">{t('pipeline.proposalFile')}<input ref={fileInputRef} type="file" accept="application/pdf,.pdf" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} /><small>{file?.name ?? t('pipeline.proposalFileHint')}</small></label><Button className="primary opportunity-proposal-submit" type="submit" disabled={saving || amount === null || !file}>{saving ? t('common.saving') : t('pipeline.proposalSave')}</Button></form></>}
+  </section><Modal open={previewUrl !== null} onOpenChange={(open) => { if (!open) setPreviewUrl(null) }} title={t('proposalEditor.previewTitle')} description={t('proposalEditor.previewHint')} closeLabel={t('common.close')} className="proposal-preview-modal">{previewUrl && <iframe className="proposal-preview-frame" title={t('proposalEditor.previewTitle')} src={previewUrl} />}</Modal></>
 }
 
 function OpportunityCard({ opportunity, stages: availableStages, pipelines, canManagePipeline, assignableClosers, onUpdated, drop, onDropHandled }: { opportunity: OpportunityDto; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; drop?: { opportunityId: string; stageKey: string } | null; onDropHandled?: () => void }) {
@@ -508,7 +546,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     ...(activities ?? []).map((item) => ({ ...item, kind: 'activity' as const, timestamp: item.occurredAt })),
     ...(history ?? []).map((item) => ({ ...item, kind: 'stage' as const, timestamp: item.occurredAt })),
     ...(timelineTasks ?? []).map((item) => ({ ...item, kind: 'task' as const, timestamp: item.createdAt })),
-    ...(timelineProposals ?? []).map((item) => ({ ...item, kind: 'proposal' as const, timestamp: item.sentAt })),
+    ...(timelineProposals ?? []).map((item) => ({ ...item, kind: 'proposal' as const, timestamp: item.sentAt ?? item.createdAt })),
   ].sort((left, right) => new Date(right.timestamp).getTime() - new Date(left.timestamp).getTime())
   const measureTimelineRail = useCallback(() => {
     const list = timelineListRef.current

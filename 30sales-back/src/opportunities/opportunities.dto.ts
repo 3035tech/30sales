@@ -14,13 +14,40 @@ export const proposalInputSchema = z.object({ amount: z.string().regex(/^\d{1,12
   if (new Date(value.sentAt).getTime() > Date.now()) context.addIssue({ code: 'custom', message: 'Proposal date cannot be in the future.', path: ['sentAt'] });
 });
 export type ProposalInputDto = z.infer<typeof proposalInputSchema>;
+export interface ProposalEditorNode {
+  type: 'doc' | 'paragraph' | 'heading' | 'text' | 'hardBreak' | 'bulletList' | 'orderedList' | 'listItem' | 'table' | 'tableRow' | 'tableCell' | 'tableHeader' | 'horizontalRule';
+  text?: string;
+  attrs?: Record<string, string | number | boolean | null>;
+  marks?: Array<{ type: string; attrs?: Record<string, string | number | boolean | null> }>;
+  content?: ProposalEditorNode[];
+}
+const proposalEditorNodeSchema: z.ZodType<ProposalEditorNode> = z.lazy(() => z.object({
+  type: z.enum(['doc', 'paragraph', 'heading', 'text', 'hardBreak', 'bulletList', 'orderedList', 'listItem', 'table', 'tableRow', 'tableCell', 'tableHeader', 'horizontalRule']),
+  text: z.string().max(5000).optional(),
+  attrs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+  marks: z.array(z.object({ type: z.enum(['bold', 'italic', 'underline', 'link', 'strike', 'code']), attrs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional() }).strict()).max(8).optional(),
+  content: z.array(proposalEditorNodeSchema).max(500).optional(),
+}).strict());
+export const generateProposalSchema = z.object({
+  amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  billingTerm: proposalBillingTermSchema,
+  locale: z.enum(['pt-BR', 'en']),
+  document: proposalEditorNodeSchema,
+}).strict().superRefine((value, context) => {
+  if (Number(value.amount) <= 0) context.addIssue({ code: 'custom', message: 'Proposal amount must be greater than zero.', path: ['amount'] });
+  const serialized = JSON.stringify(value.document);
+  if (serialized.length > 40_000) context.addIssue({ code: 'custom', message: 'Proposal document is too large.', path: ['document'] });
+  if (value.document.type !== 'doc') context.addIssue({ code: 'custom', message: 'Proposal document must be a rich text document.', path: ['document'] });
+});
+export type GenerateProposalDto = z.infer<typeof generateProposalSchema>;
 export const updateOpportunityNextActionSchema = z.object({
   expectedUpdatedAt: z.string().datetime({ offset: true }),
   nextAction: z.string().trim().min(3).max(500),
   nextActionAt: z.string().datetime({ offset: true }),
 }).strict();
 export type UpdateOpportunityNextActionInputDto = z.infer<typeof updateOpportunityNextActionSchema>;
-export class OpportunityProposalDto { constructor(readonly id: string, readonly version: number, readonly amount: string, readonly currency: string, readonly billingTerm: (typeof PROPOSAL_BILLING_TERMS)[number], readonly sentAt: string, readonly fileName: string, readonly fileSize: number, readonly createdByName: string, readonly createdAt: string) {} }
+export class OpportunityProposalDto { constructor(readonly id: string, readonly version: number, readonly amount: string, readonly currency: string, readonly billingTerm: (typeof PROPOSAL_BILLING_TERMS)[number], readonly status: 'generated' | 'sent', readonly sentAt: string | null, readonly fileName: string, readonly fileSize: number, readonly createdByName: string, readonly createdAt: string) {} }
 
 export const opportunityStageSchema = z.enum(OPPORTUNITY_STAGES);
 const stageSchema = opportunityStageSchema;

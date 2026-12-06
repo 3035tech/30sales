@@ -1,12 +1,24 @@
 # Gerador de propostas: templates, versões e PDFs
 
-Documento de visão funcional e evolução proposta. O comportamento descrito como atual foi confirmado no código; o restante é especificação, ainda sem implementação.
+Documento funcional do gerador de propostas. “Estado atual” descreve o código disponível; as seções de fluxo completo e entrega incremental também registram o alvo de produto e os próximos slices.
 
 ## Estado atual
 
-Na oportunidade do Pipeline há uma aba **Propostas**. O closer anexa um PDF já pronto, informa valor, moeda, modelo de cobrança e data de envio. O backend guarda o arquivo no storage privado, cria uma versão numerada vinculada à oportunidade, registra atividade/auditoria e permite baixar o PDF pela tela. A timeline mostra os metadados de cada versão.
+Na oportunidade do Pipeline há uma aba **Propostas**. O closer pode anexar um PDF pronto ou editar um documento rico e gerar PDF usando o template padrão inicial. Ambos os fluxos criam uma versão numerada ligada à oportunidade, guardam o arquivo no storage privado, registram atividade/auditoria e permitem baixar o PDF. A timeline mostra os metadados de cada versão.
 
-Ainda não há cadastro de templates por linha de negócio, preenchimento automático de dados comerciais, editor/preview de proposta nem geração de PDF pelo 30Sales. Portanto, “proposta” hoje significa um PDF final anexado e registrado, não um documento montado pelo sistema.
+### Primeiro slice implementado
+
+Na aba Propostas, o closer agora tem um editor rico para gerar PDF usando o template padrão inicial. O editor suporta títulos, parágrafos, negrito, itálico, sublinhado, tachado, listas, alinhamento e tabelas; permite inserir campos dinâmicos de conta, contato, oportunidade, linha de negócio e condições da proposta. O botão de prévia renderiza o PDF no backend em memória, dentro do escopo autorizado, sem gravar arquivo ou criar versão; a interface mostra o resultado em modal e descarta o blob ao fechar. Ao gerar a versão final, o backend resolve os mesmos campos, salva o PDF pelo storage S3 existente, guarda snapshot/hash e cria uma versão `generated`. O closer baixa/revisa o PDF e pode registrar explicitamente que enviou; o registro altera a mesma versão para `sent`, com atividade/auditoria. O formulário de anexar PDF enviado continua funcionando.
+
+Este primeiro editor ainda usa um template padrão embutido e não tem salvamento de rascunho, configuração administrativa de templates/logo/dados da linha, nem variações com IA. A prévia permite revisar o PDF completo antes de gerar, mas ainda não tem navegação ou controle de páginas dentro da aplicação. Cada geração cria uma versão `generated`, armazena snapshot/hash e mantém o PDF privado no storage S3; o closer pode registrar depois o envio, que muda a mesma versão para `sent`. Essas lacunas são continuações do gerador.
+
+### Dados do emissor por linha
+
+A tela **Configuração → Linhas de negócio → Propostas** permite que perfis de gestão configurem razão social, representante legal e CPF, CNPJ, inscrições estadual e municipal, endereço, e-mail, telefone, site e logo PNG/JPEG (limite de 2 MiB). Os campos fiscais são opcionais, pois o sistema não inventa informações. Apenas gestão pode ler ou alterar o cadastro e o logo. O backend valida assinatura real do arquivo e o salva em storage privado S3 com chave única; o endereço/chave não é exposto ao navegador.
+
+O backend resolve esse perfil pela linha vinculada ao pipeline da oportunidade e usa os dados e logo no cabeçalho dos novos PDFs. O snapshot guarda os dados usados e a referência imutável do logo; substituições futuras não mudam propostas antigas. O template padrão aceita placeholders como `{{business_line.issuer_legal_name}}`, `{{business_line.issuer_representative}}`, `{{business_line.issuer_representative_tax_id}}`, `{{business_line.issuer_tax_id}}`, `{{business_line.issuer_state_registration}}`, `{{business_line.issuer_city_registration}}`, `{{business_line.issuer_address}}`, `{{business_line.issuer_email}}`, `{{business_line.issuer_phone}}` e `{{business_line.issuer_website}}`. O campo `issuer_name` também é mantido como alias compatível. A leitura do logo usa endpoint tenant-scoped de gestão com `no-store`.
+
+A linha sem razão social cadastrada usa o nome da própria linha como identificação visual. Ainda falta uma tela de edição e versionamento de templates contratuais, incluindo blocos jurídicos reutilizáveis e inclusão seletiva desses campos no corpo do contrato; por enquanto os placeholders são inseridos no editor rico e os dados configurados aparecem no cabeçalho do PDF.
 
 ## Resultado desejado para o closer
 
@@ -17,7 +29,7 @@ Na oportunidade aberta, o closer consegue criar a proposta com poucos passos, co
 1. Na oportunidade, abrir **Propostas** e escolher **Criar proposta**. O sistema seleciona o template padrão ativo da linha de negócio da oportunidade.
 2. Pré-preencher os dados já conhecidos: conta/empresa, contato, oportunidade, linha de negócio e dados comerciais cadastrados nessa linha (nome, logo e dados de identificação/contato da empresa proponente).
 3. O closer completa ou confirma produto/plano, escopo, preço, moeda, periodicidade, validade, condições comerciais e observações. Campos ausentes ficam explícitos; dados nunca são inventados a partir de campos vazios.
-4. Conferir uma prévia paginada do documento. O closer pode editar os campos permitidos e voltar para corrigir antes de gerar.
+4. Editar o documento em editor rico, com formatação e tabelas. Os campos dinâmicos selecionados são substituídos pelos dados da oportunidade ao gerar; a prévia temporária mostra o PDF completo antes de criar uma versão final.
 5. Opcionalmente pedir à IA uma variação de texto (por exemplo, resumo executivo ou apresentação do escopo) com instruções e fatos selecionados. A IA não altera preço, moeda, prazo, condições legais ou compromisso sem edição explícita do closer. Toda sugestão é revisada antes de entrar no documento; falha da IA não bloqueia criação manual.
 6. Gerar e salvar a versão. O sistema produz PDF e registra valor/moeda/condição, autor, template e versão do template, data de geração e estado de envio.
 7. Baixar o PDF para enviar. Após enviar por fora do 30Sales, o closer pode registrar a data/canal do envio; o sistema não afirma que houve envio sem confirmação humana ou confirmação do provedor quando houver integração.
@@ -55,14 +67,14 @@ Na oportunidade aberta, o closer consegue criar a proposta com poucos passos, co
 
 ## Entrega incremental sugerida
 
-1. **Base do template e geração:** campos estruturados + template padrão por linha, identidade/logotipo, prévia, PDF e snapshot imutável. Manter compatibilidade com o fluxo atual de anexar PDF.
-2. **Operação de versões/envio:** listagem com visualizar/baixar, estado gerada/enviada, registro explícito de envio e atualização da timeline sem duplicar atividades.
+1. **Templates e identidade por linha:** adicionar upload de logo privado e substituir o template embutido por editor de templates configurável, com versões publicadas e preview paginado antes de gerar.
+2. **Rascunhos persistidos e operação de versões:** salvar progresso sem criar versão final; aprimorar preview/visualização no próprio CRM e acompanhar eventos de envio sem duplicar timeline.
 3. **Variações assistidas por IA:** geração restrita a blocos textuais, comparação da sugestão, aprovação do closer e medição de custo/falha.
 4. **Compartilhamento integrado:** envio pelo Inbox/e-mail apenas quando houver contrato de entrega, idempotência, auditoria e confirmação do canal.
 
 ## Critérios de aceite do MVP
 
-- Um closer com acesso à oportunidade gera proposta usando apenas template/identidade da linha correta e visualiza a prévia antes de salvar.
+- Um closer com acesso à oportunidade gera proposta usando apenas template/identidade da linha correta e visualiza a prévia temporária antes de salvar uma versão.
 - A versão final vira PDF privado no S3 e aparece na aba Propostas da oportunidade com metadados e ações de visualizar/baixar.
 - Uma alteração gera nova versão; nenhum PDF ou snapshot anterior é substituído.
 - Gerar PDF não marca proposta como enviada; envio é registrado separadamente.

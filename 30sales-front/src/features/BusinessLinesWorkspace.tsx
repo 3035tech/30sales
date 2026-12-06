@@ -3,11 +3,11 @@ import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from
 import { useNavigate } from 'react-router-dom'
 import { Archive, ArrowRight, BriefcaseBusiness, Check, Pause, Play, Plus, RefreshCw, Save, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Button, CheckboxField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
+import { Button, CheckboxField, FileField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { Modal } from '../components/ui/Modal'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
-import { api, type BusinessLineDto, type TeamMemberDto } from '../lib/api'
+import { api, type BusinessLineDto, type BusinessLineProposalProfileDto, type TeamMemberDto } from '../lib/api'
 import './BusinessLinesWorkspace.css'
 
 function slugFromName(name: string): string {
@@ -16,7 +16,8 @@ function slugFromName(name: string): string {
 
 type BusinessLineSetupStep = 'team' | 'pipelineStages' | 'assistant' | 'channels' | 'leads'
 type BusinessLineSetupStatus = { team: boolean; pipeline: boolean; assistant: boolean; channel: boolean; leads: boolean; leadsApplicable: boolean }
-type BusinessLineTab = 'overview' | 'team' | 'details'
+type BusinessLineTab = 'overview' | 'team' | 'details' | 'proposals'
+const EMPTY_PROPOSAL_PROFILE: BusinessLineProposalProfileDto = { issuerName: null, issuerRepresentative: null, issuerRepresentativeTaxId: null, issuerStateRegistration: null, issuerCityRegistration: null, issuerWebsite: null, issuerTaxId: null, issuerEmail: null, issuerPhone: null, issuerAddress: null, hasLogo: false, logoMimeType: null }
 
 export function BusinessLinesWorkspace({ organizationId }: { organizationId: string }) {
   const { t } = useTranslation()
@@ -38,6 +39,9 @@ export function BusinessLinesWorkspace({ organizationId }: { organizationId: str
   const [editName, setEditName] = useState('')
   const [editSlug, setEditSlug] = useState('')
   const [editDescription, setEditDescription] = useState('')
+  const [proposalProfile, setProposalProfile] = useState<BusinessLineProposalProfileDto>(EMPTY_PROPOSAL_PROFILE)
+  const [proposalProfileLoading, setProposalProfileLoading] = useState(false)
+  const [proposalProfileError, setProposalProfileError] = useState(false)
   const [setupStatus, setSetupStatus] = useState<BusinessLineSetupStatus | null>(null)
   const [setupLoading, setSetupLoading] = useState(false)
   const [setupRetry, setSetupRetry] = useState(0)
@@ -77,6 +81,17 @@ export function BusinessLinesWorkspace({ organizationId }: { organizationId: str
     }).catch(() => { if (active) setMembersError(true) }).finally(() => { if (active) setMembersLoading(false) })
     return () => { active = false }
   }, [selectedLineId, lines])
+
+  useEffect(() => {
+    if (!selectedLineId) { setProposalProfile(EMPTY_PROPOSAL_PROFILE); return }
+    let active = true
+    setProposalProfileLoading(true)
+    setProposalProfileError(false)
+    api.businessLines.proposalProfile(selectedLineId).then((profile) => { if (active) setProposalProfile(profile) })
+      .catch(() => { if (active) setProposalProfileError(true) })
+      .finally(() => { if (active) setProposalProfileLoading(false) })
+    return () => { active = false }
+  }, [selectedLineId])
 
   useEffect(() => {
     if (!selectedLineId || !selectedLine) { setSetupStatus(null); return }
@@ -148,6 +163,29 @@ export function BusinessLinesWorkspace({ organizationId }: { organizationId: str
     finally { setBusy(false) }
   }
 
+  const saveProposalProfile = async () => {
+    if (!selectedLine) return
+    setBusy(true)
+    try {
+      const saved = await api.businessLines.updateProposalProfile(selectedLine.id, {
+        issuerName: proposalProfile.issuerName?.trim() || null,
+        issuerRepresentative: proposalProfile.issuerRepresentative?.trim() || null,
+        issuerRepresentativeTaxId: proposalProfile.issuerRepresentativeTaxId?.trim() || null,
+        issuerStateRegistration: proposalProfile.issuerStateRegistration?.trim() || null,
+        issuerCityRegistration: proposalProfile.issuerCityRegistration?.trim() || null,
+        issuerWebsite: proposalProfile.issuerWebsite?.trim() || null,
+        issuerTaxId: proposalProfile.issuerTaxId?.trim() || null,
+        issuerEmail: proposalProfile.issuerEmail?.trim() || null,
+        issuerPhone: proposalProfile.issuerPhone?.trim() || null,
+        issuerAddress: proposalProfile.issuerAddress?.trim() || null,
+      })
+      setProposalProfile(saved)
+      setProposalProfileError(false)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('proposalProfile.saved'))
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('proposalProfile.saveError')) }
+    finally { setBusy(false) }
+  }
+
   const changeStatus = async (status: 'active' | 'paused' | 'archived') => {
     if (!selectedLine) return
     setBusy(true)
@@ -168,9 +206,10 @@ export function BusinessLinesWorkspace({ organizationId }: { organizationId: str
     { key: 'leads', step: 'leads' as const, ready: setupStatus.leads, optional: !setupStatus.leadsApplicable && !setupStatus.leads },
   ] : []
   const nextStepIndex = setupSteps.findIndex((item) => !item.ready && !item.optional)
-  const tabLabels: Record<BusinessLineTab, string> = { overview: t('businessLines.overviewTab'), team: t('businessLines.teamTab'), details: t('businessLines.detailsTab') }
+  const businessLineTabs: BusinessLineTab[] = ['overview', 'team', 'details', 'proposals']
+  const tabLabels: Record<BusinessLineTab, string> = { overview: t('businessLines.overviewTab'), team: t('businessLines.teamTab'), details: t('businessLines.detailsTab'), proposals: t('proposalProfile.tab') }
   const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const tabs: BusinessLineTab[] = ['overview', 'team', 'details']
+    const tabs = businessLineTabs
     const index = tabs.indexOf(activeTab)
     const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index - 1 + tabs.length) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
     if (next < 0) return
@@ -184,11 +223,12 @@ export function BusinessLinesWorkspace({ organizationId }: { organizationId: str
     {loading && lines.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : loadError && lines.length === 0 ? <WorkspaceState kind="error" message={t('businessLines.loadFailed')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : lines.length === 0 ? <section className="business-lines-panel business-lines-empty"><span className="card-icon"><BriefcaseBusiness size={20} /></span><h3>{t('businessLines.createFirstTitle')}</h3><p>{t('businessLines.modelDescription')}</p><Button className="primary" type="button" onClick={() => setCreateOpen(true)}><Plus size={16} />{t('businessLines.createFirstLine')}</Button></section> : <>
       <section className="business-line-context business-lines-panel" aria-label={t('businessLines.currentLine')}><span className="business-line-context-icon"><BriefcaseBusiness size={18} /></span><label htmlFor="business-line-selector">{t('businessLines.currentLine')}</label><SelectField id="business-line-selector" value={selectedLineId} onChange={(event) => setSelectedLineId(String(event.target.value))}>{lines.map((line) => <option key={line.id} value={line.id}>{line.name} · {t(`businessLines.status.${line.status}`)}</option>)}</SelectField><span className="business-line-context-count">{t('businessLines.lineCount', { count: lines.length })}</span></section>
       {selectedLine && <>
-        <Tabs className="business-line-tabs" role="tablist" aria-label={t('businessLines.lineSettingsTabs')} onKeyDown={handleTabKeyDown}>{(['overview', 'team', 'details'] as const).map((tab) => <Button key={tab} id={`business-line-tab-${tab}`} type="button" role="tab" aria-selected={activeTab === tab} aria-controls="business-line-panel" tabIndex={activeTab === tab ? 0 : -1} className={`business-line-tab${activeTab === tab ? ' is-active' : ''}`} onClick={() => setActiveTab(tab)}>{tab === 'overview' ? <ArrowRight size={16} /> : tab === 'team' ? <Users size={16} /> : <BriefcaseBusiness size={16} />}{tabLabels[tab]}</Button>)}</Tabs>
+        <Tabs className="business-line-tabs" role="tablist" aria-label={t('businessLines.lineSettingsTabs')} onKeyDown={handleTabKeyDown}>{businessLineTabs.map((tab) => <Button key={tab} id={`business-line-tab-${tab}`} type="button" role="tab" aria-selected={activeTab === tab} aria-controls="business-line-panel" tabIndex={activeTab === tab ? 0 : -1} className={`business-line-tab${activeTab === tab ? ' is-active' : ''}`} onClick={() => setActiveTab(tab)}>{tab === 'overview' ? <ArrowRight size={16} /> : tab === 'team' ? <Users size={16} /> : <BriefcaseBusiness size={16} />}{tabLabels[tab]}</Button>)}</Tabs>
         <section className="business-lines-panel business-line-tab-panel" id="business-line-panel" role="tabpanel" aria-labelledby={`business-line-tab-${activeTab}`}>
           {activeTab === 'overview' && <div className="business-line-onboarding"><div className="panel-heading"><span className="card-icon"><ArrowRight size={18} /></span><div><h3>{t('businessLines.setupTitle')}</h3><p>{t('businessLines.setupHint', { name: selectedLine.name })}</p></div></div>{setupLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : setupStatus ? <ol className="business-line-setup-steps">{setupSteps.map((item, index) => <li key={item.key} className={`${item.ready ? 'is-ready' : ''}${item.optional ? ' is-optional' : ''}${index === nextStepIndex ? ' is-next' : ''}`} aria-current={index === nextStepIndex ? 'step' : undefined}><span className="business-line-setup-icon">{item.ready ? <Check size={15} /> : <span aria-hidden="true">{index + 1}</span>}</span><span>{t(`businessLines.setupSteps.${item.key}`)}{item.optional && <small className="business-line-optional-label">{t('businessLines.optionalStep')}</small>}</span><Button type="button" onClick={() => openSetupStep(item.step)}>{item.ready ? t('businessLines.reviewStep') : item.optional ? t('businessLines.addOptionalStep') : t('businessLines.configureStep')}<ArrowRight size={14} /></Button></li>)}</ol> : <WorkspaceState kind="error" compact message={t('businessLines.setupStatusUnavailable')}><Button type="button" onClick={() => setSetupRetry((current) => current + 1)}>{t('platform.retry')}</Button></WorkspaceState>}<p className="business-line-setup-note">{t('businessLines.setupNote')}</p></div>}
           {activeTab === 'details' && <div className="business-line-details-form"><div className="panel-heading"><span className="card-icon"><BriefcaseBusiness size={18} /></span><div><h3>{t('businessLines.detailsTitle')}</h3><p>{t('businessLines.detailsHint')}</p></div></div><div className="business-line-create-form"><label>{t('businessLines.name')}<TextField value={editName} minLength={2} maxLength={100} required onChange={(event) => setEditName(event.target.value)} /></label><label>{t('businessLines.slug')}<TextField value={editSlug} pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={80} required onChange={(event) => setEditSlug(event.target.value)} /></label><label className="business-line-description">{t('businessLines.descriptionField')}<TextareaField value={editDescription} maxLength={500} onChange={(event) => setEditDescription(event.target.value)} /></label><Button className="primary" type="button" disabled={busy || selectedLine.status === 'archived'} onClick={() => void saveLineDetails()}><Save size={16} />{t('businessLines.saveDetails')}</Button></div><div className="business-line-lifecycle">{selectedLine.status === 'active' ? <Button type="button" disabled={busy || (selectedLine.isDefault && lines.filter((line) => line.status === 'active').length < 2)} onClick={() => void changeStatus('paused')}><Pause size={16} />{t('businessLines.pause')}</Button> : selectedLine.status === 'paused' ? <><Button className="primary" type="button" disabled={busy} onClick={() => void changeStatus('active')}><Play size={16} />{t('businessLines.activate')}</Button><Button className="danger" type="button" disabled={busy || selectedLine.isDefault} onClick={() => void changeStatus('archived')}><Archive size={16} />{t('businessLines.archive')}</Button></> : <span>{t('businessLines.archivedHint')}</span>}</div></div>}
           {activeTab === 'team' && <><div className="panel-heading"><span className="card-icon"><Users size={18} /></span><div><h3 id="business-line-team-heading" tabIndex={-1}>{t('businessLines.membersTitle', { name: selectedLine.name })}</h3><p>{t('businessLines.membersHint')}</p></div><Button className="primary business-line-save" type="button" disabled={busy || membersLoading || membersError} onClick={() => void saveMembers()}><Save size={16} />{busy ? t('businessLines.saving') : t('businessLines.saveMembers')}</Button></div>{teamLoadError ? <WorkspaceState kind="error" message={t('businessLines.organizationMembersLoadFailed')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : membersLoading ? <WorkspaceState kind="loading" compact message={t('businessLines.membersLoading')} /> : membersError ? <WorkspaceState kind="error" message={t('businessLines.membersLoadFailed')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : members.length === 0 ? <WorkspaceState kind="empty" message={t('businessLines.noOrganizationMembers')} /> : <div className="business-line-member-grid">{members.map((member) => <label className="business-line-member" key={member.user.id}><CheckboxField checked={selectedMemberIds.includes(member.user.id)} onChange={() => toggleMember(member.user.id)} /><span><strong>{member.user.name}</strong><small>{member.user.email} · {member.role}</small></span></label>)}</div>}</>}
+          {activeTab === 'proposals' && <div className="business-line-details-form"><div className="panel-heading"><span className="card-icon"><BriefcaseBusiness size={18} /></span><div><h3>{t('proposalProfile.title')}</h3><p>{t('proposalProfile.description')}</p></div></div>{proposalProfileLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : proposalProfileError ? <WorkspaceState kind="error" compact message={t('proposalProfile.loadError')}><Button type="button" onClick={() => { setProposalProfileError(false); setProposalProfileLoading(true); void api.businessLines.proposalProfile(selectedLine.id).then(setProposalProfile).catch(() => setProposalProfileError(true)).finally(() => setProposalProfileLoading(false)) }}>{t('platform.retry')}</Button></WorkspaceState> : <div className="business-line-proposal-profile-form"><label>{t('proposalProfile.issuerName')}<TextField maxLength={120} value={proposalProfile.issuerName ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerName: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerRepresentative')}<TextField maxLength={160} value={proposalProfile.issuerRepresentative ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerRepresentative: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerRepresentativeTaxId')}<TextField maxLength={40} value={proposalProfile.issuerRepresentativeTaxId ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerRepresentativeTaxId: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerTaxId')}<TextField maxLength={40} value={proposalProfile.issuerTaxId ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerTaxId: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerStateRegistration')}<TextField maxLength={40} value={proposalProfile.issuerStateRegistration ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerStateRegistration: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerCityRegistration')}<TextField maxLength={40} value={proposalProfile.issuerCityRegistration ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerCityRegistration: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerEmail')}<TextField type="email" maxLength={254} value={proposalProfile.issuerEmail ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerEmail: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerPhone')}<TextField maxLength={40} value={proposalProfile.issuerPhone ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerPhone: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerWebsite')}<TextField type="url" maxLength={254} value={proposalProfile.issuerWebsite ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerWebsite: event.target.value || null }))} /></label><label className="business-line-proposal-profile-address">{t('proposalProfile.issuerAddress')}<TextareaField maxLength={500} value={proposalProfile.issuerAddress ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerAddress: event.target.value || null }))} /></label><div className="business-line-proposal-profile-address"><strong>{t('proposalProfile.logo')}</strong><FileField accept="image/png,image/jpeg" aria-label={t('proposalProfile.logo')} onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (file.size > 2 * 1024 * 1024) { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('proposalProfile.logoTooLarge')); return } setBusy(true); void api.businessLines.uploadProposalLogo(selectedLine.id, file).then(setProposalProfile).then(() => notifySystemAlert(SYSTEM_ALERT_KIND.success, t('proposalProfile.logoSaved'))).catch(() => notifySystemAlert(SYSTEM_ALERT_KIND.error, t('proposalProfile.logoError'))).finally(() => setBusy(false)) }} />{proposalProfile.hasLogo && <Button type="button" disabled={busy} onClick={() => { setBusy(true); void api.businessLines.removeProposalLogo(selectedLine.id).then(setProposalProfile).catch(() => notifySystemAlert(SYSTEM_ALERT_KIND.error, t('proposalProfile.logoError'))).finally(() => setBusy(false)) }}>{t('proposalProfile.removeLogo')}</Button>}</div><Button className="primary" type="button" disabled={busy || selectedLine.status === 'archived'} onClick={() => void saveProposalProfile()}><Save size={16} />{busy ? t('businessLines.saving') : t('proposalProfile.save')}</Button></div>}</div>}
         </section>
       </>}
     </>}

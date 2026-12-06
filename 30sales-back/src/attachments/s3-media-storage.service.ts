@@ -32,6 +32,12 @@ export class S3MediaStorageService implements MediaStorage {
     return key;
   }
 
+  async putBusinessLineLogo(organizationId: string, businessLineId: string, logoId: string, content: Buffer, mimeType: string): Promise<string> {
+    const key = this.validateBusinessLineLogoKey(`business-line-logos/${organizationId}/${businessLineId}/${logoId}`);
+    await this.client.send(new PutObjectCommand({ Bucket: this.bucketName, Key: key, Body: content, ContentType: this.safeMimeType(mimeType), ServerSideEncryption: 'AES256' }));
+    return key;
+  }
+
   async read(key: string): Promise<Readable> {
     const response = await this.client.send(new GetObjectCommand({ Bucket: this.bucketName, Key: this.validateAnyKey(key) }));
     if (!(response.Body instanceof Readable)) throw new Error('S3 returned a non-streaming media body.');
@@ -72,8 +78,16 @@ export class S3MediaStorageService implements MediaStorage {
     return key;
   }
 
+  private validateBusinessLineLogoKey(key: string): string {
+    const [prefix, organizationId, businessLineId, logoId, ...rest] = key.split('/');
+    if (prefix !== 'business-line-logos' || rest.length || !/^[0-9a-f-]{36}$/i.test(organizationId ?? '') || !/^[0-9a-f-]{36}$/i.test(businessLineId ?? '') || !/^[0-9a-f-]{36}$/i.test(logoId ?? '')) throw new Error('Invalid business line logo storage key.');
+    return key;
+  }
+
   private validateAnyKey(key: string): string {
-    return key.startsWith('profile-pictures/') ? this.validateProfilePictureKey(key) : this.validateKey(key);
+    if (key.startsWith('profile-pictures/')) return this.validateProfilePictureKey(key);
+    if (key.startsWith('business-line-logos/')) return this.validateBusinessLineLogoKey(key);
+    return this.validateKey(key);
   }
 
   private safeMimeType(value: string | null): string {

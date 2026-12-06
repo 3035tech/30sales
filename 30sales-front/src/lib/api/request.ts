@@ -18,9 +18,10 @@ export async function request<T>(path: string, schema: z.ZodType<T>, init: Reque
   return parsed.data;
 }
 
-export async function requestBlob(path: string): Promise<Blob> {
-  const headers = new Headers({ accept: 'application/octet-stream' });
-  const response = await apiRequest(path, { headers });
+export async function requestBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  const headers = new Headers(init.headers);
+  headers.set('accept', 'application/octet-stream');
+  const response = await apiRequest(path, { ...init, headers });
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
     const errorSchema = z.object({ code: z.string().optional(), message: z.string().optional(), error: z.string().optional() }).passthrough();

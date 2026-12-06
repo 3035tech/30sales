@@ -38,11 +38,61 @@ export class OpportunitiesRepository {
         .where(and(eq(opportunityProposals.organizationId, input.organizationId), eq(opportunityProposals.opportunityId, input.opportunityId)))
         .orderBy(desc(opportunityProposals.version)).limit(1);
       const [actor] = await transaction.select({ name: user.name }).from(user).where(eq(user.id, input.userId)).limit(1);
-      const [proposal] = await transaction.insert(opportunityProposals).values({ organizationId: input.organizationId, opportunityId: input.opportunityId, version: (last?.version ?? 0) + 1, amount: input.values.amount, currency: input.values.currency, billingTerm: input.values.billingTerm, sentAt: new Date(input.values.sentAt), fileName: input.fileName, mimeType: input.mimeType, fileSize: input.fileSize, storageKey: input.storageKey, createdByUserId: input.userId }).returning();
+      const [proposal] = await transaction.insert(opportunityProposals).values({ organizationId: input.organizationId, opportunityId: input.opportunityId, version: (last?.version ?? 0) + 1, amount: input.values.amount, currency: input.values.currency, billingTerm: input.values.billingTerm, status: 'sent', sentAt: new Date(input.values.sentAt), fileName: input.fileName, mimeType: input.mimeType, fileSize: input.fileSize, storageKey: input.storageKey, createdByUserId: input.userId }).returning();
       await transaction.update(opportunities).set({ quotedAmount: input.values.amount, quotedCurrency: input.values.currency, quotedAt: new Date(input.values.sentAt), updatedAt: new Date() }).where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId)));
       await transaction.insert(activities).values({ organizationId: input.organizationId, opportunityId: input.opportunityId, type: 'email', subject: `Proposal v${proposal.version} sent`, details: `${input.fileName} · ${input.values.billingTerm} · ${input.values.currency} ${input.values.amount}`, occurredAt: new Date(input.values.sentAt), createdByUserId: input.userId });
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: 'opportunity.proposal_recorded', entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, beforeState: null, afterState: { proposalId: proposal.id, version: proposal.version, amount: proposal.amount, currency: proposal.currency, billingTerm: proposal.billingTerm } });
-      return new OpportunityProposalDto(proposal.id, proposal.version, proposal.amount, proposal.currency, proposal.billingTerm as OpportunityProposalDto['billingTerm'], proposal.sentAt.toISOString(), proposal.fileName, proposal.fileSize, actor?.name ?? '', proposal.createdAt.toISOString());
+      return new OpportunityProposalDto(proposal.id, proposal.version, proposal.amount, proposal.currency, proposal.billingTerm as OpportunityProposalDto['billingTerm'], 'sent', proposal.sentAt?.toISOString() ?? null, proposal.fileName, proposal.fileSize, actor?.name ?? '', proposal.createdAt.toISOString());
+    });
+  }
+
+  async proposalGenerationContext(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean }) {
+    const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active')];
+    if (!input.canManageAll) conditions.push(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId));
+    const [row] = await database.select({ opportunityName: opportunities.name, companyName: accounts.name, contactName: people.name, contactEmail: people.email, businessLineName: businessLines.name, businessLineDescription: businessLines.description, issuerName: businessLines.proposalIssuerName, issuerRepresentative: businessLines.proposalIssuerRepresentative, issuerRepresentativeTaxId: businessLines.proposalIssuerRepresentativeTaxId, issuerStateRegistration: businessLines.proposalIssuerStateRegistration, issuerCityRegistration: businessLines.proposalIssuerCityRegistration, issuerWebsite: businessLines.proposalIssuerWebsite, issuerTaxId: businessLines.proposalIssuerTaxId, issuerEmail: businessLines.proposalIssuerEmail, issuerPhone: businessLines.proposalIssuerPhone, issuerAddress: businessLines.proposalIssuerAddress, logoStorageKey: businessLines.proposalLogoStorageKey, logoMimeType: businessLines.proposalLogoMimeType })
+      .from(opportunities).innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
+      .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
+      .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+      .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
+      .where(and(...conditions)).limit(1);
+    return row ?? null;
+  }
+
+  async createGeneratedProposal(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean; values: Pick<ProposalInputDto, 'amount' | 'currency' | 'billingTerm'>; fileName: string; mimeType: string; fileSize: number; storageKey: string; contentSnapshot: import('../db/schema').JsonValue; correlationId?: string }): Promise<OpportunityProposalDto | null> {
+    return database.transaction(async (transaction) => {
+      const [opportunity] = await transaction.select({ id: opportunities.id, ownerUserId: opportunities.ownerUserId, businessLineId: pipelines.businessLineId }).from(opportunities)
+        .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+        .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
+        .where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active')))
+        .for('update', { of: [opportunities] }).limit(1);
+      if (!opportunity || (!input.canManageAll && (opportunity.ownerUserId !== input.userId || !await this.lockLineMembership(transaction, input.organizationId, opportunity.businessLineId, input.userId)))) return null;
+      const [last] = await transaction.select({ version: opportunityProposals.version }).from(opportunityProposals).where(and(eq(opportunityProposals.organizationId, input.organizationId), eq(opportunityProposals.opportunityId, input.opportunityId))).orderBy(desc(opportunityProposals.version)).limit(1);
+      const [actor] = await transaction.select({ name: user.name }).from(user).where(eq(user.id, input.userId)).limit(1);
+      const [proposal] = await transaction.insert(opportunityProposals).values({ organizationId: input.organizationId, opportunityId: input.opportunityId, version: (last?.version ?? 0) + 1, amount: input.values.amount, currency: input.values.currency, billingTerm: input.values.billingTerm, status: 'generated', sentAt: null, contentSnapshot: input.contentSnapshot, fileName: input.fileName, mimeType: input.mimeType, fileSize: input.fileSize, storageKey: input.storageKey, createdByUserId: input.userId }).returning();
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: 'opportunity.proposal_generated', entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, beforeState: null, afterState: { proposalId: proposal.id, version: proposal.version, amount: proposal.amount, currency: proposal.currency, billingTerm: proposal.billingTerm } });
+      return new OpportunityProposalDto(proposal.id, proposal.version, proposal.amount, proposal.currency, proposal.billingTerm as OpportunityProposalDto['billingTerm'], 'generated', null, proposal.fileName, proposal.fileSize, actor?.name ?? '', proposal.createdAt.toISOString());
+    });
+  }
+
+  async markProposalSent(input: { organizationId: string; opportunityId: string; proposalId: string; userId: string; canManageAll: boolean; correlationId?: string }): Promise<OpportunityProposalDto | null | 'already_sent'> {
+    return database.transaction(async (transaction) => {
+      const [opportunity] = await transaction.select({ id: opportunities.id, ownerUserId: opportunities.ownerUserId, businessLineId: pipelines.businessLineId }).from(opportunities)
+        .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+        .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
+        .where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active')))
+        .for('update', { of: [opportunities] }).limit(1);
+      if (!opportunity || (!input.canManageAll && (opportunity.ownerUserId !== input.userId || !await this.lockLineMembership(transaction, input.organizationId, opportunity.businessLineId, input.userId)))) return null;
+      const [existing] = await transaction.select({ id: opportunityProposals.id, status: opportunityProposals.status, createdByUserId: opportunityProposals.createdByUserId }).from(opportunityProposals)
+        .where(and(eq(opportunityProposals.id, input.proposalId), eq(opportunityProposals.opportunityId, input.opportunityId), eq(opportunityProposals.organizationId, input.organizationId))).for('update').limit(1);
+      if (!existing) return null;
+      if (existing.status === 'sent') return 'already_sent';
+      const sentAt = new Date();
+      const [proposal] = await transaction.update(opportunityProposals).set({ status: 'sent', sentAt }).where(and(eq(opportunityProposals.id, input.proposalId), eq(opportunityProposals.opportunityId, input.opportunityId), eq(opportunityProposals.organizationId, input.organizationId))).returning();
+      const [author] = await transaction.select({ name: user.name }).from(user).where(eq(user.id, existing.createdByUserId)).limit(1);
+      await transaction.update(opportunities).set({ quotedAmount: proposal.amount, quotedCurrency: proposal.currency, quotedAt: sentAt, updatedAt: sentAt }).where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId)));
+      await transaction.insert(activities).values({ organizationId: input.organizationId, opportunityId: input.opportunityId, type: 'email', subject: `Proposal v${proposal.version} sent`, details: `${proposal.fileName} · ${proposal.billingTerm} · ${proposal.currency} ${proposal.amount}`, occurredAt: sentAt, createdByUserId: input.userId });
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: 'opportunity.proposal_marked_sent', entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, afterState: { proposalId: proposal.id, version: proposal.version, sentAt: sentAt.toISOString() } });
+      return new OpportunityProposalDto(proposal.id, proposal.version, proposal.amount, proposal.currency, proposal.billingTerm as OpportunityProposalDto['billingTerm'], 'sent', sentAt.toISOString(), proposal.fileName, proposal.fileSize, author?.name ?? '', proposal.createdAt.toISOString());
     });
   }
 
@@ -51,8 +101,8 @@ export class OpportunitiesRepository {
     if (!input.canManageAll) conditions.push(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId));
     const [accessible] = await database.select({ id: opportunities.id }).from(opportunities).innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId))).innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId))).where(and(...conditions, eq(businessLines.status, 'active'))).limit(1);
     if (!accessible) return null;
-    const rows = await database.select({ id: opportunityProposals.id, version: opportunityProposals.version, amount: opportunityProposals.amount, currency: opportunityProposals.currency, billingTerm: opportunityProposals.billingTerm, sentAt: opportunityProposals.sentAt, fileName: opportunityProposals.fileName, fileSize: opportunityProposals.fileSize, createdAt: opportunityProposals.createdAt, createdByName: user.name }).from(opportunityProposals).innerJoin(user, eq(user.id, opportunityProposals.createdByUserId)).where(and(eq(opportunityProposals.organizationId, input.organizationId), eq(opportunityProposals.opportunityId, input.opportunityId))).orderBy(desc(opportunityProposals.version));
-    return rows.map((row) => new OpportunityProposalDto(row.id, row.version, row.amount, row.currency, row.billingTerm as OpportunityProposalDto['billingTerm'], row.sentAt.toISOString(), row.fileName, row.fileSize, row.createdByName, row.createdAt.toISOString()));
+    const rows = await database.select({ id: opportunityProposals.id, version: opportunityProposals.version, amount: opportunityProposals.amount, currency: opportunityProposals.currency, billingTerm: opportunityProposals.billingTerm, status: opportunityProposals.status, sentAt: opportunityProposals.sentAt, fileName: opportunityProposals.fileName, fileSize: opportunityProposals.fileSize, createdAt: opportunityProposals.createdAt, createdByName: user.name }).from(opportunityProposals).innerJoin(user, eq(user.id, opportunityProposals.createdByUserId)).where(and(eq(opportunityProposals.organizationId, input.organizationId), eq(opportunityProposals.opportunityId, input.opportunityId))).orderBy(desc(opportunityProposals.version));
+    return rows.map((row) => new OpportunityProposalDto(row.id, row.version, row.amount, row.currency, row.billingTerm as OpportunityProposalDto['billingTerm'], row.status as 'generated' | 'sent', row.sentAt?.toISOString() ?? null, row.fileName, row.fileSize, row.createdByName, row.createdAt.toISOString()));
   }
 
   async proposalContent(input: { organizationId: string; opportunityId: string; proposalId: string; userId: string; canManageAll: boolean; correlationId?: string }) {

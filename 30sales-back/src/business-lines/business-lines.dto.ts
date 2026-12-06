@@ -14,9 +14,27 @@ export const updateBusinessLineSchema = z.object({
 }).strict().refine((input) => Object.keys(input).length > 0);
 export const businessLineIdSchema = z.string().uuid();
 export const setBusinessLineMembersSchema = z.object({ memberUserIds: z.array(z.string().uuid()).max(100).refine((ids) => new Set(ids).size === ids.length) }).strict();
+const issuerText = (max: number) => z.string().trim().max(max).nullable().optional().transform((value) => value || null);
+export const updateBusinessLineProposalProfileSchema = z.object({
+  issuerName: z.union([z.string().trim().min(2).max(120), z.literal(''), z.null()]).optional().transform((value) => value || null),
+  issuerRepresentative: issuerText(160),
+  issuerRepresentativeTaxId: issuerText(40),
+  issuerStateRegistration: issuerText(40),
+  issuerCityRegistration: issuerText(40),
+  issuerWebsite: z.union([z.string().trim().url().max(254), z.literal(''), z.null()]).optional().transform((value) => value || null),
+  issuerTaxId: issuerText(40),
+  issuerEmail: z.union([z.string().trim().email().max(254), z.literal(''), z.null()]).optional().transform((value) => value || null),
+  issuerPhone: issuerText(40),
+  issuerAddress: issuerText(500),
+}).strict();
 export type CreateBusinessLineDto = z.infer<typeof createBusinessLineSchema>;
 export type UpdateBusinessLineDto = z.infer<typeof updateBusinessLineSchema>;
 export type SetBusinessLineMembersDto = z.infer<typeof setBusinessLineMembersSchema>;
+export type UpdateBusinessLineProposalProfileDto = z.infer<typeof updateBusinessLineProposalProfileSchema>;
+
+export class BusinessLineProposalProfileDto {
+  constructor(readonly issuerName: string | null, readonly issuerRepresentative: string | null, readonly issuerRepresentativeTaxId: string | null, readonly issuerStateRegistration: string | null, readonly issuerCityRegistration: string | null, readonly issuerWebsite: string | null, readonly issuerTaxId: string | null, readonly issuerEmail: string | null, readonly issuerPhone: string | null, readonly issuerAddress: string | null, readonly hasLogo: boolean, readonly logoMimeType: string | null) {}
+}
 
 export class BusinessLineRecordDto {
   constructor(

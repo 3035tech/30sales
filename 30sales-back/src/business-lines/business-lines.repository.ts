@@ -4,10 +4,74 @@ import { database } from '../db';
 import { auditEvents, businessLineMembers, businessLines } from '../db/schema';
 import { member, organization as authOrganization, user } from '../db/auth-schema';
 import { AUDIT_ACTOR_TYPE } from '../auth/authorization.constants';
-import { BusinessLineCreateCommandDto, BusinessLineListDto, BusinessLineMemberDto, BusinessLineMembersCommandDto, BusinessLineMembersDto, BusinessLineRecordDto, BusinessLineUpdateCommandDto } from './business-lines.dto';
+import { BusinessLineCreateCommandDto, BusinessLineListDto, BusinessLineMemberDto, BusinessLineMembersCommandDto, BusinessLineMembersDto, BusinessLineProposalProfileDto, BusinessLineRecordDto, BusinessLineUpdateCommandDto, type UpdateBusinessLineProposalProfileDto } from './business-lines.dto';
 
 @Injectable()
 export class BusinessLinesRepository {
+  async proposalProfile(organizationId: string, businessLineId: string): Promise<BusinessLineProposalProfileDto | null> {
+    const [line] = await database.select({ issuerName: businessLines.proposalIssuerName, issuerRepresentative: businessLines.proposalIssuerRepresentative, issuerRepresentativeTaxId: businessLines.proposalIssuerRepresentativeTaxId, issuerStateRegistration: businessLines.proposalIssuerStateRegistration, issuerCityRegistration: businessLines.proposalIssuerCityRegistration, issuerWebsite: businessLines.proposalIssuerWebsite, issuerTaxId: businessLines.proposalIssuerTaxId, issuerEmail: businessLines.proposalIssuerEmail, issuerPhone: businessLines.proposalIssuerPhone, issuerAddress: businessLines.proposalIssuerAddress, logoStorageKey: businessLines.proposalLogoStorageKey, logoMimeType: businessLines.proposalLogoMimeType }).from(businessLines)
+      .where(and(eq(businessLines.id, businessLineId), eq(businessLines.organizationId, organizationId))).limit(1);
+    return line ? new BusinessLineProposalProfileDto(line.issuerName, line.issuerRepresentative, line.issuerRepresentativeTaxId, line.issuerStateRegistration, line.issuerCityRegistration, line.issuerWebsite, line.issuerTaxId, line.issuerEmail, line.issuerPhone, line.issuerAddress, Boolean(line.logoStorageKey), line.logoMimeType) : null;
+  }
+
+  async proposalLogo(organizationId: string, businessLineId: string) {
+    const [line] = await database.select({ storageKey: businessLines.proposalLogoStorageKey, mimeType: businessLines.proposalLogoMimeType }).from(businessLines)
+      .where(and(eq(businessLines.id, businessLineId), eq(businessLines.organizationId, organizationId))).limit(1);
+    return line?.storageKey && line.mimeType ? { storageKey: line.storageKey, mimeType: line.mimeType } : null;
+  }
+
+  async setProposalLogo(input: { organizationId: string; businessLineId: string; actorUserId: string; storageKey: string; mimeType: string; correlationId?: string | null }): Promise<'not_found' | 'archived' | 'updated'> {
+    return database.transaction(async (transaction) => {
+      const [line] = await transaction.select({ status: businessLines.status }).from(businessLines).where(and(eq(businessLines.id, input.businessLineId), eq(businessLines.organizationId, input.organizationId))).for('update').limit(1);
+      if (!line) return 'not_found';
+      if (line.status === 'archived') return 'archived';
+      await transaction.update(businessLines).set({ proposalLogoStorageKey: input.storageKey, proposalLogoMimeType: input.mimeType, updatedAt: new Date() }).where(and(eq(businessLines.id, input.businessLineId), eq(businessLines.organizationId, input.organizationId)));
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: 'business_line.proposal_logo_updated', entityType: 'business_line', entityId: input.businessLineId, correlationId: input.correlationId, beforeState: { configured: true }, afterState: { configured: true, mimeType: input.mimeType } });
+      return 'updated';
+    });
+  }
+
+  async clearProposalLogo(input: { organizationId: string; businessLineId: string; actorUserId: string; correlationId?: string | null }): Promise<'not_found' | 'archived' | string | null> {
+    return database.transaction(async (transaction) => {
+      const [line] = await transaction.select({ status: businessLines.status, storageKey: businessLines.proposalLogoStorageKey }).from(businessLines).where(and(eq(businessLines.id, input.businessLineId), eq(businessLines.organizationId, input.organizationId))).for('update').limit(1);
+      if (!line) return 'not_found';
+      if (line.status === 'archived') return 'archived';
+      if (line.storageKey) {
+        await transaction.update(businessLines).set({ proposalLogoStorageKey: null, proposalLogoMimeType: null, updatedAt: new Date() }).where(and(eq(businessLines.id, input.businessLineId), eq(businessLines.organizationId, input.organizationId)));
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: 'business_line.proposal_logo_removed', entityType: 'business_line', entityId: input.businessLineId, correlationId: input.correlationId, beforeState: { configured: true }, afterState: { configured: false } });
+      }
+      return line.storageKey;
+    });
+  }
+
+  async updateProposalProfile(input: { organizationId: string; businessLineId: string; actorUserId: string; profile: UpdateBusinessLineProposalProfileDto; correlationId?: string | null }): Promise<BusinessLineProposalProfileDto | 'not_found' | 'archived'> {
+    return database.transaction(async (transaction) => {
+      const [line] = await transaction.select({ id: businessLines.id, status: businessLines.status, proposalIssuerName: businessLines.proposalIssuerName, proposalIssuerRepresentative: businessLines.proposalIssuerRepresentative, proposalIssuerRepresentativeTaxId: businessLines.proposalIssuerRepresentativeTaxId, proposalIssuerStateRegistration: businessLines.proposalIssuerStateRegistration, proposalIssuerCityRegistration: businessLines.proposalIssuerCityRegistration, proposalIssuerWebsite: businessLines.proposalIssuerWebsite, proposalIssuerTaxId: businessLines.proposalIssuerTaxId, proposalIssuerEmail: businessLines.proposalIssuerEmail, proposalIssuerPhone: businessLines.proposalIssuerPhone, proposalIssuerAddress: businessLines.proposalIssuerAddress }).from(businessLines)
+        .where(and(eq(businessLines.id, input.businessLineId), eq(businessLines.organizationId, input.organizationId))).for('update').limit(1);
+      if (!line) return 'not_found';
+      if (line.status === 'archived') return 'archived';
+      const after = {
+        proposalIssuerName: input.profile.issuerName ?? null,
+        proposalIssuerRepresentative: input.profile.issuerRepresentative ?? null,
+        proposalIssuerRepresentativeTaxId: input.profile.issuerRepresentativeTaxId ?? null,
+        proposalIssuerStateRegistration: input.profile.issuerStateRegistration ?? null,
+        proposalIssuerCityRegistration: input.profile.issuerCityRegistration ?? null,
+        proposalIssuerWebsite: input.profile.issuerWebsite ?? null,
+        proposalIssuerTaxId: input.profile.issuerTaxId ?? null,
+        proposalIssuerEmail: input.profile.issuerEmail ?? null,
+        proposalIssuerPhone: input.profile.issuerPhone ?? null,
+        proposalIssuerAddress: input.profile.issuerAddress ?? null,
+      };
+      const before = { proposalIssuerName: line.proposalIssuerName, proposalIssuerRepresentative: line.proposalIssuerRepresentative, proposalIssuerRepresentativeTaxId: line.proposalIssuerRepresentativeTaxId, proposalIssuerStateRegistration: line.proposalIssuerStateRegistration, proposalIssuerCityRegistration: line.proposalIssuerCityRegistration, proposalIssuerWebsite: line.proposalIssuerWebsite, proposalIssuerTaxId: line.proposalIssuerTaxId, proposalIssuerEmail: line.proposalIssuerEmail, proposalIssuerPhone: line.proposalIssuerPhone, proposalIssuerAddress: line.proposalIssuerAddress };
+      const changedFields = Object.keys(after).filter((key) => before[key as keyof typeof before] !== after[key as keyof typeof after]);
+      const [updated] = await transaction.update(businessLines).set({ ...after, updatedAt: new Date() })
+        .where(and(eq(businessLines.id, input.businessLineId), eq(businessLines.organizationId, input.organizationId))).returning();
+      if (!updated) return 'not_found';
+      if (changedFields.length > 0) await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: 'business_line.proposal_profile_updated', entityType: 'business_line', entityId: input.businessLineId, correlationId: input.correlationId, beforeState: { configured: Object.values(before).some(Boolean) }, afterState: { configured: Object.values(after).some(Boolean), changedFields } });
+      return new BusinessLineProposalProfileDto(updated.proposalIssuerName, updated.proposalIssuerRepresentative, updated.proposalIssuerRepresentativeTaxId, updated.proposalIssuerStateRegistration, updated.proposalIssuerCityRegistration, updated.proposalIssuerWebsite, updated.proposalIssuerTaxId, updated.proposalIssuerEmail, updated.proposalIssuerPhone, updated.proposalIssuerAddress, Boolean(updated.proposalLogoStorageKey), updated.proposalLogoMimeType);
+    });
+  }
+
   async list(organizationId: string, userId: string, canManage: boolean): Promise<BusinessLineListDto> {
     const memberCount = count(businessLineMembers.memberId).mapWith(Number);
     const query = database.select({ id: businessLines.id, name: businessLines.name, slug: businessLines.slug, description: businessLines.description, status: businessLines.status, isDefault: businessLines.isDefault, memberCount, createdAt: businessLines.createdAt })

@@ -1,0 +1,10 @@
+ALTER TABLE "business_lines" ADD COLUMN "proposal_issuer_representative" text;--> statement-breakpoint
+ALTER TABLE "business_lines" ADD COLUMN "proposal_issuer_representative_tax_id" text;--> statement-breakpoint
+ALTER TABLE "business_lines" ADD COLUMN "proposal_issuer_state_registration" text;--> statement-breakpoint
+ALTER TABLE "business_lines" ADD COLUMN "proposal_issuer_city_registration" text;--> statement-breakpoint
+ALTER TABLE "business_lines" ADD COLUMN "proposal_issuer_website" text;--> statement-breakpoint
+ALTER TABLE "business_lines" ADD CONSTRAINT "business_lines_proposal_issuer_representative_length_check" CHECK ("business_lines"."proposal_issuer_representative" is null or length("business_lines"."proposal_issuer_representative") <= 160);--> statement-breakpoint
+ALTER TABLE "business_lines" ADD CONSTRAINT "business_lines_proposal_issuer_representative_tax_id_length_check" CHECK ("business_lines"."proposal_issuer_representative_tax_id" is null or length("business_lines"."proposal_issuer_representative_tax_id") <= 40);--> statement-breakpoint
+ALTER TABLE "business_lines" ADD CONSTRAINT "business_lines_proposal_issuer_state_registration_length_check" CHECK ("business_lines"."proposal_issuer_state_registration" is null or length("business_lines"."proposal_issuer_state_registration") <= 40);--> statement-breakpoint
+ALTER TABLE "business_lines" ADD CONSTRAINT "business_lines_proposal_issuer_city_registration_length_check" CHECK ("business_lines"."proposal_issuer_city_registration" is null or length("business_lines"."proposal_issuer_city_registration") <= 40);--> statement-breakpoint
+ALTER TABLE "business_lines" ADD CONSTRAINT "business_lines_proposal_issuer_website_length_check" CHECK ("business_lines"."proposal_issuer_website" is null or length("business_lines"."proposal_issuer_website") <= 254);

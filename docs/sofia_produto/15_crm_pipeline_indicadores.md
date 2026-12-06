@@ -65,7 +65,7 @@ Se qualquer limite for alterado, atualizar simultaneamente o schema Zod/backend,
 | Leads por estado | Contagem atual de leads por status | Retrato atual no escopo; não filtrar pelo período de criação. |
 | Tendência diária | Leads/oportunidades por criação; ganhos/perdas por data real de fechamento | Dias de operação em `America/Sao_Paulo`. Não é conversão da mesma população. |
 | Coorte de leads | Leads criados por dia como denominador; transições para resposta/SDR e oportunidade observadas até o fim do período | Coortes recentes têm menos tempo de acompanhamento. Conversões posteriores ao fim do período não entram. |
-| Desempenho por responsável | Carteira atual e ganhos/perdas fechados no período, agrupados pelo owner atual | Limitação: transferência de owner após o fechamento pode deslocar retrospectivamente a atribuição. |
+| Desempenho por responsável | Carteira atual e ganhos/perdas fechados no período, agrupados pelo owner atual | A API bloqueia transferência de oportunidades terminais; portanto, no fluxo normal, o owner atual é o owner no fechamento. Se essa regra mudar, será necessário preservar atribuição histórica antes de permitir transferência pós-fechamento. |
 | Handoff até primeira atividade | Média entre aceite e primeira call/meeting/email/message posterior registrada manualmente ou mensagem outbound humana com entrega reconhecida | Não mede tempo até resposta do lead nem garante que toda atividade externa tenha sido capturada. Mostra aceitos, com atividade e pendentes. |
 
 Cada painel deve manter visível se apresenta **retrato atual** ou **eventos dentro do período**, além da linha de negócio, moeda e horário de atualização. Valores zero, indisponíveis e sem preço não podem ser tratados como equivalentes.
@@ -78,13 +78,12 @@ Cada painel deve manter visível se apresenta **retrato atual** ou **eventos den
 
 ### Próximos itens
 
-1. **Histórico de owner para métricas:** registrar owner no fechamento ou eventos de ownership com tempo efetivo; só depois definir crédito de fechamento e comparação entre vendedores.
-2. **Decidir cardinalidade comercial:** validar se um lead representa uma tentativa que pode gerar vários negócios. Se sim, planejar migração compatível para remover unicidade sem duplicar oportunidades existentes; não remover a constraint sem dedupe e regra de reconciliação.
-3. **Timeline comercial unificada:** agregar tarefas, atividades, propostas, eventos da conversa e handoffs por conta/oportunidade, mantendo cada fonte identificável e sem duplicar eventos.
-4. **Drill-down dos indicadores:** cada número abre os registros que o compõem com os mesmos filtros e autorização do relatório. Exibir fórmula, população/denominador, período, escopo e moeda.
-5. **Política de envelhecimento:** tornar o limite de sete dias uma configuração versionada por pipeline/etapa, mantendo padrão de sete dias até existir política explícita.
-6. **Janela dos relatórios:** medir volume/latência real antes de impor duração máxima; adicionar agregações por período maior apenas com definição de calendário e retenção.
-7. **Erros de IA no Inbox:** manter falha tipada e não transformar erro do provider em erro genérico 500; preservar resumo manual e diagnóstico redigido.
+1. **Timeline comercial unificada:** agregar tarefas, atividades, propostas, eventos da conversa e handoffs por conta/oportunidade, mantendo cada fonte identificável e sem duplicar eventos.
+2. **Drill-down dos indicadores:** cada número abre os registros que o compõem com os mesmos filtros e autorização do relatório. Exibir fórmula, população/denominador, período, escopo e moeda.
+3. **Política de envelhecimento:** tornar o limite de sete dias uma configuração versionada por pipeline/etapa, mantendo padrão de sete dias até existir política explícita.
+4. **Janela dos relatórios:** medir volume/latência real antes de impor duração máxima; adicionar agregações por período maior apenas com definição de calendário e retenção.
+5. **Histórico de owner se a regra mudar:** atualmente transferências pós-fechamento são bloqueadas. Se forem permitidas no futuro, registrar owner no fechamento/eventos com tempo efetivo antes de mudar a regra.
+6. **Erros de IA no Inbox:** manter falha tipada e não transformar erro do provider em erro genérico 500; preservar resumo manual e diagnóstico redigido.
 
 ## 6. Critérios de aceitação para evolução
 

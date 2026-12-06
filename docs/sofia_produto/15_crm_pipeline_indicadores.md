@@ -61,7 +61,7 @@ Se qualquer limite for alterado, atualizar simultaneamente o schema Zod/backend,
 | Previsão | Soma do valor aberto por categoria (`pipeline`, `best_case`, `commit`, `omitted`) e moeda, quando a data estimada cai no período | Não ponderada por probabilidade; valores permanecem separados por moeda. |
 | Ganhos/perdas e taxa de ganho | Fechamentos com data real no período; taxa = ganhos / (ganhos + perdas) | Só decisões fechadas entram no denominador. Mostra o resultado da janela, não conversão de uma coorte. |
 | Aging da etapa | Hoje menos `stage_changed_at`, agrupado em 0–7, 8–14, 15–30 e >30 dias | Só oportunidades abertas; retrato atual, independente do período de fechamento selecionado. |
-| Sem próxima ação / vencida | Aberta com prazo nulo / aberta com prazo anterior a agora | São contagens de negócios distintos. A soma não inclui “paradas”, que é outro sinal. |
+| Pendências operacionais | Oportunidades abertas sem próxima ação + oportunidades abertas vencidas; taxa = essa soma / carteira aberta atual | Os grupos são disjuntos porque prazo nulo não pode estar vencido. Mostra quantidade e taxa da carteira; a soma não é uma contagem histórica de risco. “Paradas” é outro sinal. |
 | Leads por estado | Contagem atual de leads por status | Retrato atual no escopo; não filtrar pelo período de criação. |
 | Tendência diária | Leads/oportunidades por criação; ganhos/perdas por data real de fechamento | Dias de operação em `America/Sao_Paulo`. Não é conversão da mesma população. |
 | Coorte de leads | Leads criados por dia como denominador; transições para resposta/SDR e oportunidade observadas até o fim do período | Coortes recentes têm menos tempo de acompanhamento. Conversões posteriores ao fim do período não entram. |

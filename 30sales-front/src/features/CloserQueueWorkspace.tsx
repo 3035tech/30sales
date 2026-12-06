@@ -39,53 +39,66 @@ function CloserEventActions({ event, assignees, acceptingId, eventAssignId, even
 }
 
 async function listAllOwnedOpportunities(businessLineId?: string): Promise<OpportunityDto[]> {
-  const pageSize = 100; const maxPages = 20
-  const firstPage = await api.opportunities.list({ businessLineId, view: 'mine', limit: pageSize, offset: 0 })
-  const pages: OpportunityPage[] = [firstPage]
-  for (let offset = pageSize; pages.length < maxPages && pages[pages.length - 1].length === pageSize; offset += pageSize) {
-    pages.push(await api.opportunities.list({ businessLineId, view: 'mine', limit: pageSize, offset }))
+  const pageSize = 100; const maxPages = 20; const batchSize = 4
+  const pages: OpportunityPage[] = []
+  for (let page = 0; page < maxPages; page += batchSize) {
+    const batch = await Promise.all(Array.from({ length: Math.min(batchSize, maxPages - page) }, (_, index) => api.opportunities.list({ businessLineId, view: 'mine', limit: pageSize, offset: (page + index) * pageSize })))
+    pages.push(...batch)
+    if (batch.some((result) => result.length < pageSize)) break
   }
   return pages.flat()
 }
 
 async function listAllHandoffs(status: HandoffDto['status'], businessLineId?: string): Promise<HandoffDto[]> {
-  const pageSize = 100; const maxPages = 20
+  const pageSize = 100; const maxPages = 20; const batchSize = 4
   const records: HandoffDto[] = []
-  for (let offset = 0, page = 0; page < maxPages; offset += pageSize, page++) {
-    const result = await api.handoffs.list(status, { businessLineId, limit: pageSize, offset })
-    records.push(...result)
-    if (result.length < pageSize) return records
+  for (let page = 0; page < maxPages; page += batchSize) {
+    const batch = await Promise.all(Array.from({ length: Math.min(batchSize, maxPages - page) }, (_, index) => api.handoffs.list(status, { businessLineId, limit: pageSize, offset: (page + index) * pageSize })))
+    records.push(...batch.flat())
+    if (batch.some((result) => result.length < pageSize)) return records
   }
   return records
 }
 
 async function listAllCloserEvents(businessLineId?: string): Promise<CloserEventDto[]> {
-  const pageSize = 100
+  const pageSize = 100; const batchSize = 4
   const events: CloserEventDto[] = []
-  for (let offset = 0; ; offset += pageSize) {
-    const page = await api.closerEvents.list({ businessLineId, limit: pageSize, offset })
-    events.push(...page.data)
-    if (!page.pagination.hasNextPage) return events
+  for (let offset = 0; ; offset += pageSize * batchSize) {
+    const firstPage = await api.closerEvents.list({ businessLineId, limit: pageSize, offset })
+    events.push(...firstPage.data)
+    if (!firstPage.pagination.hasNextPage) return events
+    const pageCount = Math.min(batchSize - 1, Math.ceil((firstPage.pagination.total - offset - pageSize) / pageSize))
+    const batch = await Promise.all(Array.from({ length: pageCount }, (_, index) => api.closerEvents.list({ businessLineId, limit: pageSize, offset: offset + pageSize * (index + 1) })))
+    events.push(...batch.flatMap((page) => page.data))
+    if (batch.some((page) => !page.pagination.hasNextPage)) return events
   }
 }
 
 async function listAllOpenTasks(businessLineId?: string): Promise<TaskDto[]> {
-  const pageSize = 100
+  const pageSize = 100; const batchSize = 4
   const tasks: TaskDto[] = []
-  for (let offset = 0; ; offset += pageSize) {
-    const page = await api.tasks.listPage({ businessLineId, status: 'open', sortBy: 'dueAt', sortDirection: 'asc', limit: pageSize, offset })
-    tasks.push(...page.data)
-    if (!page.pagination.hasNextPage) return tasks
+  for (let offset = 0; ; offset += pageSize * batchSize) {
+    const firstPage = await api.tasks.listPage({ businessLineId, status: 'open', sortBy: 'dueAt', sortDirection: 'asc', limit: pageSize, offset })
+    tasks.push(...firstPage.data)
+    if (!firstPage.pagination.hasNextPage) return tasks
+    const pageCount = Math.min(batchSize - 1, Math.ceil((firstPage.pagination.total - offset - pageSize) / pageSize))
+    const batch = await Promise.all(Array.from({ length: pageCount }, (_, index) => api.tasks.listPage({ businessLineId, status: 'open', sortBy: 'dueAt', sortDirection: 'asc', limit: pageSize, offset: offset + pageSize * (index + 1) })))
+    tasks.push(...batch.flatMap((page) => page.data))
+    if (batch.some((page) => !page.pagination.hasNextPage)) return tasks
   }
 }
 
 async function listAllUnreadActiveConversations(businessLineId?: string): Promise<ConversationDto[]> {
-  const pageSize = 100
+  const pageSize = 100; const batchSize = 4
   const conversations: ConversationDto[] = []
-  for (let offset = 0; ; offset += pageSize) {
-    const page = await api.inbox.conversations({ businessLineId, unreadOnly: true, limit: pageSize, offset })
-    conversations.push(...page.data)
-    if (!page.pagination.hasNextPage) return conversations.filter((conversation) => ACTIVE_CONVERSATION_STATUSES.some((status) => status === conversation.status))
+  for (let offset = 0; ; offset += pageSize * batchSize) {
+    const firstPage = await api.inbox.conversations({ businessLineId, unreadOnly: true, limit: pageSize, offset })
+    conversations.push(...firstPage.data)
+    if (!firstPage.pagination.hasNextPage) return conversations.filter((conversation) => ACTIVE_CONVERSATION_STATUSES.some((status) => status === conversation.status))
+    const pageCount = Math.min(batchSize - 1, Math.ceil((firstPage.pagination.total - offset - pageSize) / pageSize))
+    const batch = await Promise.all(Array.from({ length: pageCount }, (_, index) => api.inbox.conversations({ businessLineId, unreadOnly: true, limit: pageSize, offset: offset + pageSize * (index + 1) })))
+    conversations.push(...batch.flatMap((page) => page.data))
+    if (batch.some((page) => !page.pagination.hasNextPage)) return conversations.filter((conversation) => ACTIVE_CONVERSATION_STATUSES.some((status) => status === conversation.status))
   }
 }
 

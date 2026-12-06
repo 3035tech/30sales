@@ -1,5 +1,11 @@
 # Revisão CRM, pipeline e indicadores — 06/12/2026
 
+## Otimização da Central do closer — 06/12/2026
+
+- A busca de oportunidades, handoffs, eventos, tarefas e conversas não lidas ainda combina todos os registros no navegador, mas as páginas de cada fonte agora são carregadas em blocos de até quatro chamadas concorrentes, mantendo os limites, filtros, ordenação, contagens e deduplicação atuais. Isso reduz a espera sequencial nas contas com muitas páginas; não reduz o volume total transferido e não substitui o próximo passo de endpoint agregado/paginado no backend.
+- Build de produção do frontend passou; `git diff --check` passou. Vite ainda avisa chunks acima de 500 kB. Sem testes automatizados, commit, push ou deploy.
+- Próximo: desenhar consulta agregada/paginada tenant-scoped que una as fontes sem truncar totais, preservando acesso por linha e as ações atuais; medir latência/volume antes de adicionar índices ou cache. Redis já existe como armazenamento secundário Better Auth; PostgreSQL continua persistindo sessões.
+
 ## Template padrão de proposta por linha — 06/12/2026
 
 - A edição do modelo padrão está fora da oportunidade: **Configuração → Linhas de negócio → selecionar uma linha → Propostas**. A aba também mantém perfil do emissor e logo. Gestão pode carregar o modelo atual e publicar nova versão imutável (documento rich text até 40 KiB); closer com acesso à oportunidade carrega a versão da linha e pode personalizar a cópia comercial sem alterar o modelo.

@@ -79,7 +79,7 @@ Cada painel deve manter visível se apresenta **retrato atual** ou **eventos den
 
 ### Próximos itens
 
-1. **Timeline comercial unificada:** tarefas recentes do lead vinculado à oportunidade já aparecem na timeline, identificadas como tarefas do lead e limitadas às 50 mais recentes. Não são incluídas notas de conclusão nem resumo de conversa. Ainda falta agregar propostas, eventos da conversa e handoffs por conta/oportunidade sem duplicar eventos.
+1. **Timeline comercial unificada:** tarefas recentes do lead vinculado à oportunidade já aparecem na timeline, identificadas como tarefas do lead e limitadas às 50 mais recentes. Não são incluídas notas de conclusão nem resumo de conversa. As versões de proposta enviadas também aparecem com valor/moeda, modelo de cobrança, data e autor; o PDF permanece para download na aba Propostas. Ainda falta agregar eventos da conversa e handoffs por conta/oportunidade sem duplicar eventos.
 2. **Drill-down dos indicadores:** completar o detalhe das faixas de aging e dos demais números com os registros que os compõem e os mesmos filtros/autorização do relatório. Exibir fórmula, população/denominador, período, escopo e moeda.
 3. **Política de envelhecimento:** tornar o limite de sete dias uma configuração versionada por pipeline/etapa, mantendo padrão de sete dias até existir política explícita.
 4. **Janela dos relatórios:** medir volume/latência real antes de impor duração máxima; adicionar agregações por período maior apenas com definição de calendário e retenção.

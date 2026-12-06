@@ -59,6 +59,10 @@ export class OpportunitiesController {
   history(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) {
     return this.opportunitiesService.history(request, opportunityId);
   }
+  @Get(':id/timeline-tasks')
+  timelineTasks(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) {
+    return this.opportunitiesService.timelineTasks(request, opportunityId);
+  }
   @Get(':id/conversation-contexts')
   conversationContexts(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) {
     return this.opportunitiesService.conversationContexts(request, opportunityId);

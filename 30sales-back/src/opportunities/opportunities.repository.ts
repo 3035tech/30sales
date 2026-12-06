@@ -4,12 +4,13 @@ import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
 import { accounts, activities, auditEvents, businessLineMembers, businessLines, leads, opportunities, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
 import { member, user } from '../db/auth-schema';
-import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto } from './opportunities.dto';
+import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto } from './opportunities.dto';
 import { ORGANIZATION_CLOSER_ROLES } from '../auth/authorization.constants';
 import { TERMINAL_OPPORTUNITY_STAGES } from './opportunities.constants';
 
 const owner = alias(user, 'opportunity_owner');
 const taskOwner = alias(user, 'opportunity_task_owner');
+const taskCreator = alias(user, 'opportunity_task_creator');
 const creator = alias(user, 'opportunity_creator');
 const historyActor = alias(user, 'opportunity_history_actor');
 const customStage = alias(pipelineStages, 'opportunity_custom_stage');
@@ -420,5 +421,14 @@ export class OpportunitiesRepository {
       .leftJoin(toCustomStage, and(eq(toCustomStage.organizationId, opportunityStageHistory.organizationId), eq(toCustomStage.key, opportunityStageHistory.toPipelineStageKey)))
       .where(and(eq(opportunityStageHistory.organizationId, input.organizationId), eq(opportunityStageHistory.opportunityId, input.opportunityId), input.canManageAll ? undefined : and(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId)))).orderBy(desc(opportunityStageHistory.occurredAt));
     return rows.map((row) => new OpportunityHistoryRecordDto(row.id, row.fromStage, row.fromPipelineStageKey, row.fromPipelineStageName, row.toStage, row.toPipelineStageKey, row.toPipelineStageName, row.actorName, row.reason, row.occurredAt.toISOString()));
+  }
+  async timelineTasks(input: OpportunityRepositoryHistoryDto): Promise<OpportunityTimelineTaskDto[]> {
+    const rows = await database.select({ id: tasks.id, title: tasks.title, type: tasks.type, status: tasks.status, dueAt: tasks.dueAt, completedAt: tasks.completedAt, createdAt: tasks.createdAt, actorName: taskCreator.name })
+      .from(tasks)
+      .innerJoin(opportunities, and(eq(opportunities.organizationId, tasks.organizationId), eq(opportunities.leadId, tasks.leadId)))
+      .innerJoin(taskCreator, eq(taskCreator.id, tasks.createdByUserId))
+      .where(and(eq(tasks.organizationId, input.organizationId), eq(opportunities.id, input.opportunityId), input.canManageAll ? undefined : and(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId))))
+      .orderBy(desc(tasks.createdAt), desc(tasks.id)).limit(50);
+    return rows.map((row) => new OpportunityTimelineTaskDto(row.id, row.title, row.type, row.status, row.dueAt.toISOString(), row.completedAt?.toISOString() ?? null, row.createdAt.toISOString(), row.actorName));
   }
 }

@@ -1,6 +1,6 @@
 import { request, requestBlob } from '../request';
 import { z } from 'zod';
-import { type ActivityType, type OpportunityStage, activitySchema, opportunityAssigneeSchema, opportunityCommitmentSchema, opportunityConversationContextSchema, opportunityHistorySchema, opportunityPageSchema, opportunityPipelineSummarySchema, opportunityProposalSchema, opportunitySchema, pipelineStagesSchema, pipelinesSchema } from '../contracts';
+import { type ActivityType, type OpportunityStage, activitySchema, opportunityAssigneeSchema, opportunityCommitmentSchema, opportunityConversationContextSchema, opportunityHistorySchema, opportunityTimelineTaskSchema, opportunityPageSchema, opportunityPipelineSummarySchema, opportunityProposalSchema, opportunitySchema, pipelineStagesSchema, pipelinesSchema } from '../contracts';
 
 
 export const opportunitiesApi = {
@@ -87,6 +87,7 @@ export const opportunitiesApi = {
     transition: (id: string, input: { expectedPipelineId: string; pipelineId: string; expectedStage: OpportunityStage; expectedPipelineStageKey?: string; stage: OpportunityStage; pipelineStageKey?: string; reason?: string; nextAction?: string; nextActionAt?: string; amount?: string; currency?: string; closedAt?: string; estimatedCloseDate?: string | null; forecastCategory?: "pipeline" | "best_case" | "commit" | "omitted"; lossReasonCategory?: "timing" | "competitor" | "price" | "fit" | "priority" | "product" | "no_decision_maker" | "no_response" | "other"; lossReason?: string }) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/stage`, opportunitySchema, { method: 'PATCH', body: JSON.stringify(input) }),
     updateNextAction: (id: string, input: { expectedUpdatedAt: string; nextAction: string; nextActionAt: string }) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/next-action`, z.object({ updated: z.literal(true) }), { method: 'PATCH', body: JSON.stringify(input) }),
     history: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/history`, z.array(opportunityHistorySchema)),
+    timelineTasks: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/timeline-tasks`, z.array(opportunityTimelineTaskSchema)),
     conversationContexts: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/conversation-contexts`, z.array(opportunityConversationContextSchema)),
     commitments: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/commitments`, z.array(opportunityCommitmentSchema)),
     activities: {

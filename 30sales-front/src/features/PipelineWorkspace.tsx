@@ -9,7 +9,7 @@ import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
-import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityPipelineSummaryDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto } from '../lib/api'
+import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityPipelineSummaryDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto } from '../lib/api'
 import { dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey, operationDayBoundary } from '../lib/dateTime'
 import './Pipeline.css'
 import './ActivityTimeline.css'
@@ -347,6 +347,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const [pendingDropKey, setPendingDropKey] = useState<string | null>(null)
   const [history, setHistory] = useState<OpportunityHistoryDto[] | null>(null)
   const [activities, setActivities] = useState<ActivityDto[] | null>(null)
+  const [timelineTasks, setTimelineTasks] = useState<OpportunityTimelineTaskDto[] | null>(null)
   const [activityToDelete, setActivityToDelete] = useState<ActivityDto | null>(null)
   const [activityDeleting, setActivityDeleting] = useState(false)
   const [timelineLoading, setTimelineLoading] = useState(false)
@@ -417,17 +418,17 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     finally { setSaving(false) }
   }
   const loadTimeline = useCallback(async () => {
-    if ((history !== null && activities !== null) || timelineLoading) return
+    if ((history !== null && activities !== null && timelineTasks !== null) || timelineLoading) return
     setTimelineLoading(true); setTimelineError(false)
     try {
-      const [stageHistory, activityList] = await Promise.all([api.opportunities.history(opportunity.id), api.opportunities.activities.list(opportunity.id)])
-      setHistory(stageHistory); setActivities(activityList)
+      const [stageHistory, activityList, taskList] = await Promise.all([api.opportunities.history(opportunity.id), api.opportunities.activities.list(opportunity.id), api.opportunities.timelineTasks(opportunity.id)])
+      setHistory(stageHistory); setActivities(activityList); setTimelineTasks(taskList)
     } catch { setTimelineError(true) }
     finally { setTimelineLoading(false) }
-  }, [activities, history, opportunity.id, timelineLoading])
+  }, [activities, history, opportunity.id, timelineLoading, timelineTasks])
   useEffect(() => {
-    if (open && activeTab === OPPORTUNITY_MODAL_TAB.history && (history === null || activities === null) && !timelineLoading && !timelineError) void loadTimeline()
-  }, [activeTab, activities, history, loadTimeline, open, timelineError, timelineLoading])
+    if (open && activeTab === OPPORTUNITY_MODAL_TAB.history && (history === null || activities === null || timelineTasks === null) && !timelineLoading && !timelineError) void loadTimeline()
+  }, [activeTab, activities, history, timelineTasks, loadTimeline, open, timelineError, timelineLoading])
   const openActivityForm = () => {
     setQuickActivityMode(false)
     setActiveTab(OPPORTUNITY_MODAL_TAB.history)
@@ -505,6 +506,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const timeline = [
     ...(activities ?? []).map((item) => ({ ...item, kind: 'activity' as const, timestamp: item.occurredAt })),
     ...(history ?? []).map((item) => ({ ...item, kind: 'stage' as const, timestamp: item.occurredAt })),
+    ...(timelineTasks ?? []).map((item) => ({ ...item, kind: 'task' as const, timestamp: item.createdAt })),
   ].sort((left, right) => new Date(right.timestamp).getTime() - new Date(left.timestamp).getTime())
   const measureTimelineRail = useCallback(() => {
     const list = timelineListRef.current
@@ -626,8 +628,8 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
         <ol ref={timelineListRef} className="opportunity-history opportunity-visual-timeline">{timeline.map((item, index) => {
         const itemDay = operationDateKey(item.timestamp)
         const previousDay = index > 0 ? operationDateKey(timeline[index - 1].timestamp) : null
-        const title = item.kind === 'stage' ? item.fromStage ? `${item.fromStage === 'custom' ? displayValue(item.fromPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.fromStage}`)} → ${item.toStage === 'custom' ? displayValue(item.toPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.toStage}`)}` : t('pipeline.opportunityCreated') : `${t(`activityTypes.${item.type}`)}${displayValue(item.subject) ? ` · ${displayValue(item.subject)}` : ''}`
-        const details = displayValue(item.kind === 'stage' ? item.reason : item.details)
+        const title = item.kind === 'stage' ? item.fromStage ? `${item.fromStage === 'custom' ? displayValue(item.fromPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.fromStage}`)} → ${item.toStage === 'custom' ? displayValue(item.toPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.toStage}`)}` : t('pipeline.opportunityCreated') : item.kind === 'task' ? `${t('tasks.lead')} · ${item.title}` : `${t(`activityTypes.${item.type}`)}${displayValue(item.subject) ? ` · ${displayValue(item.subject)}` : ''}`
+        const details = displayValue(item.kind === 'stage' ? item.reason : item.kind === 'task' ? `${item.status === 'open' ? t('tasks.openStatus') : item.status === 'completed' ? t('taskCompletion.results.completed') : t('tasks.status.cancelled')} · ${t('tasks.dueAt')}: ${formatDate(item.dueAt)}` : item.details)
         const actorName = displayValue(item.actorName) ?? t('pipeline.unknownCreator')
         const result = item.kind === 'activity' ? displayValue(item.result) : null
         return <Fragment key={`${item.kind}-${item.id}`}>{itemDay !== previousDay && <li className="opportunity-history-date" role="presentation"><span>{formatOperationDateTime(item.timestamp, i18n.language, { dateStyle: 'full' })}</span></li>}<li className={`timeline-event timeline-event-${item.kind}`}><span className="timeline-marker" aria-hidden="true"/><span>{title}</span>{item.kind === 'activity' && opportunity.canUpdate && <IconButton className="pipeline-activity-delete" label={t('pipeline.deleteActivity')} disabled={activityDeleting} onClick={() => setActivityToDelete(item)}><Trash2 size={14} aria-hidden="true" /></IconButton>}<small>{actorName} · {formatDate(item.timestamp)}</small>{details && <p>{details}</p>}{result && <p><strong>{t('pipeline.activityResult')}:</strong> {result}</p>}</li></Fragment>

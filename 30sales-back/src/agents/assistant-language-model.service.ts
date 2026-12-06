@@ -187,18 +187,20 @@ export class AssistantLanguageModelService {
   async generateToolResult<T>(input: { model: string; systemPrompt: string; messages: AssistantRuntimeMessageDto[]; tool: { name: string; description: string; strict?: boolean; input_schema: Record<string, unknown> }; resultSchema: z.ZodType<T> }): Promise<{ result: T; usageInputTokens: number | null; usageOutputTokens: number | null; stopReason: AssistantStopReason; latencyMs: number }> {
     if (!env.ANTHROPIC_API_KEY) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_KEY_MISSING', false);
     const startedAt = Date.now();
+    const model = anthropicModelIds[input.model] ?? input.model;
+    const supportsForcedToolChoice = model !== 'claude-haiku-5-5';
     let response: Response;
     try {
       response = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': env.ANTHROPIC_API_KEY },
         body: JSON.stringify({
-          model: anthropicModelIds[input.model] ?? input.model,
+          model,
           max_tokens: 1800,
           ...(input.model === 'claude-haiku-5-5' ? {} : { output_config: { effort: 'low' } }),
           tools: [input.tool],
-          tool_choice: { type: 'tool', name: input.tool.name },
-          system: input.systemPrompt,
+          tool_choice: supportsForcedToolChoice ? { type: 'tool', name: input.tool.name } : { type: 'auto' },
+          system: supportsForcedToolChoice ? input.systemPrompt : `${input.systemPrompt.trim()}\n\nReturn the requested result using the provided tool.`,
           messages: input.messages,
         }),
         signal: AbortSignal.timeout(20000),

@@ -75,11 +75,12 @@ Cada painel deve manter visível se apresenta **retrato atual** ou **eventos den
 ### Concluído neste slice
 
 - As seis contagens das abas de pipeline passam a vir agregadas no endpoint de resumo (`viewCounts`), em vez de disparar seis chamadas de listagem com `limit=1` a cada atualização. A consulta mantém os filtros, tenant e escopo de linha/responsável e preserva as definições atuais de cada aba.
+- O snapshot atual de oportunidades abertas permite navegar para a lista do Pipeline filtrada pela etapa selecionada e pela mesma linha de negócio. O drill-down de aging por faixa permanece pendente: a lista não expõe filtro temporal exato por tempo na etapa.
 
 ### Próximos itens
 
 1. **Timeline comercial unificada:** agregar tarefas, atividades, propostas, eventos da conversa e handoffs por conta/oportunidade, mantendo cada fonte identificável e sem duplicar eventos.
-2. **Drill-down dos indicadores:** cada número abre os registros que o compõem com os mesmos filtros e autorização do relatório. Exibir fórmula, população/denominador, período, escopo e moeda.
+2. **Drill-down dos indicadores:** completar o detalhe das faixas de aging e dos demais números com os registros que os compõem e os mesmos filtros/autorização do relatório. Exibir fórmula, população/denominador, período, escopo e moeda.
 3. **Política de envelhecimento:** tornar o limite de sete dias uma configuração versionada por pipeline/etapa, mantendo padrão de sete dias até existir política explícita.
 4. **Janela dos relatórios:** medir volume/latência real antes de impor duração máxima; adicionar agregações por período maior apenas com definição de calendário e retenção.
 5. **Histórico de owner se a regra mudar:** atualmente transferências pós-fechamento são bloqueadas. Se forem permitidas no futuro, registrar owner no fechamento/eventos com tempo efetivo antes de mudar a regra.

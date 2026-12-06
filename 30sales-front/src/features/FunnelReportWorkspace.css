@@ -10,3 +10,5 @@
 .pipeline-value-table-wrap { max-width: 100%; scrollbar-width: thin; overscroll-behavior-inline: contain; }
 .pipeline-value-table-wrap:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
 .report-risk-drilldowns{display:flex;flex-wrap:wrap;gap:4px}.report-risk-drilldowns .ui-button{min-height:28px;padding:4px 7px;font-size:var(--font-size-xs);white-space:nowrap}.seller-performance-panel tbody td .ui-button{min-height:30px;padding:4px 8px;font-size:var(--font-size-xs)}
+
+.funnel-stage-drilldown{justify-self:start;padding:0;border:0;background:transparent;color:#475569;font:inherit;text-align:left;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px}.funnel-stage-drilldown:hover:not(:disabled){color:#1d4ed8;text-decoration-color:currentColor}.funnel-stage-drilldown:disabled{cursor:default;opacity:1}

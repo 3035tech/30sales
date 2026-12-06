@@ -1,5 +1,7 @@
 # Revisão CRM, pipeline e indicadores — 06/12/2026
 
+- O snapshot de oportunidades abertas por estágio no relatório agora permite abrir o Pipeline com aquela etapa selecionada e a mesma linha de negócio. O atalho usa a listagem existente; autorização continua sendo revalidada no backend. Aging por faixa segue sem drill-down exato, pois a lista ainda não oferece filtro por tempo na etapa.
+
 - Criado `docs/sofia_produto/15_crm_pipeline_indicadores.md`, com mapa das relações atuais (incluindo oportunidade única por lead e tarefas associadas ao lead), funcionalidades, limites de entrada/paginação, dicionário dos KPIs e próximos itens priorizados. Indexado no README do produto.
 - Pipeline agora recebe as seis contagens das abas no resumo agregado, removendo seis chamadas extras de listagem `limit=1` a cada atualização. A agregação preserva filtros e o escopo: perfis sem acesso gerencial continuam restritos à carteira própria/linhas permitidas; não há ampliação de acesso.
 - `npm run build` passou no backend e frontend; `git diff --check` passou. Nenhum teste automatizado foi executado. Sem migration, commit, push ou deploy.

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from './components/ui/WorkspaceState'
 import { Button } from './components/ui/Button'
@@ -38,6 +38,7 @@ const PlatformWorkspace = lazy(() => import('./features/PlatformWorkspace').then
 const BusinessLinesWorkspace = lazy(() => import('./features/BusinessLinesWorkspace').then((module) => ({ default: module.BusinessLinesWorkspace })))
 const PlatformOrganizationPicker = lazy(() => import('./features/PlatformOrganizationPicker').then((module) => ({ default: module.PlatformOrganizationPicker })))
 const LoginWorkspace = lazy(() => import('./features/LoginWorkspace').then((module) => ({ default: module.LoginWorkspace })))
+const UserProfileWorkspace = lazy(() => import('./features/UserProfileWorkspace').then((module) => ({ default: module.UserProfileWorkspace })))
 
 const EMPTY_BUSINESS_LINES: BusinessLineDto[] = []
 export default function App() {
@@ -56,7 +57,7 @@ export default function App() {
   const canUpdateAccountProfile = activeRoles.some((role) => ORGANIZATION_PROFILE_UPDATE_ROLES.some((updateRole) => updateRole === role))
   const activeDefaultPage = activeRoles.map((role) => roleDefaultPages[role]).find((defaultPage) => defaultPage !== undefined) ?? 'home'
   const allowedPages = [...new Set(activeRoles.flatMap((role) => rolePages[role] ?? []))]
-  const canViewPage = (target: Page) => Boolean(current?.platformOrganizationContext || allowedPages.includes(target))
+  const canViewPage = (target: Page) => target === 'profile' || Boolean(current?.platformOrganizationContext || allowedPages.includes(target))
   const canViewCurrentPage = canViewPage(page)
   const breadcrumbItems = page === 'home'
     ? []
@@ -96,11 +97,8 @@ export default function App() {
   const requestNotificationRefreshRef = useRef<() => void>(() => {})
   const requestUnreadConversationRefreshRef = useRef<() => void>(() => {})
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [navigationCollapsed, setNavigationCollapsed] = useState(() => window.localStorage.getItem('30sales-navigation-collapsed') === 'true')
-  const [expandedNavigationGroups, setExpandedNavigationGroups] = useState<Set<NavigationGroup>>(() => {
-    const activeGroup = navigationGroupForPage(page)
-    return activeGroup ? new Set([activeGroup]) : new Set()
-  })
+  const [navigationCollapsed, setNavigationCollapsed] = useState(false)
+  const [expandedNavigationGroups, setExpandedNavigationGroups] = useState<Set<NavigationGroup>>(() => new Set(Object.keys(navigationPageGroups) as NavigationGroup[]))
   const [changingOrganization, setChangingOrganization] = useState(false)
   const [organizationSwitchError, setOrganizationSwitchError] = useState(false)
   const activeBusinessLineId = searchParams.get('businessLineId') ?? ''
@@ -376,7 +374,7 @@ export default function App() {
     <section className="access-card" aria-labelledby="access-title">
       <div className="access-brand"><img src="/brand-kit/logos/logo-default.svg" alt="30Sales" /></div>
       <p className="eyebrow">{t('home.accessEyebrow')}</p>
-      <Suspense fallback={<WorkspaceState kind="loading" compact message={t('common.loading')} />}><LoginWorkspace onError={setError} /></Suspense>
+      <Suspense fallback={<WorkspaceState kind="loading" compact message={t('common.loading')} />}><LoginWorkspace onError={setError} twoFactorChallenge={location.pathname === '/two-factor'} /></Suspense>
       {error !== 'authRequired' && error && <p className="access-error" role="alert">{error}</p>}
     </section>
   </main>
@@ -401,7 +399,7 @@ export default function App() {
   return <main className={`shell${navigationCollapsed ? ' navigation-collapsed' : ''}`}>
     <aside className="rail">
       <div className="rail-brand-row"><div className="brand"><img className="brand-wordmark" src="/brand-kit/logos/logo-default.svg" alt="30Sales" /></div>
-        <Button className="desktop-nav-toggle" type="button" aria-label={t(navigationCollapsed ? 'common.expandSidebar' : 'common.collapseSidebar')} aria-controls="primary-navigation" aria-expanded={!navigationCollapsed} onClick={() => setNavigationCollapsed((collapsed) => { const next = !collapsed; window.localStorage.setItem('30sales-navigation-collapsed', String(next)); return next })}>
+        <Button className="desktop-nav-toggle" type="button" aria-label={t(navigationCollapsed ? 'common.expandSidebar' : 'common.collapseSidebar')} aria-controls="primary-navigation" aria-expanded={!navigationCollapsed} onClick={() => setNavigationCollapsed((collapsed) => !collapsed)}>
           {navigationCollapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
         </Button>
       </div>
@@ -453,6 +451,7 @@ export default function App() {
           </div>
         </div> : null}
       </nav>
+      <Button className={`nav profile-nav ${page === 'profile' ? 'active' : ''}`} type="button" aria-label={t('userProfile.nav')} title={t('userProfile.nav')} aria-current={page === 'profile' ? 'page' : undefined} onClick={() => navigateToPage('profile')}><UserRound size={18} aria-hidden="true" /><span>{t('userProfile.nav')}</span></Button>
       <div className="rail-bottom">
         <span className="avatar">{current?.user.name.slice(0, 1) ?? 'S'}</span>
         <div><strong>{current?.user.name ?? t('common.account')}</strong><small>{current?.user.email ?? t('common.secureAccess')}</small></div>
@@ -503,7 +502,8 @@ export default function App() {
         </section>}
         <div key={page} className="workspace-transition">
         <Suspense fallback={<WorkspaceState kind="loading" compact message={t('common.loading')} />}>
-        {page === 'closerSla' ? <CloserSlaSettingsWorkspace />
+        {page === 'profile' ? <UserProfileWorkspace user={current.user} onUserNameUpdated={(name) => setCurrent((session) => session ? { ...session, user: { ...session.user, name } } : session)} />
+          : page === 'closerSla' ? <CloserSlaSettingsWorkspace />
           : page === 'pipelineStages' ? <PipelineStagesWorkspace onBack={() => navigateToPage('pipeline')} />
           : page === 'team' && current?.activeOrganizationId ? <TeamSettings organizationId={current.activeOrganizationId} canManageTeam={Boolean(current.platformOrganizationContext || activeRoles.some((role) => role === ORGANIZATION_ROLE.owner || role === ORGANIZATION_ROLE.admin))} isSuperAdmin={current.user.platformRole === PLATFORM_ROLE.superAdmin} />
           : page === 'businessLines' && current?.activeOrganizationId ? <BusinessLinesWorkspace organizationId={current.activeOrganizationId} />

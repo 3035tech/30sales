@@ -166,6 +166,27 @@
 @media(max-width:720px){.task-calendar-shell .fc .fc-toolbar-title{font-size:var(--font-size-sm)!important}}
 @media(max-width:480px){.task-calendar-detail dl{grid-template-columns:minmax(0,1fr)}.task-calendar-detail dl>.task-calendar-detail-summary{grid-column:auto}}
 
+/* Tint complete date cells even though FullCalendar puts day classes inside them. */
+.task-calendar-shell .fc .fc-daygrid-day:has(.task-calendar-date--saturday) .fc-daygrid-day-frame{background:#eef6ff!important}
+.task-calendar-shell .fc .fc-daygrid-day:has(.task-calendar-date--sunday) .fc-daygrid-day-frame{background:#f4f1fc!important}
+.task-calendar-shell .fc .fc-daygrid-day:has(.task-calendar-date--holiday) .fc-daygrid-day-frame{background:#fff6d8!important}
+.task-calendar-shell .fc .fc-col-header-cell:has(.task-calendar-date--saturday),.task-calendar-shell .fc .fc-timegrid-col:has(.task-calendar-date--saturday){background:#eef6ff!important}
+.task-calendar-shell .fc .fc-col-header-cell:has(.task-calendar-date--sunday),.task-calendar-shell .fc .fc-timegrid-col:has(.task-calendar-date--sunday){background:#f4f1fc!important}
+.task-calendar-shell .fc .fc-col-header-cell:has(.task-calendar-date--holiday),.task-calendar-shell .fc .fc-timegrid-col:has(.task-calendar-date--holiday){background:#fff6d8!important}
+
+/* Month events share one row, leaving each task easy to scan when a day is busy. */
+.task-calendar-shell .fc .fc-daygrid-event .task-calendar-event-content.is-compact{display:flex;flex-wrap:nowrap;align-items:center;gap:5px;min-width:0;overflow:hidden;white-space:nowrap}
+.task-calendar-shell .fc .fc-daygrid-event .task-calendar-event-content.is-compact .task-calendar-event-time{flex:none;overflow:visible}
+.task-calendar-shell .fc .fc-daygrid-event .task-calendar-event-content.is-compact strong{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-calendar-shell .fc .fc-daygrid-event .task-calendar-event-content.is-compact .task-calendar-event-account{display:block;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.82}
+.task-calendar-shell .fc .task-calendar-event-content,.task-calendar-shell .fc .task-calendar-event-content .task-calendar-event-line{color:inherit!important}
+
+/* Quiet neutral navigation, a soft blue active view, and green for Today. */
+.task-calendar-shell .fc .fc-button-primary{border-color:#d7e0ea!important;background:#fff!important;color:#405268!important}
+.task-calendar-shell .fc .fc-button-primary:hover:not(:disabled){border-color:#b8cde0!important;background:#f5f8fc!important;color:#2b4f72!important}
+.task-calendar-shell .fc .fc-button-primary:not(:disabled).fc-button-active{border-color:#c3d8ed!important;background:#eaf3fc!important;color:#24598a!important}
+.task-calendar-shell .fc .fc-today-button{border-color:#c9e2d2!important;background:#eff8f2!important;color:#176b45!important}
+
 /* Calendar controls follow the app palette; month events stay on one readable line. */
 .task-calendar-shell .fc .fc-button-primary{border:1px solid var(--app-border)!important;border-radius:7px!important;background:var(--app-surface)!important;color:var(--brand-dark)!important;box-shadow:none!important;font-family:var(--brand-ui-font);font-weight:600}
 .task-calendar-shell .fc .fc-button-primary:hover:not(:disabled){border-color:#b8c9da!important;background:#f5f8fb!important;color:var(--brand-dark)!important}

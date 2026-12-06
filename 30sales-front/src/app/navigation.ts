@@ -1,17 +1,19 @@
 import { ORGANIZATION_ROLE } from '../lib/authorizationConstants'
 
-export type Page = 'home' | 'closerQueue' | 'closerSla' | 'pipelineStages' | 'inbox' | 'leads' | 'accounts' | 'channels' | 'assistant' | 'tasks' | 'handoffs' | 'pipeline' | 'reports' | 'audit' | 'imports' | 'team' | 'businessLines'
+export type Page = 'home' | 'closerQueue' | 'closerSla' | 'pipelineStages' | 'inbox' | 'leads' | 'accounts' | 'channels' | 'assistant' | 'tasks' | 'handoffs' | 'pipeline' | 'reports' | 'audit' | 'imports' | 'team' | 'businessLines' | 'profile'
 export const pagePaths: Record<Page, string> = {
   home: '/today', closerQueue: '/closer', closerSla: '/settings/closer-sla', pipelineStages: '/settings/pipeline',
   inbox: '/inbox', leads: '/leads', accounts: '/accounts', channels: '/settings/channels',
   assistant: '/settings/assistant', tasks: '/tasks', handoffs: '/handoffs', pipeline: '/pipeline',
   reports: '/reports/funnel', audit: '/settings/audit', imports: '/settings/imports', team: '/settings/team', businessLines: '/settings/business-lines',
+  profile: '/settings/profile',
 }
 export const pagesByPath: Record<string, Page> = {
   '/today': 'home', '/closer': 'closerQueue', '/settings/closer-sla': 'closerSla', '/settings/pipeline': 'pipelineStages',
   '/inbox': 'inbox', '/leads': 'leads', '/accounts': 'accounts', '/settings/channels': 'channels',
   '/settings/assistant': 'assistant', '/tasks': 'tasks', '/handoffs': 'handoffs', '/pipeline': 'pipeline',
   '/reports/funnel': 'reports', '/settings/audit': 'audit', '/settings/imports': 'imports', '/settings/team': 'team', '/settings/business-lines': 'businessLines',
+  '/settings/profile': 'profile',
 }
 export const navigationPageGroups = {
   daily: ['home', 'tasks'], customers: ['inbox', 'leads', 'accounts'], sales: ['closerQueue', 'handoffs', 'pipeline'],
@@ -41,10 +43,12 @@ export const pageTranslationKeys: Record<Page, string> = {
   home: 'today', closerQueue: 'closerQueue', closerSla: 'closerSlaSettings', pipelineStages: 'pipelineStageSettings', inbox: 'inbox', leads: 'leads',
   accounts: 'accounts', channels: 'channels', assistant: 'assistantSettings', tasks: 'tasks', handoffs: 'handoffs',
   pipeline: 'pipeline', reports: 'funnelReport', audit: 'audit', imports: 'imports', team: 'team', businessLines: 'businessLines',
+  profile: 'userProfile',
 }
 export const breadcrumbGroupKeys: Partial<Record<Page, string>> = {
   home: 'common.navGroups.daily', tasks: 'common.navGroups.daily', inbox: 'common.navGroups.customers', leads: 'common.navGroups.customers', accounts: 'common.navGroups.customers',
   closerQueue: 'common.navGroups.sales', handoffs: 'common.navGroups.sales', pipeline: 'common.navGroups.sales',
   pipelineStages: 'common.navGroups.configuration', channels: 'common.navGroups.configuration', assistant: 'common.navGroups.configuration', closerSla: 'common.navGroups.configuration', businessLines: 'common.navGroups.configuration',
   reports: 'common.navGroups.management', audit: 'common.navGroups.management', imports: 'common.navGroups.management', team: 'common.navGroups.management',
+  profile: 'common.account',
 }

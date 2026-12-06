@@ -3,7 +3,7 @@ import { APIError } from 'better-auth/api';
 import { Logger } from '@nestjs/common';
 import { and, eq, gt } from 'drizzle-orm';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
-import { organization } from 'better-auth/plugins';
+import { organization, twoFactor } from 'better-auth/plugins';
 import * as authTables from '../db/auth-schema';
 import { database } from '../db';
 import { auditEvents, businessLineMembers, businessLines, platformInvitationBusinessLineAssignments } from '../db/schema';
@@ -29,14 +29,14 @@ async function applyInvitationBusinessLineAssignment(invitationId: string, organ
  });
 }
 export const auth = betterAuth({
- database: drizzleAdapter(database, { provider: 'pg', schema: { user: authTables.user, session: authTables.session, account: authTables.account, verification: authTables.verification, organization: authTables.organization, member: authTables.member, invitation: authTables.invitation }, schemaName: 'auth' }),
+ database: drizzleAdapter(database, { provider: 'pg', schema: { user: authTables.user, session: authTables.session, account: authTables.account, verification: authTables.verification, twoFactor: authTables.twoFactor, organization: authTables.organization, member: authTables.member, invitation: authTables.invitation }, schemaName: 'auth' }),
  ...(authSecondaryStorage ? { secondaryStorage: authSecondaryStorage, session: { storeSessionInDatabase: true } } : {}),
  user: { additionalFields: { platformRole: { type: 'string', required: false, input: false, defaultValue: PLATFORM_ROLE.user } } },
  secret: env.BETTER_AUTH_SECRET, baseURL: env.BETTER_AUTH_URL,
  trustedOrigins: [env.FRONTEND_URL],
  emailAndPassword: { enabled: true, autoSignIn: false, requireEmailVerification: true, revokeSessionsOnPasswordReset: true, sendResetPassword: async ({ user, url }) => { void sendPasswordResetEmail({ user, url }).catch(() => authLogger.error('Password reset email delivery failed')); } },
  emailVerification: { sendVerificationEmail: async ({ user, url }) => sendVerificationEmail({ user, url }), sendOnSignUp: true, autoSignInAfterVerification: true },
- plugins: [organization({ allowUserToCreateOrganization: false, ac: access, roles, requireEmailVerificationOnInvitation: true, async sendInvitationEmail(data) { await sendInvitationEmail(data); }, organizationHooks: {
+ plugins: [twoFactor({ issuer: '30Sales' }), organization({ allowUserToCreateOrganization: false, ac: access, roles, requireEmailVerificationOnInvitation: true, async sendInvitationEmail(data) { await sendInvitationEmail(data); }, organizationHooks: {
   afterCreateInvitation: async ({ invitation, inviter, organization }) => auditRepository.record({ organizationId: organization.id, actorUserId: inviter.id, action: 'invitation.created', entityType: 'invitation', entityId: invitation.id, correlationId: requestContext.getStore()?.correlationId ?? null, afterState: { role: invitation.role, status: invitation.status } }),
   afterAcceptInvitation: async ({ invitation, user, member, organization }) => {
    await applyInvitationBusinessLineAssignment(invitation.id, organization.id, member.id);

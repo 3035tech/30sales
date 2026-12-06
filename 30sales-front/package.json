@@ -23,6 +23,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "18.0.1",
+    "react-qr-code": "2.2.0",
     "react-router-dom": "7.18.5",
     "tailwindcss": "4.3.5",
     "temporal-polyfill": "1.0.9",

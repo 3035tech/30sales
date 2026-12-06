@@ -1,5 +1,5 @@
 import { createAuthClient } from 'better-auth/react';
-import { organizationClient } from 'better-auth/client/plugins';
+import { organizationClient, twoFactorClient } from 'better-auth/client/plugins';
 import { z } from 'zod';
 import { access, roles, type OrganizationRole } from '../../permissions';
 import { memberSchema, invitationSchema, platformInvitationCancellationSchema, platformInvitationDeletionSchema, platformOrganizationInvitationResultSchema, platformOrganizationInvitationResendSchema, platformOrganizationInvitationsSchema, platformOrganizationMembersSchema, teamInvitationSchema, type TeamInvitationDto, type TeamMemberDto, type InvitationDto } from '../contracts';
@@ -7,7 +7,7 @@ import { apiAuthFetch } from '../client';
 import { PLATFORM_ORGANIZATION_API_PATH, PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY } from '../../authorizationConstants';
 import { ApiError, request } from '../request';
 
-const authClient = createAuthClient({ baseURL: import.meta.env.VITE_API_URL ?? '', fetchOptions: { customFetchImpl: apiAuthFetch }, plugins: [organizationClient({ ac: access, roles })] });
+const authClient = createAuthClient({ baseURL: import.meta.env.VITE_API_URL ?? '', fetchOptions: { customFetchImpl: apiAuthFetch }, plugins: [organizationClient({ ac: access, roles }), twoFactorClient({ onTwoFactorRedirect: () => window.location.assign('/two-factor') })] });
 
 function authError(result: { error?: { message?: string } | null }): { message: string } | null {
   return result.error ? { message: result.error.message ?? 'The request could not be completed.' } : null;
@@ -126,6 +126,13 @@ export const authApi = {
     },
     signUpEmail: (input: { name: string; email: string; password: string; callbackURL?: string }) => authClient.signUp.email(input),
     getSession: () => authClient.getSession(),
+    getAccountSession: () => authClient.getSession(),
+    updateAccountName: (name: string) => authClient.updateUser({ name }),
+    changePassword: (input: { currentPassword: string; newPassword: string }) => authClient.changePassword({ ...input, revokeOtherSessions: true }),
+    enableTotp: (password: string) => authClient.twoFactor.enable({ password, issuer: '30Sales', method: 'totp' }),
+    verifyTotp: (code: string) => authClient.twoFactor.verifyTotp({ code }),
+    verifyBackupCode: (code: string) => authClient.twoFactor.verifyBackupCode({ code }),
+    disableTotp: (password: string) => authClient.twoFactor.disable({ password }),
     async getInvitation(id: string, organizationId?: string): Promise<{ data: InvitationDto | null; error: { message: string } | null }> {
       try {
         const organizationQuery = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : '';

@@ -19,13 +19,22 @@ import './TaskCalendar.css'
 
 const CALENDAR_PLUGINS = [classicThemePlugin, dayGridPlugin, interactionPlugin, timeGridPlugin]
 const TASK_CALENDAR_COLORS: Record<TaskDto['type'], string> = {
-  general: '#496785',
-  follow_up: '#16804a',
-  call: '#2364c5',
-  meeting: '#13805b',
-  email: '#7554b5',
-  message: '#087e8b',
-  research: '#8a5c25',
+  general: '#e4effa',
+  follow_up: '#e0f1e7',
+  call: '#e3ecff',
+  meeting: '#dff2e9',
+  email: '#eee8fa',
+  message: '#e0f3f5',
+  research: '#f4eadc',
+}
+const TASK_CALENDAR_TEXT_COLORS: Record<TaskDto['type'], string> = {
+  general: '#2c537a',
+  follow_up: '#17623c',
+  call: '#1e4f99',
+  meeting: '#145c45',
+  email: '#57408c',
+  message: '#11606a',
+  research: '#70491d',
 }
 
 type CalendarRange = { start: string; end: string }
@@ -94,6 +103,7 @@ export function TaskCalendar({
     start: instantToBrowserDateInOperationTimeZone(task.dueAt),
     backgroundColor: TASK_CALENDAR_COLORS[task.type],
     borderColor: TASK_CALENDAR_COLORS[task.type],
+    textColor: TASK_CALENDAR_TEXT_COLORS[task.type],
     classNames: [`task-calendar-event--${task.type}`],
     extendedProps: { task },
   })), [t, tasks])
@@ -194,7 +204,7 @@ export function TaskCalendar({
       <span><i className="task-calendar-legend-saturday" />{t('tasks.calendar.saturday')}</span>
       <span><i className="task-calendar-legend-sunday" />{t('tasks.calendar.sunday')}</span>
       <span><i className="task-calendar-legend-holiday" />{t('tasks.calendar.holiday')}</span>
-      {TASK_TYPES.map((type) => <span className="task-calendar-event-key" key={type}><i style={{ backgroundColor: TASK_CALENDAR_COLORS[type] }} />{t(`tasks.types.${type}`)}</span>)}
+      {TASK_TYPES.map((type) => <span className="task-calendar-event-key" key={type}><i style={{ backgroundColor: TASK_CALENDAR_TEXT_COLORS[type] }} />{t(`tasks.types.${type}`)}</span>)}
     </div>
 
     {holidayError && <WorkspaceState kind="partial" compact message={holidayError} />}

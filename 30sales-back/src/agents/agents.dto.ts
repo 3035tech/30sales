@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ASSISTANT_AGENT_TYPE, ASSISTANT_AGENT_TYPES, ASSISTANT_REPLY_CONTEXTS, ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_CONVERSATION_ASSIST_MODE, ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH } from './agents.constants';
+import { invalidAssistantMessageTemplateVariables } from './assistant-message-template';
 
 export const assistConversationSchema = z.object({
   mode: z.enum(ASSISTANT_CONVERSATION_ASSIST_MODES),
@@ -20,6 +21,9 @@ export const assistantProfileInputSchema = z.object({ businessLineId: z.string()
   if (agentType === ASSISTANT_AGENT_TYPE.followUp && input.enabled) context.addIssue({ code: 'custom', path: ['enabled'], message: 'Follow-up automation is not available yet; save this profile as inactive.' });
   try { new Intl.DateTimeFormat('en', { timeZone: input.outreachTimeZone }); } catch { context.addIssue({ code: 'custom', path: ['outreachTimeZone'], message: 'Enter a valid time zone.' }); }
   if (input.enabled && input.systemPrompt.trim().length < 100) context.addIssue({ code: 'custom', path: ['systemPrompt'], message: 'Add at least 100 characters of instructions before enabling this profile.' });
+  input.firstContactMessageVariants.forEach((template, index) => {
+    if (invalidAssistantMessageTemplateVariables(template).length > 0) context.addIssue({ code: 'custom', path: ['firstContactMessageVariants', index], message: 'Use only supported first-contact message variables.' });
+  });
 });
 export type AssistantProfileInputDto = z.infer<typeof assistantProfileInputSchema>;
 export const assistantProfilePreviewInputSchema = z.object({ businessLineId: z.string().uuid(), direction: assistantProfileDirectionSchema, locale: z.enum(['pt-BR', 'en']), model: assistantModelSchema, systemPrompt: z.string().trim().min(100).max(ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH) }).strict();

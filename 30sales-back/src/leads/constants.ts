@@ -21,6 +21,7 @@ export const SDR_READINESS_BLOCKER = {
   existingConversation: 'existing_conversation',
   contactPermissionUnverified: 'contact_permission_unverified',
   contactOutreachBlocked: 'contact_outreach_blocked',
+  priorCampaignOutreach: 'prior_campaign_outreach',
 } as const;
 export const SDR_READINESS_BLOCKERS = Object.values(SDR_READINESS_BLOCKER);
 export const SDR_PREVIEW_PAGE_SIZE = 50;

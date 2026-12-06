@@ -3,6 +3,7 @@ import { CAMPAIGN_AUDIENCE_MAX_LEADS, CAMPAIGN_AUDIENCE_PAGE_SIZE, CAMPAIGN_DRAF
 import { LEAD_SOURCES, LEAD_STATUSES, SDR_READINESS_BLOCKERS } from '../leads/constants';
 import type { LeadRepositoryAccessDto } from '../leads/leads.dto';
 import type { ChannelHealthStatus } from '../channels/channels.dto';
+import { invalidAssistantMessageTemplateVariables } from '../agents/assistant-message-template';
 
 export const listCampaignDraftsSchema = z.object({ limit: z.coerce.number().int().min(1).max(50).default(25), offset: z.coerce.number().int().min(0).default(0) }).strict();
 export type ListCampaignDraftsDto = z.infer<typeof listCampaignDraftsSchema>;
@@ -26,6 +27,7 @@ export const createCampaignDraftSchema = z.object({
   if (!channelIds.includes(input.channelId)) context.addIssue({ code: 'custom', path: ['channelIds'], message: 'The primary channel must be selected.' });
   if (new Set(channelIds).size !== channelIds.length) context.addIssue({ code: 'custom', path: ['channelIds'], message: 'A channel can only be selected once.' });
   if (input.windowStart >= input.windowEnd) context.addIssue({ code: 'custom', path: ['windowEnd'], message: 'The end of the sending window must be after its start.' });
+  if (invalidAssistantMessageTemplateVariables(input.openingMessage).length > 0) context.addIssue({ code: 'custom', path: ['openingMessage'], message: 'Use only supported first-contact message variables.' });
   try { new Intl.DateTimeFormat('en', { timeZone: input.timeZone }); } catch { context.addIssue({ code: 'custom', path: ['timeZone'], message: 'Choose a valid time zone.' }); }
 });
 export type CreateCampaignDraftDto = z.infer<typeof createCampaignDraftSchema>;

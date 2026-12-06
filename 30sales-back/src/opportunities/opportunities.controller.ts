@@ -77,6 +77,8 @@ export class OpportunitiesController {
   }
   @Get(':id/proposals')
   proposals(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) { return this.opportunitiesService.proposals(request, opportunityId); }
+  @Get(':id/proposals/template')
+  proposalTemplate(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) { return this.opportunitiesService.proposalTemplate(request, opportunityId); }
   @Post(':id/proposals')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 16 * 1024 * 1024, files: 1, fields: 4, parts: 5 } }))
   recordProposal(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Body(new ZodValidationPipe(proposalInputSchema)) input: ProposalInputDto, @UploadedFile() file: IncomingMediaFile | undefined) { return this.opportunitiesService.recordProposal(request, opportunityId, input, file); }

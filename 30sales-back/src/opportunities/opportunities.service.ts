@@ -13,7 +13,7 @@ import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_MANAGEMENT
 import { MEDIA_STORAGE, type MediaStorage } from '../attachments/media-storage';
 import type { IncomingMediaFile } from '../inbox/outbound-media';
 import type { OpportunityProposalDto, ProposalInputDto } from './opportunities.dto';
-import { OpportunityNextActionUpdateRepositoryDto } from './opportunities.dto';
+import { OpportunityNextActionUpdateRepositoryDto, type OpportunityProposalTemplateDto } from './opportunities.dto';
 import type { UpdateOpportunityNextActionInputDto } from './opportunities.dto';
 import { renderProposalPdf } from './proposal-pdf';
 import type { JsonValue } from '../db/schema';
@@ -30,6 +30,13 @@ function toJsonValue(value: unknown): JsonValue {
 @Injectable()
 export class OpportunitiesService {
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: OpportunitiesRepository, private readonly activitiesRepository: OpportunityActivitiesRepository, private readonly pipelineStagesRepository: PipelineStagesRepository, private readonly pipelinesRepository: PipelinesRepository, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage) {}
+  async proposalTemplate(request: ApiRequestDto, opportunityId: string): Promise<OpportunityProposalTemplateDto> {
+    const context = await this.tenantAccess.require(request, 'read', 'pipeline');
+    this.requireOpportunityRecordAccess(context.role);
+    const result = await this.repository.proposalTemplate({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) });
+    if (!result) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
+    return result;
+  }
   async proposals(request: ApiRequestDto, opportunityId: string): Promise<OpportunityProposalDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);
@@ -63,6 +70,8 @@ export class OpportunitiesService {
     const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
     const proposalContext = await this.repository.proposalGenerationContext({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll });
     if (!proposalContext) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
+    const template = await this.repository.proposalTemplate({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll });
+    if (!template || template.version !== (values.templateVersion ?? null)) throw new ConflictException({ code: 'PROPOSAL_TEMPLATE_UPDATED', message: 'The published proposal template changed. Reload it before continuing.' });
     const inputValues = { amount: values.amount, currency: values.currency, billingTerm: values.billingTerm };
     let pdf: Buffer;
     try { pdf = await renderProposalPdf(proposalContext, values, await this.proposalLogoBuffer(proposalContext.logoStorageKey)); }
@@ -73,7 +82,7 @@ export class OpportunitiesService {
     try { storageKey = await this.storage.put(context.organizationId, id, pdf, PDF_MIME_TYPE); }
     catch { throw new ServiceUnavailableException({ code: 'PROPOSAL_STORAGE_FAILED', message: 'The proposal could not be stored.' }); }
     const fileName = `proposal-${id}.pdf`;
-    const contentSnapshot: JsonValue = { version: 1, templateKey: 'standard', templateVersion: 1, document: toJsonValue(values.document), generatedAt: new Date().toISOString(), locale: values.locale, amount: values.amount, currency: values.currency, billingTerm: values.billingTerm, context: toJsonValue(proposalContext), sha256: createHash('sha256').update(pdf).digest('hex') };
+    const contentSnapshot: JsonValue = { version: 1, templateKey: values.templateVersion ? 'business-line' : 'standard', templateVersion: values.templateVersion ?? null, document: toJsonValue(values.document), generatedAt: new Date().toISOString(), locale: values.locale, amount: values.amount, currency: values.currency, billingTerm: values.billingTerm, context: toJsonValue(proposalContext), sha256: createHash('sha256').update(pdf).digest('hex') };
     try {
       const proposal = await this.repository.createGeneratedProposal({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll, values: inputValues, fileName, mimeType: PDF_MIME_TYPE, fileSize: pdf.byteLength, storageKey, contentSnapshot, correlationId: request.correlationId ?? undefined });
       if (!proposal) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found, is not assigned to you, or is outside your active business line.' });
@@ -85,6 +94,8 @@ export class OpportunitiesService {
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'CLOSER_ROLE_REQUIRED', message: 'Only opportunity owners and sales managers can preview proposals.' });
     const proposalContext = await this.repository.proposalGenerationContext({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) });
     if (!proposalContext) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
+    const template = await this.repository.proposalTemplate({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) });
+    if (!template || template.version !== (values.templateVersion ?? null)) throw new ConflictException({ code: 'PROPOSAL_TEMPLATE_UPDATED', message: 'The published proposal template changed. Reload it before continuing.' });
     try {
       const pdf = await renderProposalPdf(proposalContext, values, await this.proposalLogoBuffer(proposalContext.logoStorageKey));
       if (pdf.byteLength === 0 || pdf.byteLength > PROPOSAL_FILE_MAX_BYTES) throw new PayloadTooLargeException({ code: 'PROPOSAL_FILE_TOO_LARGE', message: 'The generated proposal exceeds the 16 MiB limit.' });

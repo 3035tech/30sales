@@ -1,6 +1,6 @@
 import { request, requestBlob } from '../request';
 import { z } from 'zod';
-import { type ActivityType, type OpportunityStage, type ProposalEditorNode, activitySchema, opportunityAssigneeSchema, opportunityCommitmentSchema, opportunityConversationContextSchema, opportunityHistorySchema, opportunityTimelineTaskSchema, opportunityPageSchema, opportunityPipelineSummarySchema, opportunityProposalSchema, opportunitySchema, pipelineStagesSchema, pipelinesSchema } from '../contracts';
+import { type ActivityType, type OpportunityStage, type ProposalEditorNode, activitySchema, opportunityAssigneeSchema, opportunityCommitmentSchema, opportunityConversationContextSchema, opportunityHistorySchema, opportunityTimelineTaskSchema, opportunityPageSchema, opportunityPipelineSummarySchema, opportunityProposalSchema, opportunityProposalTemplateSchema, opportunitySchema, pipelineStagesSchema, pipelinesSchema } from '../contracts';
 
 
 export const opportunitiesApi = {
@@ -102,8 +102,9 @@ export const opportunitiesApi = {
         form.set('amount', input.amount); form.set('currency', input.currency); form.set('billingTerm', input.billingTerm); form.set('sentAt', input.sentAt); form.set('file', input.file, input.file.name);
         return request(`/api/v1/opportunities/${encodeURIComponent(id)}/proposals`, opportunityProposalSchema, { method: 'POST', body: form });
       },
-      generate: (id: string, input: { amount: string; currency: string; billingTerm: 'monthly' | 'quarterly' | 'annual' | 'one_time'; locale: 'pt-BR' | 'en'; document: ProposalEditorNode }) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/proposals/generate`, opportunityProposalSchema, { method: 'POST', body: JSON.stringify(input) }),
-      preview: (id: string, input: { amount: string; currency: string; billingTerm: 'monthly' | 'quarterly' | 'annual' | 'one_time'; locale: 'pt-BR' | 'en'; document: ProposalEditorNode }) => requestBlob(`/api/v1/opportunities/${encodeURIComponent(id)}/proposals/preview`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) }),
+      template: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/proposals/template`, opportunityProposalTemplateSchema),
+      generate: (id: string, input: { amount: string; currency: string; billingTerm: 'monthly' | 'quarterly' | 'annual' | 'one_time'; locale: 'pt-BR' | 'en'; document: ProposalEditorNode; templateVersion: number | null }) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/proposals/generate`, opportunityProposalSchema, { method: 'POST', body: JSON.stringify(input) }),
+      preview: (id: string, input: { amount: string; currency: string; billingTerm: 'monthly' | 'quarterly' | 'annual' | 'one_time'; locale: 'pt-BR' | 'en'; document: ProposalEditorNode; templateVersion: number | null }) => requestBlob(`/api/v1/opportunities/${encodeURIComponent(id)}/proposals/preview`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) }),
       markSent: (opportunityId: string, proposalId: string) => request(`/api/v1/opportunities/${encodeURIComponent(opportunityId)}/proposals/${encodeURIComponent(proposalId)}/mark-sent`, opportunityProposalSchema, { method: 'PATCH' }),
       download: (opportunityId: string, proposalId: string) => requestBlob(`/api/v1/opportunities/${encodeURIComponent(opportunityId)}/proposals/${encodeURIComponent(proposalId)}/content`),
     },

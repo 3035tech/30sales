@@ -21,7 +21,7 @@ export interface ProposalEditorNode {
   marks?: Array<{ type: string; attrs?: Record<string, string | number | boolean | null> }>;
   content?: ProposalEditorNode[];
 }
-const proposalEditorNodeSchema: z.ZodType<ProposalEditorNode> = z.lazy(() => z.object({
+export const proposalEditorNodeSchema: z.ZodType<ProposalEditorNode> = z.lazy(() => z.object({
   type: z.enum(['doc', 'paragraph', 'heading', 'text', 'hardBreak', 'bulletList', 'orderedList', 'listItem', 'table', 'tableRow', 'tableCell', 'tableHeader', 'horizontalRule']),
   text: z.string().max(5000).optional(),
   attrs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
@@ -34,6 +34,7 @@ export const generateProposalSchema = z.object({
   billingTerm: proposalBillingTermSchema,
   locale: z.enum(['pt-BR', 'en']),
   document: proposalEditorNodeSchema,
+  templateVersion: z.number().int().positive().nullable().optional(),
 }).strict().superRefine((value, context) => {
   if (Number(value.amount) <= 0) context.addIssue({ code: 'custom', message: 'Proposal amount must be greater than zero.', path: ['amount'] });
   const serialized = JSON.stringify(value.document);
@@ -41,6 +42,7 @@ export const generateProposalSchema = z.object({
   if (value.document.type !== 'doc') context.addIssue({ code: 'custom', message: 'Proposal document must be a rich text document.', path: ['document'] });
 });
 export type GenerateProposalDto = z.infer<typeof generateProposalSchema>;
+export class OpportunityProposalTemplateDto { constructor(readonly version: number | null, readonly document: ProposalEditorNode | null, readonly createdAt: string | null) {} }
 export const updateOpportunityNextActionSchema = z.object({
   expectedUpdatedAt: z.string().datetime({ offset: true }),
   nextAction: z.string().trim().min(3).max(500),

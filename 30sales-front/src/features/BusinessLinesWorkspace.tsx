@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next'
 import { Button, CheckboxField, FileField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { Modal } from '../components/ui/Modal'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
+import { ProposalRichEditor } from './ProposalRichEditor'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
-import { api, type BusinessLineDto, type BusinessLineProposalProfileDto, type TeamMemberDto } from '../lib/api'
+import { api, type BusinessLineDto, type BusinessLineProposalProfileDto, type ProposalEditorNode, type TeamMemberDto } from '../lib/api'
 import './BusinessLinesWorkspace.css'
 
 function slugFromName(name: string): string {
@@ -18,6 +19,7 @@ type BusinessLineSetupStep = 'team' | 'pipelineStages' | 'assistant' | 'channels
 type BusinessLineSetupStatus = { team: boolean; pipeline: boolean; assistant: boolean; channel: boolean; leads: boolean; leadsApplicable: boolean }
 type BusinessLineTab = 'overview' | 'team' | 'details' | 'proposals'
 const EMPTY_PROPOSAL_PROFILE: BusinessLineProposalProfileDto = { issuerName: null, issuerRepresentative: null, issuerRepresentativeTaxId: null, issuerStateRegistration: null, issuerCityRegistration: null, issuerWebsite: null, issuerTaxId: null, issuerEmail: null, issuerPhone: null, issuerAddress: null, hasLogo: false, logoMimeType: null }
+const DEFAULT_PROPOSAL_TEMPLATE: ProposalEditorNode = { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: '{{business_line.issuer_legal_name}}' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Proposta comercial para {{company.name}}' }] }, { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Objeto e escopo' }] }, { type: 'paragraph', content: [{ type: 'text', text: '{{opportunity.name}}' }] }, { type: 'paragraph' }, { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Investimento e condições' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Valor: {{proposal.amount}} · Periodicidade: {{proposal.billing_term}}' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Representante: {{business_line.issuer_representative}} · CNPJ: {{business_line.issuer_tax_id}}' }] }] }
 
 export function BusinessLinesWorkspace({ organizationId }: { organizationId: string }) {
   const { t } = useTranslation()
@@ -42,6 +44,10 @@ export function BusinessLinesWorkspace({ organizationId }: { organizationId: str
   const [proposalProfile, setProposalProfile] = useState<BusinessLineProposalProfileDto>(EMPTY_PROPOSAL_PROFILE)
   const [proposalProfileLoading, setProposalProfileLoading] = useState(false)
   const [proposalProfileError, setProposalProfileError] = useState(false)
+  const [proposalTemplateDocument, setProposalTemplateDocument] = useState<ProposalEditorNode>(DEFAULT_PROPOSAL_TEMPLATE)
+  const [proposalTemplateVersion, setProposalTemplateVersion] = useState<number | null>(null)
+  const [proposalTemplateLoading, setProposalTemplateLoading] = useState(false)
+  const [proposalTemplateError, setProposalTemplateError] = useState(false)
   const [setupStatus, setSetupStatus] = useState<BusinessLineSetupStatus | null>(null)
   const [setupLoading, setSetupLoading] = useState(false)
   const [setupRetry, setSetupRetry] = useState(0)
@@ -90,6 +96,20 @@ export function BusinessLinesWorkspace({ organizationId }: { organizationId: str
     api.businessLines.proposalProfile(selectedLineId).then((profile) => { if (active) setProposalProfile(profile) })
       .catch(() => { if (active) setProposalProfileError(true) })
       .finally(() => { if (active) setProposalProfileLoading(false) })
+    return () => { active = false }
+  }, [selectedLineId])
+
+  useEffect(() => {
+    if (!selectedLineId) { setProposalTemplateDocument(DEFAULT_PROPOSAL_TEMPLATE); setProposalTemplateVersion(null); return }
+    let active = true
+    setProposalTemplateLoading(true)
+    setProposalTemplateError(false)
+    api.businessLines.proposalTemplate(selectedLineId).then((template) => {
+      if (!active) return
+      if (template.document) setProposalTemplateDocument(template.document)
+      else setProposalTemplateDocument(DEFAULT_PROPOSAL_TEMPLATE)
+      setProposalTemplateVersion(template.version)
+    }).catch(() => { if (active) setProposalTemplateError(true) }).finally(() => { if (active) setProposalTemplateLoading(false) })
     return () => { active = false }
   }, [selectedLineId])
 
@@ -186,6 +206,18 @@ export function BusinessLinesWorkspace({ organizationId }: { organizationId: str
     finally { setBusy(false) }
   }
 
+  const publishProposalTemplate = async () => {
+    if (!selectedLine) return
+    setBusy(true)
+    try {
+      const template = await api.businessLines.publishProposalTemplate(selectedLine.id, proposalTemplateDocument)
+      setProposalTemplateDocument(template.document ?? DEFAULT_PROPOSAL_TEMPLATE)
+      setProposalTemplateVersion(template.version)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('proposalProfile.templatePublished', { version: template.version }))
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('proposalProfile.templatePublishError')) }
+    finally { setBusy(false) }
+  }
+
   const changeStatus = async (status: 'active' | 'paused' | 'archived') => {
     if (!selectedLine) return
     setBusy(true)
@@ -229,6 +261,7 @@ export function BusinessLinesWorkspace({ organizationId }: { organizationId: str
           {activeTab === 'details' && <div className="business-line-details-form"><div className="panel-heading"><span className="card-icon"><BriefcaseBusiness size={18} /></span><div><h3>{t('businessLines.detailsTitle')}</h3><p>{t('businessLines.detailsHint')}</p></div></div><div className="business-line-create-form"><label>{t('businessLines.name')}<TextField value={editName} minLength={2} maxLength={100} required onChange={(event) => setEditName(event.target.value)} /></label><label>{t('businessLines.slug')}<TextField value={editSlug} pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={80} required onChange={(event) => setEditSlug(event.target.value)} /></label><label className="business-line-description">{t('businessLines.descriptionField')}<TextareaField value={editDescription} maxLength={500} onChange={(event) => setEditDescription(event.target.value)} /></label><Button className="primary" type="button" disabled={busy || selectedLine.status === 'archived'} onClick={() => void saveLineDetails()}><Save size={16} />{t('businessLines.saveDetails')}</Button></div><div className="business-line-lifecycle">{selectedLine.status === 'active' ? <Button type="button" disabled={busy || (selectedLine.isDefault && lines.filter((line) => line.status === 'active').length < 2)} onClick={() => void changeStatus('paused')}><Pause size={16} />{t('businessLines.pause')}</Button> : selectedLine.status === 'paused' ? <><Button className="primary" type="button" disabled={busy} onClick={() => void changeStatus('active')}><Play size={16} />{t('businessLines.activate')}</Button><Button className="danger" type="button" disabled={busy || selectedLine.isDefault} onClick={() => void changeStatus('archived')}><Archive size={16} />{t('businessLines.archive')}</Button></> : <span>{t('businessLines.archivedHint')}</span>}</div></div>}
           {activeTab === 'team' && <><div className="panel-heading"><span className="card-icon"><Users size={18} /></span><div><h3 id="business-line-team-heading" tabIndex={-1}>{t('businessLines.membersTitle', { name: selectedLine.name })}</h3><p>{t('businessLines.membersHint')}</p></div><Button className="primary business-line-save" type="button" disabled={busy || membersLoading || membersError} onClick={() => void saveMembers()}><Save size={16} />{busy ? t('businessLines.saving') : t('businessLines.saveMembers')}</Button></div>{teamLoadError ? <WorkspaceState kind="error" message={t('businessLines.organizationMembersLoadFailed')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : membersLoading ? <WorkspaceState kind="loading" compact message={t('businessLines.membersLoading')} /> : membersError ? <WorkspaceState kind="error" message={t('businessLines.membersLoadFailed')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : members.length === 0 ? <WorkspaceState kind="empty" message={t('businessLines.noOrganizationMembers')} /> : <div className="business-line-member-grid">{members.map((member) => <label className="business-line-member" key={member.user.id}><CheckboxField checked={selectedMemberIds.includes(member.user.id)} onChange={() => toggleMember(member.user.id)} /><span><strong>{member.user.name}</strong><small>{member.user.email} · {member.role}</small></span></label>)}</div>}</>}
           {activeTab === 'proposals' && <div className="business-line-details-form"><div className="panel-heading"><span className="card-icon"><BriefcaseBusiness size={18} /></span><div><h3>{t('proposalProfile.title')}</h3><p>{t('proposalProfile.description')}</p></div></div>{proposalProfileLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : proposalProfileError ? <WorkspaceState kind="error" compact message={t('proposalProfile.loadError')}><Button type="button" onClick={() => { setProposalProfileError(false); setProposalProfileLoading(true); void api.businessLines.proposalProfile(selectedLine.id).then(setProposalProfile).catch(() => setProposalProfileError(true)).finally(() => setProposalProfileLoading(false)) }}>{t('platform.retry')}</Button></WorkspaceState> : <div className="business-line-proposal-profile-form"><label>{t('proposalProfile.issuerName')}<TextField maxLength={120} value={proposalProfile.issuerName ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerName: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerRepresentative')}<TextField maxLength={160} value={proposalProfile.issuerRepresentative ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerRepresentative: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerRepresentativeTaxId')}<TextField maxLength={40} value={proposalProfile.issuerRepresentativeTaxId ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerRepresentativeTaxId: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerTaxId')}<TextField maxLength={40} value={proposalProfile.issuerTaxId ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerTaxId: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerStateRegistration')}<TextField maxLength={40} value={proposalProfile.issuerStateRegistration ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerStateRegistration: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerCityRegistration')}<TextField maxLength={40} value={proposalProfile.issuerCityRegistration ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerCityRegistration: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerEmail')}<TextField type="email" maxLength={254} value={proposalProfile.issuerEmail ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerEmail: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerPhone')}<TextField maxLength={40} value={proposalProfile.issuerPhone ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerPhone: event.target.value || null }))} /></label><label>{t('proposalProfile.issuerWebsite')}<TextField type="url" maxLength={254} value={proposalProfile.issuerWebsite ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerWebsite: event.target.value || null }))} /></label><label className="business-line-proposal-profile-address">{t('proposalProfile.issuerAddress')}<TextareaField maxLength={500} value={proposalProfile.issuerAddress ?? ''} onChange={(event) => setProposalProfile((current) => ({ ...current, issuerAddress: event.target.value || null }))} /></label><div className="business-line-proposal-profile-address"><strong>{t('proposalProfile.logo')}</strong><FileField accept="image/png,image/jpeg" aria-label={t('proposalProfile.logo')} onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (file.size > 2 * 1024 * 1024) { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('proposalProfile.logoTooLarge')); return } setBusy(true); void api.businessLines.uploadProposalLogo(selectedLine.id, file).then(setProposalProfile).then(() => notifySystemAlert(SYSTEM_ALERT_KIND.success, t('proposalProfile.logoSaved'))).catch(() => notifySystemAlert(SYSTEM_ALERT_KIND.error, t('proposalProfile.logoError'))).finally(() => setBusy(false)) }} />{proposalProfile.hasLogo && <Button type="button" disabled={busy} onClick={() => { setBusy(true); void api.businessLines.removeProposalLogo(selectedLine.id).then(setProposalProfile).catch(() => notifySystemAlert(SYSTEM_ALERT_KIND.error, t('proposalProfile.logoError'))).finally(() => setBusy(false)) }}>{t('proposalProfile.removeLogo')}</Button>}</div><Button className="primary" type="button" disabled={busy || selectedLine.status === 'archived'} onClick={() => void saveProposalProfile()}><Save size={16} />{busy ? t('businessLines.saving') : t('proposalProfile.save')}</Button></div>}</div>}
+          {activeTab === 'proposals' && <div className="business-line-details-form business-line-template-editor"><div className="panel-heading"><span className="card-icon"><BriefcaseBusiness size={18} /></span><div><h3>{t('proposalProfile.templateTitle')}</h3><p>{t('proposalProfile.templateDescription')}</p></div></div>{proposalTemplateVersion !== null && <p className="business-line-template-version">{t('proposalProfile.templateVersion', { version: proposalTemplateVersion })}</p>}{proposalTemplateLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : proposalTemplateError ? <WorkspaceState kind="error" compact message={t('proposalProfile.templateLoadError')}><Button type="button" onClick={() => { setProposalTemplateError(false); setProposalTemplateLoading(true); void api.businessLines.proposalTemplate(selectedLine.id).then((template) => { setProposalTemplateDocument(template.document ?? DEFAULT_PROPOSAL_TEMPLATE); setProposalTemplateVersion(template.version) }).catch(() => setProposalTemplateError(true)).finally(() => setProposalTemplateLoading(false)) }}>{t('platform.retry')}</Button></WorkspaceState> : <><ProposalRichEditor key={`${selectedLine.id}-${proposalTemplateVersion ?? 'default'}`} initialContent={proposalTemplateDocument} onChange={setProposalTemplateDocument} /><Button className="primary" type="button" disabled={busy || selectedLine.status === 'archived'} onClick={() => void publishProposalTemplate()}><Save size={16} />{t('proposalProfile.publishTemplate')}</Button></>}</div>}
         </section>
       </>}
     </>}

@@ -1,13 +1,36 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import { database } from '../db';
-import { auditEvents, businessLineMembers, businessLines } from '../db/schema';
+import { auditEvents, businessLineMembers, businessLineProposalTemplates, businessLines, type JsonValue } from '../db/schema';
 import { member, organization as authOrganization, user } from '../db/auth-schema';
 import { AUDIT_ACTOR_TYPE } from '../auth/authorization.constants';
-import { BusinessLineCreateCommandDto, BusinessLineListDto, BusinessLineMemberDto, BusinessLineMembersCommandDto, BusinessLineMembersDto, BusinessLineProposalProfileDto, BusinessLineRecordDto, BusinessLineUpdateCommandDto, type UpdateBusinessLineProposalProfileDto } from './business-lines.dto';
+import { BusinessLineCreateCommandDto, BusinessLineListDto, BusinessLineMemberDto, BusinessLineMembersCommandDto, BusinessLineMembersDto, BusinessLineProposalProfileDto, BusinessLineProposalTemplateDto, BusinessLineRecordDto, BusinessLineUpdateCommandDto, type UpdateBusinessLineProposalProfileDto, type UpdateBusinessLineProposalTemplateDto } from './business-lines.dto';
+import type { ProposalEditorNode } from '../opportunities/opportunities.dto';
 
 @Injectable()
 export class BusinessLinesRepository {
+  async proposalTemplate(organizationId: string, businessLineId: string): Promise<BusinessLineProposalTemplateDto | null> {
+    const [line] = await database.select({ id: businessLines.id }).from(businessLines).where(and(eq(businessLines.id, businessLineId), eq(businessLines.organizationId, organizationId))).limit(1);
+    if (!line) return null;
+    const [template] = await database.select({ version: businessLineProposalTemplates.version, document: businessLineProposalTemplates.document, createdAt: businessLineProposalTemplates.createdAt }).from(businessLineProposalTemplates)
+      .where(and(eq(businessLineProposalTemplates.organizationId, organizationId), eq(businessLineProposalTemplates.businessLineId, businessLineId))).orderBy(desc(businessLineProposalTemplates.version)).limit(1);
+    return new BusinessLineProposalTemplateDto(template?.version ?? null, template?.document as ProposalEditorNode | null ?? null, template?.createdAt.toISOString() ?? null);
+  }
+
+  async publishProposalTemplate(input: { organizationId: string; businessLineId: string; actorUserId: string; template: UpdateBusinessLineProposalTemplateDto; correlationId?: string | null }): Promise<BusinessLineProposalTemplateDto | 'not_found' | 'archived'> {
+    return database.transaction(async (transaction) => {
+      const [line] = await transaction.select({ status: businessLines.status }).from(businessLines).where(and(eq(businessLines.id, input.businessLineId), eq(businessLines.organizationId, input.organizationId))).for('update').limit(1);
+      if (!line) return 'not_found';
+      if (line.status === 'archived') return 'archived';
+      const [latest] = await transaction.select({ version: businessLineProposalTemplates.version }).from(businessLineProposalTemplates)
+        .where(and(eq(businessLineProposalTemplates.organizationId, input.organizationId), eq(businessLineProposalTemplates.businessLineId, input.businessLineId))).orderBy(desc(businessLineProposalTemplates.version)).limit(1);
+      const version = (latest?.version ?? 0) + 1;
+      const [created] = await transaction.insert(businessLineProposalTemplates).values({ organizationId: input.organizationId, businessLineId: input.businessLineId, version, document: input.template.document as unknown as JsonValue, createdByUserId: input.actorUserId }).returning();
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: 'business_line.proposal_template_published', entityType: 'business_line', entityId: input.businessLineId, correlationId: input.correlationId, afterState: { version, documentBytes: JSON.stringify(input.template.document).length } });
+      return new BusinessLineProposalTemplateDto(created.version, created.document as unknown as ProposalEditorNode, created.createdAt.toISOString());
+    });
+  }
+
   async proposalProfile(organizationId: string, businessLineId: string): Promise<BusinessLineProposalProfileDto | null> {
     const [line] = await database.select({ issuerName: businessLines.proposalIssuerName, issuerRepresentative: businessLines.proposalIssuerRepresentative, issuerRepresentativeTaxId: businessLines.proposalIssuerRepresentativeTaxId, issuerStateRegistration: businessLines.proposalIssuerStateRegistration, issuerCityRegistration: businessLines.proposalIssuerCityRegistration, issuerWebsite: businessLines.proposalIssuerWebsite, issuerTaxId: businessLines.proposalIssuerTaxId, issuerEmail: businessLines.proposalIssuerEmail, issuerPhone: businessLines.proposalIssuerPhone, issuerAddress: businessLines.proposalIssuerAddress, logoStorageKey: businessLines.proposalLogoStorageKey, logoMimeType: businessLines.proposalLogoMimeType }).from(businessLines)
       .where(and(eq(businessLines.id, businessLineId), eq(businessLines.organizationId, organizationId))).limit(1);

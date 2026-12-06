@@ -6,7 +6,7 @@ import { BUSINESS_LINES_API_PATH } from '../auth/authorization.constants';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { businessLineIdSchema, createBusinessLineSchema, setBusinessLineMembersSchema, updateBusinessLineProposalProfileSchema, updateBusinessLineSchema, type CreateBusinessLineDto, type SetBusinessLineMembersDto, type UpdateBusinessLineDto, type UpdateBusinessLineProposalProfileDto } from './business-lines.dto';
+import { businessLineIdSchema, createBusinessLineSchema, setBusinessLineMembersSchema, updateBusinessLineProposalProfileSchema, updateBusinessLineProposalTemplateSchema, updateBusinessLineSchema, type CreateBusinessLineDto, type SetBusinessLineMembersDto, type UpdateBusinessLineDto, type UpdateBusinessLineProposalProfileDto, type UpdateBusinessLineProposalTemplateDto } from './business-lines.dto';
 import { BusinessLinesService } from './business-lines.service';
 
 @Controller(BUSINESS_LINES_API_PATH)
@@ -33,6 +33,12 @@ export class BusinessLinesController {
 
   @Put(':businessLineId/proposal-profile')
   updateProposalProfile(@ApiRequest() request: ApiRequestDto, @Param('businessLineId', new ZodValidationPipe(businessLineIdSchema)) businessLineId: string, @Body(new ZodValidationPipe(updateBusinessLineProposalProfileSchema)) input: UpdateBusinessLineProposalProfileDto) { return this.businessLines.updateProposalProfile(request, businessLineId, input); }
+
+  @Get(':businessLineId/proposal-template')
+  proposalTemplate(@ApiRequest() request: ApiRequestDto, @Param('businessLineId', new ZodValidationPipe(businessLineIdSchema)) businessLineId: string) { return this.businessLines.proposalTemplate(request, businessLineId); }
+
+  @Put(':businessLineId/proposal-template')
+  publishProposalTemplate(@ApiRequest() request: ApiRequestDto, @Param('businessLineId', new ZodValidationPipe(businessLineIdSchema)) businessLineId: string, @Body(new ZodValidationPipe(updateBusinessLineProposalTemplateSchema)) input: UpdateBusinessLineProposalTemplateDto) { return this.businessLines.publishProposalTemplate(request, businessLineId, input); }
 
   @Get(':businessLineId/proposal-profile/logo')
   async proposalLogo(@ApiRequest() request: ApiRequestDto, @Param('businessLineId', new ZodValidationPipe(businessLineIdSchema)) businessLineId: string, @Res({ passthrough: true }) response: Response) {

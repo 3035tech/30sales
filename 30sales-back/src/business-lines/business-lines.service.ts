@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../leads/tenant-access.service';
-import { BusinessLineCreateCommandDto, BusinessLineListDto, BusinessLineMembersCommandDto, BusinessLineMembersDto, BusinessLineProposalProfileDto, BusinessLineRecordDto, BusinessLineUpdateCommandDto, type CreateBusinessLineDto, type SetBusinessLineMembersDto, type UpdateBusinessLineDto, type UpdateBusinessLineProposalProfileDto } from './business-lines.dto';
+import { BusinessLineCreateCommandDto, BusinessLineListDto, BusinessLineMembersCommandDto, BusinessLineMembersDto, BusinessLineProposalProfileDto, BusinessLineProposalTemplateDto, BusinessLineRecordDto, BusinessLineUpdateCommandDto, type CreateBusinessLineDto, type SetBusinessLineMembersDto, type UpdateBusinessLineDto, type UpdateBusinessLineProposalProfileDto, type UpdateBusinessLineProposalTemplateDto } from './business-lines.dto';
 import { BUSINESS_LINE_ERROR } from './business-lines.constants';
 import { BusinessLinesRepository } from './business-lines.repository';
 import { MEDIA_STORAGE, type MediaStorage } from '../attachments/media-storage';
@@ -65,6 +65,21 @@ export class BusinessLinesService {
   async updateProposalProfile(request: ApiRequestDto, businessLineId: string, input: UpdateBusinessLineProposalProfileDto): Promise<BusinessLineProposalProfileDto> {
     const context = await this.requireManager(request);
     const result = await this.repository.updateProposalProfile({ organizationId: context.organizationId, businessLineId, actorUserId: context.userId, profile: input, correlationId: request.correlationId });
+    if (result === 'not_found') throw new NotFoundException({ code: BUSINESS_LINE_ERROR.notFound, message: 'Business line was not found.' });
+    if (result === 'archived') throw new ConflictException({ code: 'BUSINESS_LINE_ARCHIVED', message: 'Archived business lines cannot be changed.' });
+    return result;
+  }
+
+  async proposalTemplate(request: ApiRequestDto, businessLineId: string): Promise<BusinessLineProposalTemplateDto> {
+    const context = await this.requireManager(request);
+    const result = await this.repository.proposalTemplate(context.organizationId, businessLineId);
+    if (!result) throw new NotFoundException({ code: BUSINESS_LINE_ERROR.notFound, message: 'Business line was not found.' });
+    return result;
+  }
+
+  async publishProposalTemplate(request: ApiRequestDto, businessLineId: string, input: UpdateBusinessLineProposalTemplateDto): Promise<BusinessLineProposalTemplateDto> {
+    const context = await this.requireManager(request);
+    const result = await this.repository.publishProposalTemplate({ organizationId: context.organizationId, businessLineId, actorUserId: context.userId, template: input, correlationId: request.correlationId });
     if (result === 'not_found') throw new NotFoundException({ code: BUSINESS_LINE_ERROR.notFound, message: 'Business line was not found.' });
     if (result === 'archived') throw new ConflictException({ code: 'BUSINESS_LINE_ARCHIVED', message: 'Archived business lines cannot be changed.' });
     return result;

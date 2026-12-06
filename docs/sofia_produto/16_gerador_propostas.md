@@ -10,7 +10,9 @@ Na oportunidade do Pipeline há uma aba **Propostas**. O closer pode anexar um P
 
 Na aba Propostas, o closer agora tem um editor rico para gerar PDF usando o template padrão inicial. O editor suporta títulos, parágrafos, negrito, itálico, sublinhado, tachado, listas, alinhamento e tabelas; permite inserir campos dinâmicos de conta, contato, oportunidade, linha de negócio e condições da proposta. O botão de prévia renderiza o PDF no backend em memória, dentro do escopo autorizado, sem gravar arquivo ou criar versão; a interface mostra o resultado em modal e descarta o blob ao fechar. Ao gerar a versão final, o backend resolve os mesmos campos, salva o PDF pelo storage S3 existente, guarda snapshot/hash e cria uma versão `generated`. O closer baixa/revisa o PDF e pode registrar explicitamente que enviou; o registro altera a mesma versão para `sent`, com atividade/auditoria. O formulário de anexar PDF enviado continua funcionando.
 
-Este primeiro editor ainda usa um template padrão embutido e não tem salvamento de rascunho, configuração administrativa de templates/logo/dados da linha, nem variações com IA. A prévia permite revisar o PDF completo antes de gerar, mas ainda não tem navegação ou controle de páginas dentro da aplicação. Cada geração cria uma versão `generated`, armazena snapshot/hash e mantém o PDF privado no storage S3; o closer pode registrar depois o envio, que muda a mesma versão para `sent`. Essas lacunas são continuações do gerador.
+O modelo reutilizável pode ser editado fora da oportunidade em **Configuração → Linhas de negócio → selecionar a linha → Propostas**. A mesma aba mantém os dados do emissor e o editor rico do template padrão. Publicar cria uma nova versão imutável; ao criar uma proposta, o pipeline carrega a versão publicada da linha e o closer pode personalizar o documento daquela oportunidade sem alterar o modelo. A geração e a prévia enviam a versão do template e o backend rejeita a operação se o modelo tiver mudado desde o carregamento, evitando uma proposta associada a uma versão errada. A prévia não salva versão. Cada PDF final registra o número do template usado no snapshot.
+
+O editor ainda não tem rascunhos persistidos nem variações com IA. A prévia permite revisar o PDF completo antes de gerar, mas ainda não tem navegação ou controle de páginas dentro da aplicação. Cada geração cria uma versão `generated`, armazena snapshot/hash e mantém o PDF privado no storage S3; o closer pode registrar depois o envio, que muda a mesma versão para `sent`.
 
 ### Dados do emissor por linha
 
@@ -18,7 +20,7 @@ A tela **Configuração → Linhas de negócio → Propostas** permite que perfi
 
 O backend resolve esse perfil pela linha vinculada ao pipeline da oportunidade e usa os dados e logo no cabeçalho dos novos PDFs. O snapshot guarda os dados usados e a referência imutável do logo; substituições futuras não mudam propostas antigas. O template padrão aceita placeholders como `{{business_line.issuer_legal_name}}`, `{{business_line.issuer_representative}}`, `{{business_line.issuer_representative_tax_id}}`, `{{business_line.issuer_tax_id}}`, `{{business_line.issuer_state_registration}}`, `{{business_line.issuer_city_registration}}`, `{{business_line.issuer_address}}`, `{{business_line.issuer_email}}`, `{{business_line.issuer_phone}}` e `{{business_line.issuer_website}}`. O campo `issuer_name` também é mantido como alias compatível. A leitura do logo usa endpoint tenant-scoped de gestão com `no-store`.
 
-A linha sem razão social cadastrada usa o nome da própria linha como identificação visual. Ainda falta uma tela de edição e versionamento de templates contratuais, incluindo blocos jurídicos reutilizáveis e inclusão seletiva desses campos no corpo do contrato; por enquanto os placeholders são inseridos no editor rico e os dados configurados aparecem no cabeçalho do PDF.
+A linha sem razão social cadastrada usa o nome da própria linha como identificação visual. O template é um documento estruturado do editor rico, com limite de 40 KiB por publicação; versões publicadas não são sobrescritas. Ainda falta incluir blocos jurídicos reutilizáveis e perfis/variáveis contratuais específicos por linha.
 
 ## Resultado desejado para o closer
 
@@ -38,7 +40,7 @@ Na oportunidade aberta, o closer consegue criar a proposta com poucos passos, co
 ## Templates e identidade da linha de negócio
 
 - Template pertence a uma organização e a uma linha de negócio. A oportunidade só pode usar templates da linha associada ao seu pipeline.
-- Cada linha pode ter um template padrão ativo. O MVP começa com um padrão por linha; múltiplas famílias de template podem ser adicionadas depois.
+- Cada linha pode ter um template padrão versionado. No editor da aba Propostas, a gestão publica uma nova versão; a oportunidade recebe a versão mais recente e guarda no snapshot o número utilizado. O MVP mantém um template padrão por linha; múltiplas famílias de template podem ser adicionadas depois.
 - A configuração da linha precisa oferecer logo e dados da empresa proponente usados no cabeçalho/rodapé e na identificação do contrato. Esses dados e o logo são versionados/snapshotados junto à versão gerada, para que uma mudança futura na linha não altere PDFs antigos.
 - O template tem campos e blocos identificados, placeholders permitidos e regras de obrigatoriedade. Conteúdo não executa HTML, scripts ou URLs arbitrárias.
 - Edição de templates e identidade da linha exige permissão administrativa adequada. Criar/gerar proposta exige acesso de escrita à oportunidade conforme as permissões existentes.
@@ -67,7 +69,7 @@ Na oportunidade aberta, o closer consegue criar a proposta com poucos passos, co
 
 ## Entrega incremental sugerida
 
-1. **Templates e identidade por linha:** adicionar upload de logo privado e substituir o template embutido por editor de templates configurável, com versões publicadas e preview paginado antes de gerar.
+1. **Templates e identidade por linha:** concluídos o perfil/logo do emissor e o editor de template padrão com publicação versionada; falta preview paginado e suporte a famílias de templates.
 2. **Rascunhos persistidos e operação de versões:** salvar progresso sem criar versão final; aprimorar preview/visualização no próprio CRM e acompanhar eventos de envio sem duplicar timeline.
 3. **Variações assistidas por IA:** geração restrita a blocos textuais, comparação da sugestão, aprovação do closer e medição de custo/falha.
 4. **Compartilhamento integrado:** envio pelo Inbox/e-mail apenas quando houver contrato de entrega, idempotência, auditoria e confirmação do canal.

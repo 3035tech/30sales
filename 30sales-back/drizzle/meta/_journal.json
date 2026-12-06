@@ -932,6 +932,13 @@
       "when": 1796580133627,
       "tag": "0132_sleepy_angel",
       "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1796581131859,
+      "tag": "0133_long_star_brand",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,13 @@
 # Revisão CRM, pipeline e indicadores — 06/12/2026
 
+## Template padrão de proposta por linha — 06/12/2026
+
+- A edição do modelo padrão está fora da oportunidade: **Configuração → Linhas de negócio → selecionar uma linha → Propostas**. A aba também mantém perfil do emissor e logo. Gestão pode carregar o modelo atual e publicar nova versão imutável (documento rich text até 40 KiB); closer com acesso à oportunidade carrega a versão da linha e pode personalizar a cópia comercial sem alterar o modelo.
+- API tenant-scoped e gestão autorizada para publicação; cada versão salva autor/data e auditoria sem registrar conteúdo do documento. O endpoint da oportunidade retorna a versão publicada para a linha do pipeline. Prévia/geração rejeitam modelo que mudou desde o carregamento; o número da versão usada entra no snapshot do PDF gerado.
+- Migration aditiva `0133_long_star_brand.sql` gerada pelo Drizzle para tabela versionada de templates; ainda não aplicada. Não executar em produção até o fluxo de deploy/migration aprovado.
+- Builds backend e frontend passaram; Vite ainda avisa bundle acima de 500 kB. `git diff --check` passou; testes automatizados não foram rodados. Sem commit, push ou deploy nesta continuação.
+- Próximo: confirmar visualmente o caminho na tela e avaliar limite/preview paginado e blocos contratuais reutilizáveis. Não é necessário entrar em uma oportunidade para editar o template padrão.
+
 ## Gerador de propostas: primeiro slice — 06/12/2026
 
 - Continuação: gestão configura nome do emissor, documento/CNPJ, e-mail, telefone e endereço na aba Propostas das Linhas de negócio. API dedicada exige permissão gerencial e tenant ativo; auditoria registra apenas se foi configurado e quais campos mudaram, sem copiar valores cadastrais ao log. O gerador busca os dados pela linha associada à oportunidade, imprime os dados no PDF e salva-os no snapshot imutável da versão. Campos opcionais mantêm compatibilidade com linhas já existentes; sem emissor informado, usa o nome da linha.

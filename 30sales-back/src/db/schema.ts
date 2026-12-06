@@ -130,6 +130,21 @@ export const businessLineMembers = pgTable('business_line_members', {
   index('business_line_members_org_member_idx').on(table.organizationId, table.memberId),
 ]);
 
+export const businessLineProposalTemplates = pgTable('business_line_proposal_templates', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  organizationId: uuid('organization_id').notNull(),
+  businessLineId: uuid('business_line_id').notNull(),
+  version: integer('version').notNull(),
+  document: jsonb('document').$type<JsonValue>().notNull(),
+  createdByUserId: uuid('created_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'business_line_proposal_templates_line_tenant_fk', columns: [table.businessLineId, table.organizationId], foreignColumns: [businessLines.id, businessLines.organizationId] }).onDelete('cascade'),
+  unique('business_line_proposal_templates_version_unique').on(table.organizationId, table.businessLineId, table.version),
+  index('business_line_proposal_templates_org_line_version_idx').on(table.organizationId, table.businessLineId, table.version),
+  check('business_line_proposal_templates_version_check', sql`${table.version} > 0`),
+]);
+
 export const platformInvitationBusinessLineAssignments = pgTable('platform_invitation_business_line_assignments', {
   organizationId: uuid('organization_id').notNull(),
   invitationId: uuid('invitation_id').notNull().references(() => authInvitation.id, { onDelete: 'cascade' }),

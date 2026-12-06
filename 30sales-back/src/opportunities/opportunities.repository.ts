@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, SQL, sql, sum } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, activities, auditEvents, businessLineMembers, businessLines, leads, opportunities, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
+import { accounts, activities, auditEvents, businessLineMembers, businessLineProposalTemplates, businessLines, leads, opportunities, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
 import { member, user } from '../db/auth-schema';
-import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto } from './opportunities.dto';
+import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityProposalTemplateDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto, type ProposalEditorNode } from './opportunities.dto';
 import { ORGANIZATION_CLOSER_ROLES } from '../auth/authorization.constants';
 import { TERMINAL_OPPORTUNITY_STAGES } from './opportunities.constants';
 
@@ -26,6 +26,20 @@ function mapOpportunity(row: OpportunityRow, canUpdate = false) {
 
 @Injectable()
 export class OpportunitiesRepository {
+  async proposalTemplate(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean }): Promise<OpportunityProposalTemplateDto | null> {
+    const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active')];
+    if (!input.canManageAll) conditions.push(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId));
+    const [opportunity] = await database.select({ businessLineId: pipelines.businessLineId }).from(opportunities)
+      .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+      .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
+      .where(and(...conditions)).limit(1);
+    if (!opportunity) return null;
+    if (!opportunity.businessLineId) return new OpportunityProposalTemplateDto(null, null, null);
+    const [template] = await database.select({ version: businessLineProposalTemplates.version, document: businessLineProposalTemplates.document, createdAt: businessLineProposalTemplates.createdAt }).from(businessLineProposalTemplates)
+      .where(and(eq(businessLineProposalTemplates.organizationId, input.organizationId), eq(businessLineProposalTemplates.businessLineId, opportunity.businessLineId))).orderBy(desc(businessLineProposalTemplates.version)).limit(1);
+    return new OpportunityProposalTemplateDto(template?.version ?? null, template?.document as ProposalEditorNode | null ?? null, template?.createdAt.toISOString() ?? null);
+  }
+
   async createProposal(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean; values: ProposalInputDto; fileName: string; mimeType: string; fileSize: number; storageKey: string; correlationId?: string }): Promise<OpportunityProposalDto | null> {
     return database.transaction(async (transaction) => {
       const [opportunity] = await transaction.select({ id: opportunities.id, ownerUserId: opportunities.ownerUserId, businessLineId: pipelines.businessLineId, stage: opportunities.stage }).from(opportunities)
@@ -49,7 +63,7 @@ export class OpportunitiesRepository {
   async proposalGenerationContext(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean }) {
     const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active')];
     if (!input.canManageAll) conditions.push(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId));
-    const [row] = await database.select({ opportunityName: opportunities.name, companyName: accounts.name, contactName: people.name, contactEmail: people.email, businessLineName: businessLines.name, businessLineDescription: businessLines.description, issuerName: businessLines.proposalIssuerName, issuerRepresentative: businessLines.proposalIssuerRepresentative, issuerRepresentativeTaxId: businessLines.proposalIssuerRepresentativeTaxId, issuerStateRegistration: businessLines.proposalIssuerStateRegistration, issuerCityRegistration: businessLines.proposalIssuerCityRegistration, issuerWebsite: businessLines.proposalIssuerWebsite, issuerTaxId: businessLines.proposalIssuerTaxId, issuerEmail: businessLines.proposalIssuerEmail, issuerPhone: businessLines.proposalIssuerPhone, issuerAddress: businessLines.proposalIssuerAddress, logoStorageKey: businessLines.proposalLogoStorageKey, logoMimeType: businessLines.proposalLogoMimeType })
+    const [row] = await database.select({ opportunityName: opportunities.name, companyName: accounts.name, contactName: people.name, contactEmail: people.email, businessLineId: businessLines.id, businessLineName: businessLines.name, businessLineDescription: businessLines.description, issuerName: businessLines.proposalIssuerName, issuerRepresentative: businessLines.proposalIssuerRepresentative, issuerRepresentativeTaxId: businessLines.proposalIssuerRepresentativeTaxId, issuerStateRegistration: businessLines.proposalIssuerStateRegistration, issuerCityRegistration: businessLines.proposalIssuerCityRegistration, issuerWebsite: businessLines.proposalIssuerWebsite, issuerTaxId: businessLines.proposalIssuerTaxId, issuerEmail: businessLines.proposalIssuerEmail, issuerPhone: businessLines.proposalIssuerPhone, issuerAddress: businessLines.proposalIssuerAddress, logoStorageKey: businessLines.proposalLogoStorageKey, logoMimeType: businessLines.proposalLogoMimeType })
       .from(opportunities).innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
       .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
       .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))

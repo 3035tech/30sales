@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BUSINESS_LINE_STATUSES } from './business-lines.constants';
+import { proposalEditorNodeSchema } from '../opportunities/opportunities.dto';
 export const businessLineStatusValues = BUSINESS_LINE_STATUSES;
 export const createBusinessLineSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -31,6 +32,12 @@ export type CreateBusinessLineDto = z.infer<typeof createBusinessLineSchema>;
 export type UpdateBusinessLineDto = z.infer<typeof updateBusinessLineSchema>;
 export type SetBusinessLineMembersDto = z.infer<typeof setBusinessLineMembersSchema>;
 export type UpdateBusinessLineProposalProfileDto = z.infer<typeof updateBusinessLineProposalProfileSchema>;
+export const updateBusinessLineProposalTemplateSchema = z.object({ document: proposalEditorNodeSchema }).strict().superRefine((value, context) => {
+  if (value.document.type !== 'doc') context.addIssue({ code: 'custom', message: 'Proposal template must be a rich text document.', path: ['document'] });
+  if (JSON.stringify(value.document).length > 40_000) context.addIssue({ code: 'custom', message: 'Proposal template is too large.', path: ['document'] });
+});
+export type UpdateBusinessLineProposalTemplateDto = z.infer<typeof updateBusinessLineProposalTemplateSchema>;
+export class BusinessLineProposalTemplateDto { constructor(readonly version: number | null, readonly document: import('../opportunities/opportunities.dto').ProposalEditorNode | null, readonly createdAt: string | null) {} }
 
 export class BusinessLineProposalProfileDto {
   constructor(readonly issuerName: string | null, readonly issuerRepresentative: string | null, readonly issuerRepresentativeTaxId: string | null, readonly issuerStateRegistration: string | null, readonly issuerCityRegistration: string | null, readonly issuerWebsite: string | null, readonly issuerTaxId: string | null, readonly issuerEmail: string | null, readonly issuerPhone: string | null, readonly issuerAddress: string | null, readonly hasLogo: boolean, readonly logoMimeType: string | null) {}

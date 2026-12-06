@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import type { GenerateProposalDto } from './opportunities.dto';
 
-export type ProposalContext = { opportunityName: string; companyName: string; contactName: string | null; contactEmail: string | null; businessLineName: string; businessLineDescription: string | null; issuerName: string | null; issuerRepresentative: string | null; issuerRepresentativeTaxId: string | null; issuerStateRegistration: string | null; issuerCityRegistration: string | null; issuerWebsite: string | null; issuerTaxId: string | null; issuerEmail: string | null; issuerPhone: string | null; issuerAddress: string | null; logoStorageKey: string | null; logoMimeType: string | null };
+export type ProposalContext = { opportunityName: string; companyName: string; contactName: string | null; contactEmail: string | null; businessLineId: string; businessLineName: string; businessLineDescription: string | null; issuerName: string | null; issuerRepresentative: string | null; issuerRepresentativeTaxId: string | null; issuerStateRegistration: string | null; issuerCityRegistration: string | null; issuerWebsite: string | null; issuerTaxId: string | null; issuerEmail: string | null; issuerPhone: string | null; issuerAddress: string | null; logoStorageKey: string | null; logoMimeType: string | null };
 
 const FIELD_VALUES = (context: ProposalContext, values: GenerateProposalDto): Record<string, string> => ({
   'opportunity.name': context.opportunityName,

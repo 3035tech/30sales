@@ -1,7 +1,13 @@
 export const ASSISTANT_CONVERSATION_ASSIST_MODES = ['summary', 'question'] as const;
 export const ASSISTANT_CONVERSATION_ASSIST_MODE = { summary: 'summary', question: 'question' } as const;
 export const ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH = 1200;
-export const ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH = 100_000;
+export const ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH = 16_000;
+export const ASSISTANT_MODEL_SYSTEM_MAX_LENGTH = 20_000;
+export const ASSISTANT_MODEL_SYSTEM_TAIL_LENGTH = 4_000;
+export const ASSISTANT_CONTEXT_MAX_MESSAGES = 60;
+export const ASSISTANT_CONTEXT_MAX_MESSAGE_LENGTH = 4_000;
+export const ASSISTANT_CONTEXT_MAX_TOTAL_MESSAGE_LENGTH = 40_000;
+export const ASSISTANT_CONTEXT_SYNTHETIC_MESSAGE_RESERVE = 512;
 export const ASSISTANT_MANUAL_ACTION = { replyDrafted: 'assistant.manual_reply_drafted', conversationConsulted: 'assistant.conversation_consulted', profilePreviewed: 'assistant.profile_previewed' } as const;
 export const ASSISTANT_MANUAL_CONVERSATION_MODES = ['human', 'paused'] as const;
 export const ASSISTANT_MANUAL_CONVERSATION_STATUSES = ['open', 'pending'] as const;

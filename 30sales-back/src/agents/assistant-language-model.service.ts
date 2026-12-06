@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { env } from '../config/env';
+import { ASSISTANT_CONTEXT_MAX_MESSAGE_LENGTH, ASSISTANT_CONTEXT_MAX_TOTAL_MESSAGE_LENGTH, ASSISTANT_CONTEXT_SYNTHETIC_MESSAGE_RESERVE, ASSISTANT_MODEL_SYSTEM_MAX_LENGTH, ASSISTANT_MODEL_SYSTEM_TAIL_LENGTH } from './agents.constants';
 import { assistantAgentResponseSchema, assistantConversationSummarySchema, assistantRuntimeResponseSchema, type AssistantModelExecutionDto, type AssistantRuntimeMessageDto, type AssistantRuntimeModelExecutionDto } from './assistant-runtime.dto';
 import { ASSISTANT_RESPONSE_BLOCK_TYPE, ASSISTANT_STOP_REASON_VALUES, ASSISTANT_STOP_REASONS, type AssistantStopReason } from './assistant-runtime.constants';
 import { createHash } from 'node:crypto';
@@ -83,6 +84,11 @@ export type AssistantModelErrorDiagnostics = {
   readonly providerErrorCode?: string | null;
   readonly providerErrorParam?: string | null;
   readonly providerHttpStatus?: number;
+  readonly providerErrorDetail?: 'history_must_end_with_user' | 'context_limit' | 'schema_complexity' | 'unsupported_schema' | 'unsupported_parameter' | 'other';
+  readonly requestMessageCount?: number;
+  readonly requestMessageChars?: number;
+  readonly requestSystemPromptChars?: number;
+  readonly requestToolSchemaBytes?: number;
   readonly inputMimeType?: string | null;
   readonly inputFileExtension?: string | null;
   readonly inputSizeBytes?: number;
@@ -127,8 +133,30 @@ function normalizeAnthropicMessages(messages: AssistantRuntimeMessageDto[], fina
   return normalized;
 }
 
+function boundAssistantRequest(input: { systemPrompt: string; messages: AssistantRuntimeMessageDto[] }): { systemPrompt: string; messages: AssistantRuntimeMessageDto[] } {
+  const systemOmissionMarker = '\n[O contexto intermediário foi omitido para respeitar o limite.]\n';
+  const systemPrefixLength = ASSISTANT_MODEL_SYSTEM_MAX_LENGTH - ASSISTANT_MODEL_SYSTEM_TAIL_LENGTH - systemOmissionMarker.length;
+  const systemPrompt = input.systemPrompt.length <= ASSISTANT_MODEL_SYSTEM_MAX_LENGTH
+    ? input.systemPrompt
+    : `${input.systemPrompt.slice(0, systemPrefixLength)}${systemOmissionMarker}${input.systemPrompt.slice(-ASSISTANT_MODEL_SYSTEM_TAIL_LENGTH)}`;
+  let remainingChars = ASSISTANT_CONTEXT_MAX_TOTAL_MESSAGE_LENGTH - ASSISTANT_CONTEXT_SYNTHETIC_MESSAGE_RESERVE;
+  const selected: AssistantRuntimeMessageDto[] = [];
+  for (const message of [...input.messages].reverse()) {
+    if (remainingChars <= 0) break;
+    const limit = Math.min(ASSISTANT_CONTEXT_MAX_MESSAGE_LENGTH, remainingChars);
+    const metadata = message.content.match(/^\[message-id: [^\]]+\]\n/)?.[0] ?? '';
+    const content = metadata.length >= limit ? metadata.slice(0, limit) : `${metadata}${message.content.slice(metadata.length).slice(-(limit - metadata.length))}`;
+    if (!content) continue;
+    selected.unshift({ role: message.role, content });
+    remainingChars -= content.length;
+  }
+  if (selected[0]?.role !== 'user') selected.unshift({ role: 'user', content: `${finalUserInstructionMarker}\nA conversa fornecida pode estar incompleta.` });
+  if (selected.at(-1)?.role !== 'user') selected.push({ role: 'user', content: `${finalUserInstructionMarker}\nReturn the requested result using the provided tool.` });
+  return { systemPrompt, messages: selected };
+}
+
 async function anthropicErrorDiagnostics(response: Response): Promise<AssistantModelErrorDiagnostics> {
-  const providerRequestId = response.headers.get('request-id')?.slice(0, 120) ?? null;
+  const headerRequestId = response.headers.get('request-id')?.slice(0, 120) ?? null;
   let body: unknown = null;
   if (response.body) {
     const reader = response.body.getReader();
@@ -160,9 +188,12 @@ async function anthropicErrorDiagnostics(response: Response): Promise<AssistantM
   const error = record?.error && typeof record.error === 'object' && !Array.isArray(record.error)
     ? record.error as Record<string, unknown>
     : null;
+  const errorDetails = error?.details && typeof error.details === 'object' && !Array.isArray(error.details) ? error.details as Record<string, unknown> : null;
+  const providerRequestId = headerRequestId ?? (typeof record?.request_id === 'string' && /^[a-z0-9_-]{1,120}$/i.test(record.request_id) ? record.request_id : null);
   const errorType = typeof error?.type === 'string' ? error.type : typeof record?.type === 'string' ? record.type : null;
   const message = typeof error?.message === 'string' ? error.message.toLowerCase() : '';
-  const errorCode = typeof error?.code === 'string' && /^[a-z0-9_.-]{1,80}$/i.test(error.code) ? error.code : null;
+  const candidateErrorCode = typeof error?.code === 'string' ? error.code : errorDetails?.error_code;
+  const errorCode = typeof candidateErrorCode === 'string' && /^[a-z0-9_.-]{1,80}$/i.test(candidateErrorCode) ? candidateErrorCode : null;
   const providerErrorCategory = /quota|billing|credit|usage limit|account balance/.test(`${message} ${errorType ?? ''} ${errorCode ?? ''}`) || response.status === 402 ? 'quota'
     : /model/.test(message) ? 'model_configuration'
     : /tool|schema|json/.test(message) ? 'tool_schema'
@@ -172,6 +203,11 @@ async function anthropicErrorDiagnostics(response: Response): Promise<AssistantM
             : /api key|authentication|permission/.test(message) ? 'authentication'
               : response.status === 429 ? 'rate_limit'
                 : response.status >= 500 ? 'provider_failure' : 'invalid_request';
+  const providerErrorDetail: NonNullable<AssistantModelErrorDiagnostics['providerErrorDetail']> = /conversation must end with a user message|last message.*user/.test(message) ? 'history_must_end_with_user'
+    : /context window|input tokens|too many tokens|token.*limit/.test(message) ? 'context_limit'
+      : /schema.*(complex|limit)|too complex/.test(message) ? 'schema_complexity'
+        : /schema|json schema|input_schema/.test(message) ? 'unsupported_schema'
+          : /extra inputs|unsupported parameter|unknown parameter/.test(message) ? 'unsupported_parameter' : 'other';
   return {
     provider: 'anthropic',
     providerRequestId,
@@ -180,6 +216,7 @@ async function anthropicErrorDiagnostics(response: Response): Promise<AssistantM
     providerErrorCode: errorCode,
     providerErrorParam: typeof error?.param === 'string' && /^[a-z0-9_.-]{1,80}$/i.test(error.param) ? error.param : null,
     providerHttpStatus: response.status,
+    providerErrorDetail,
   };
 }
 
@@ -207,6 +244,9 @@ export class AssistantLanguageModelService {
     const startedAt = Date.now();
     const model = anthropicModelIds[input.model] ?? input.model;
     const supportsForcedToolChoice = model !== 'claude-haiku-5-5';
+    const systemPrompt = supportsForcedToolChoice ? input.systemPrompt : `${input.systemPrompt.trim()}\n\nReturn the requested result using the provided tool.`;
+    const bounded = boundAssistantRequest({ systemPrompt, messages: input.messages });
+    const tool = input.tool.strict ? { ...input.tool, input_schema: normalizeAnthropicStrictSchema(input.tool.input_schema) } : input.tool;
     let response: Response;
     try {
       response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -216,10 +256,10 @@ export class AssistantLanguageModelService {
           model,
           max_tokens: 1800,
           ...(input.model === 'claude-haiku-5-5' ? {} : { output_config: { effort: 'low' } }),
-          tools: [input.tool.strict ? { ...input.tool, input_schema: normalizeAnthropicStrictSchema(input.tool.input_schema) } : input.tool],
+          tools: [tool],
           tool_choice: supportsForcedToolChoice ? { type: 'tool', name: input.tool.name } : { type: 'auto' },
-          system: supportsForcedToolChoice ? input.systemPrompt : `${input.systemPrompt.trim()}\n\nReturn the requested result using the provided tool.`,
-          messages: input.messages,
+          system: bounded.systemPrompt,
+          messages: bounded.messages,
         }),
         signal: AbortSignal.timeout(20000),
         redirect: 'error',
@@ -237,7 +277,13 @@ export class AssistantLanguageModelService {
         providerErrorParam: null,
         providerHttpStatus: response.status,
       }));
-      throw new AssistantRuntimeModelError(`ASSISTANT_MODEL_HTTP_${response.status}`, response.status === 429 || response.status >= 500, diagnostics);
+      throw new AssistantRuntimeModelError(`ASSISTANT_MODEL_HTTP_${response.status}`, response.status === 429 || response.status >= 500, {
+        ...diagnostics,
+        requestMessageCount: bounded.messages.length,
+        requestMessageChars: bounded.messages.reduce((total, message) => total + message.content.length, 0),
+        requestSystemPromptChars: bounded.systemPrompt.length,
+        requestToolSchemaBytes: Buffer.byteLength(JSON.stringify(tool.input_schema), 'utf8'),
+      });
     }
     const parsed = responseSchema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false);

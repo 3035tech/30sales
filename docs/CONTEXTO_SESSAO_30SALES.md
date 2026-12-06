@@ -1,3 +1,10 @@
+## Revisão da consulta de IA do Inbox — 06/12/2026
+
+- Revisado o caminho de resumo/pergunta privada e o resumo usado no agendamento de retorno/oportunidade. A busca carregava o histórico inteiro sem limite, apesar de o Inbox visual paginar mensagens; agora busca apenas as 60 mensagens humanas mais recentes.
+- O payload limita instruções configuradas a 16.000 caracteres, campo `system` completo a 20.000, histórico a 40.000 caracteres no total e 4.000 por mensagem. Mensagens antigas são removidas primeiro; mensagem longa mantém metadado do ID e o trecho final. Pergunta: 1.200 caracteres; saída máxima: 1.800 tokens. Limites funcionais e de autorização estão em `docs/sofia_produto/13_consulta_ia_inbox.md`.
+- Erros HTTP incluem categoria de detalhe allowlisted e métricas agregadas (quantidade/tamanho das mensagens, prompt e schema); request ID e código aninhado são aceitos sem guardar a mensagem bruta do provider.
+- Limitação: logs anteriores não têm o detalhe necessário para atribuir a causa exata dos 400 já ocorridos. A mudança corrige crescimento sem limite e melhora o diagnóstico do próximo erro; confirmação depende de nova tentativa após rollout autorizado. Nada foi implantado.
+
 ## Lembretes de tarefas e continuidade da Central — 05/12/2026
 
 - Continuidade CRM: previsão de fechamento adicionada à oportunidade como `date` (data civil, sem horário), exigida para manter o negócio em etapa aberta. Relatórios de funil e coortes usam `America/Sao_Paulo`, inclusive limites de consulta; formulários, filtros diários, calendário, Inbox, handoffs, fila do closer e notificações exibem/interpretam prazos nesse fuso. Migration `0124_icy_blazing_skull.sql` gerada, ainda não aplicada. Linhas e responsáveis são os eixos disponíveis; o modelo não tem entidade de equipe separada. Builds frontend/backend passaram; `git diff --check` passou. Sem testes, commit, push ou deploy.

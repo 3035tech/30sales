@@ -22,6 +22,7 @@ Esta documentação define o blueprint de produto para o **30Sales**, aplicaçã
 7. [Oportunidades de produto pelo olhar de quem usa](07_oportunidades_e_valor_para_usuario.md)
 8. [Portfólio e linhas de negócio](11_portfolio_linhas_negocio.md)
 9. [Fechamento de paridade com a operação legada](12_fechamento_paridade_sofia.md)
+10. [Consulta privada da IA no Inbox: fluxo, dados, parâmetros e limites](13_consulta_ia_inbox.md)
 
 ## Premissas adotadas
 

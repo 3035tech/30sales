@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { agentSettings, assistantProfiles, auditEvents, businessLines, conversations, messages, messagingChannels } from '../db/schema';
 import { AssistantProfileDto, assistantProfileDirectionSchema, assistantProfileTypeSchema, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsRepositoryDto } from './agents.dto';
-import { ASSISTANT_AGENT_TYPE, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_MANUAL_ACTION } from './agents.constants';
+import { ASSISTANT_AGENT_TYPE, ASSISTANT_CONTEXT_MAX_MESSAGES, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_MANUAL_ACTION } from './agents.constants';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from './assistant-runtime.constants';
 import { assistantSchedulesOverlap } from './assistant-profile-schedule';
 
@@ -48,7 +48,8 @@ export class AgentsRepository {
     const assistant = profile ?? lineSettings ?? globalSettings;
     const history = await database.select({ id: messages.id, direction: messages.direction, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
       .where(and(eq(messages.organizationId, organizationId), eq(messages.conversationId, conversationId), sql`${messages.direction} in ('inbound', 'outbound')`))
-      .orderBy(sql`${messages.occurredAt} asc`, sql`${messages.id} asc`);
+      .orderBy(sql`${messages.occurredAt} desc`, sql`${messages.id} desc`).limit(ASSISTANT_CONTEXT_MAX_MESSAGES);
+    history.reverse();
     const thread = history.flatMap((message) => {
       const content = [message.bodyText, message.transcriptText].filter(Boolean).join('\n');
       return content ? [{ id: message.id, role: message.direction === 'inbound' ? 'user' as const : 'assistant' as const, content }] : [];

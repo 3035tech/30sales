@@ -23,6 +23,7 @@ Esta documentação define o blueprint de produto para o **30Sales**, aplicaçã
 8. [Portfólio e linhas de negócio](11_portfolio_linhas_negocio.md)
 9. [Fechamento de paridade com a operação legada](12_fechamento_paridade_sofia.md)
 10. [Consulta privada da IA no Inbox: fluxo, dados, parâmetros e limites](13_consulta_ia_inbox.md)
+11. [CRM, pipeline e indicadores: comportamento atual, limites e próximos passos](15_crm_pipeline_indicadores.md)
 
 ## Premissas adotadas
 

@@ -136,6 +136,7 @@ export class OpportunityPipelineSummaryDto {
     readonly atRiskCount: number,
     readonly openValueByCurrency: Array<{ currency: string; amount: string }>,
     readonly stageCounts: Array<{ stage: OpportunityStage; pipelineStageKey: string | null; count: number }>,
+    readonly viewCounts: Record<'mine' | 'all' | 'unassigned' | 'no_next_action' | 'overdue' | 'stale', number>,
   ) {}
 }
 export class OpportunityHistoryRecordDto { constructor(readonly id: string, readonly fromStage: OpportunityStage | null, readonly fromPipelineStageKey: string | null, readonly fromPipelineStageName: string | null, readonly toStage: OpportunityStage, readonly toPipelineStageKey: string | null, readonly toPipelineStageName: string | null, readonly actorName: string, readonly reason: string | null, readonly occurredAt: string) {} }

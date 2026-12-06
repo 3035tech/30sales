@@ -213,7 +213,8 @@ export class OpportunitiesRepository {
     const conditions = this.conditions({ ...input, query: { ...input.query, opportunityId: undefined, limit: 1, offset: 0 } });
     const openConditions = [...conditions, notInArray(opportunities.stage, ['won', 'lost'])];
     const riskConditions = [...openConditions, or(isNull(opportunities.nextActionAt), lt(opportunities.nextActionAt, new Date()), lt(opportunities.stageChangedAt, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)))!];
-    const [openRows, riskRows, valueRows, stageRows] = await Promise.all([
+    const viewCountConditions = this.conditions({ ...input, query: { ...input.query, view: input.canManageAll ? 'all' : 'mine', opportunityId: undefined, limit: 1, offset: 0 } });
+    const [openRows, riskRows, valueRows, stageRows, viewCountRows] = await Promise.all([
       database.select({ total: count() }).from(opportunities)
         .innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
         .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
@@ -234,12 +235,41 @@ export class OpportunitiesRepository {
         .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
         .innerJoin(leads, and(eq(leads.id, opportunities.leadId), eq(leads.organizationId, opportunities.organizationId)))
         .leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).where(and(...conditions)).groupBy(opportunities.stage, opportunities.pipelineStageKey),
+      database.select({
+        mine: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.ownerUserId} = ${input.userId})::int`,
+        all: sql<number>`count(*)::int`,
+        unassigned: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.ownerUserId} is null)::int`,
+        noNextAction: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.nextActionAt} is null)::int`,
+        overdue: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.nextActionAt} < now() and ${opportunities.closedAt} is null)::int`,
+        stale: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.stageChangedAt} < now() - interval '7 days' and ${opportunities.closedAt} is null)::int`,
+      }).from(opportunities)
+        .innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
+        .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
+        .innerJoin(leads, and(eq(leads.id, opportunities.leadId), eq(leads.organizationId, opportunities.organizationId)))
+        .leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).where(and(...viewCountConditions)),
     ]);
+    const selfScopedCount = Number(viewCountRows[0]?.all ?? 0);
+    const viewCounts = input.canManageAll ? {
+      mine: Number(viewCountRows[0]?.mine ?? 0),
+      all: selfScopedCount,
+      unassigned: Number(viewCountRows[0]?.unassigned ?? 0),
+      no_next_action: Number(viewCountRows[0]?.noNextAction ?? 0),
+      overdue: Number(viewCountRows[0]?.overdue ?? 0),
+      stale: Number(viewCountRows[0]?.stale ?? 0),
+    } : {
+      mine: selfScopedCount,
+      all: selfScopedCount,
+      unassigned: selfScopedCount,
+      no_next_action: selfScopedCount,
+      overdue: selfScopedCount,
+      stale: selfScopedCount,
+    };
     return new OpportunityPipelineSummaryDto(
       openRows[0]?.total ?? 0,
       riskRows[0]?.total ?? 0,
       valueRows.flatMap((row) => row.currency && row.amount ? [{ currency: row.currency, amount: row.amount }] : []),
       stageRows.map((row) => ({ stage: row.stage, pipelineStageKey: row.pipelineStageKey, count: row.total })),
+      viewCounts,
     );
   }
 

@@ -126,16 +126,12 @@ export function PipelineWorkspace() {
       const preferredPipeline = scopedPipelines.find((item) => item.id === selectedPipelineId) ?? scopedPipelines.find((item) => item.id === pipelineData.defaultPipelineId) ?? scopedPipelines[0]
       if (!preferredPipeline) throw new Error('No pipeline is available in this business line.')
       const pipelineId = preferredPipeline.id
-      const [page, settings, nextSummary, nextViewCounts] = await Promise.all([
+      const [page, settings, nextSummary] = await Promise.all([
         api.opportunities.listPage({ ...listFilters, pipelineId, view, opportunityId, search: debouncedSearch || undefined, sortBy, sortDirection, limit: pageSize, offset: mode === 'list' ? pageOffset : 0 }),
         api.opportunities.pipelineStages.list(pipelineId),
         api.opportunities.summary({ ...listFilters, pipelineId, view, search: debouncedSearch || undefined }).then((result) => ({ result, failed: false as const })).catch(() => ({ result: null, failed: true as const })),
-        Promise.all((['mine', 'all', 'unassigned', 'no_next_action', 'overdue', 'stale'] as const).map(async (item) => {
-          const countPage = await api.opportunities.listPage({ ...listFilters, pipelineId, view: item, search: debouncedSearch || undefined, sortBy, sortDirection, limit: 1, offset: 0 })
-          return [item, countPage.pagination.total] as const
-        })).then((counts) => Object.fromEntries(counts) as Record<PipelineView, number>).catch(() => null),
       ])
-      if (revision === requestRevision.current) { setPipelines(pipelineData); setSelectedPipelineId(pipelineId); setOpportunities(page.data); setTotal(page.pagination.total); setHasMore(page.pagination.hasNextPage); setStageSettings(settings); setSummary(nextSummary.result); setSummaryFailed(nextSummary.failed); if (nextViewCounts) setViewCounts(nextViewCounts) }
+      if (revision === requestRevision.current) { setPipelines(pipelineData); setSelectedPipelineId(pipelineId); setOpportunities(page.data); setTotal(page.pagination.total); setHasMore(page.pagination.hasNextPage); setStageSettings(settings); setSummary(nextSummary.result); setSummaryFailed(nextSummary.failed); if (nextSummary.result) setViewCounts(nextSummary.result.viewCounts) }
     }
     catch { if (revision === requestRevision.current) setError(t('errors.loadPipeline')) }
     finally { if (revision === requestRevision.current) setLoading(false) }

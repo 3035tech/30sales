@@ -1,3 +1,10 @@
+# Revisão CRM, pipeline e indicadores — 06/12/2026
+
+- Criado `docs/sofia_produto/15_crm_pipeline_indicadores.md`, com mapa das relações atuais (incluindo oportunidade única por lead e tarefas associadas ao lead), funcionalidades, limites de entrada/paginação, dicionário dos KPIs e próximos itens priorizados. Indexado no README do produto.
+- Pipeline agora recebe as seis contagens das abas no resumo agregado, removendo seis chamadas extras de listagem `limit=1` a cada atualização. A agregação preserva filtros e o escopo: perfis sem acesso gerencial continuam restritos à carteira própria/linhas permitidas; não há ampliação de acesso.
+- `npm run build` passou no backend e frontend; `git diff --check` passou. Nenhum teste automatizado foi executado. Sem migration, commit, push ou deploy.
+- Próximo: decidir a regra de atribuição histórica de fechamento antes de alterar KPIs de vendedor; validar a cardinalidade lead/oportunidade com a operação antes de remover unicidade; depois implementar timeline/drill-down mantendo o tenant e filtros da linha de negócio.
+
 ## Revisão da consulta de IA do Inbox — 06/12/2026
 
 - Revisado o caminho de resumo/pergunta privada e o resumo usado no agendamento de retorno/oportunidade. A busca carregava o histórico inteiro sem limite, apesar de o Inbox visual paginar mensagens; agora busca apenas as 60 mensagens humanas mais recentes.

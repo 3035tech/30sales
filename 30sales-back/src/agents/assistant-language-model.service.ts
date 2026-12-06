@@ -89,6 +89,24 @@ export type AssistantModelErrorDiagnostics = {
 };
 
 const MAX_ANTHROPIC_ERROR_BODY_BYTES = 4096;
+const unsupportedAnthropicSchemaKeywords = new Set([
+  'maxItems',
+  'maxLength',
+  'maxProperties',
+  'maximum',
+  'minLength',
+  'minProperties',
+  'minimum',
+  'multipleOf',
+]);
+
+function normalizeAnthropicStrictSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normalizeAnthropicStrictSchema);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !unsupportedAnthropicSchemaKeywords.has(key))
+    .map(([key, entry]) => [key, normalizeAnthropicStrictSchema(entry)]));
+}
 
 function normalizeAnthropicMessages(messages: AssistantRuntimeMessageDto[], finalInstruction: string): AssistantRuntimeMessageDto[] {
   const normalized: AssistantRuntimeMessageDto[] = [];
@@ -198,7 +216,7 @@ export class AssistantLanguageModelService {
           model,
           max_tokens: 1800,
           ...(input.model === 'claude-haiku-5-5' ? {} : { output_config: { effort: 'low' } }),
-          tools: [input.tool],
+          tools: [input.tool.strict ? { ...input.tool, input_schema: normalizeAnthropicStrictSchema(input.tool.input_schema) } : input.tool],
           tool_choice: supportsForcedToolChoice ? { type: 'tool', name: input.tool.name } : { type: 'auto' },
           system: supportsForcedToolChoice ? input.systemPrompt : `${input.systemPrompt.trim()}\n\nReturn the requested result using the provided tool.`,
           messages: input.messages,

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { and, count, desc, eq, exists, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
@@ -93,15 +93,14 @@ function campaignLocalTimeAsUtc(localDate: string, localTime: string, timeZone: 
   return new Date(localAsUtc - (observedAsUtc - localAsUtc));
 }
 
-function randomizedOutreachTimes(input: { campaignDraftId: string; profileId: string; localDate: string; startAt: Date; endAt: Date; count: number; minimumDelaySeconds: number }): Date[] {
+function randomizedOutreachTimes(input: { startAt: Date; endAt: Date; count: number; minimumDelaySeconds: number }): Date[] {
   if (input.count <= 0 || input.endAt <= input.startAt) return [];
   const windowSeconds = (input.endAt.getTime() - input.startAt.getTime()) / 1000;
   const count = Math.min(input.count, Math.max(1, Math.floor(windowSeconds / input.minimumDelaySeconds)));
   const intervalSeconds = windowSeconds / count;
   const jitterSeconds = Math.max(0, Math.min(intervalSeconds * 0.28, (intervalSeconds - input.minimumDelaySeconds) / 2));
   return Array.from({ length: count }, (_, index) => {
-    const hash = createHash('sha256').update(`${input.campaignDraftId}:${input.profileId}:${input.localDate}:${index}`).digest();
-    const randomUnit = hash.readUInt32BE(0) / 0xffffffff;
+    const randomUnit = randomBytes(4).readUInt32BE(0) / 0xffffffff;
     const offsetSeconds = (index + 0.5) * intervalSeconds + (randomUnit * 2 - 1) * jitterSeconds;
     return new Date(input.startAt.getTime() + offsetSeconds * 1000);
   });
@@ -551,7 +550,7 @@ export class CampaignsRepository {
           todayAssignments.push(assignment);
           channelRemaining.set(assignment.channelId, remaining - 1);
         }
-        const times = randomizedOutreachTimes({ campaignDraftId: draft.id, profileId, localDate: scheduleDate, startAt: firstDayStartAt, endAt: firstDayEndAt, count: todayAssignments.length, minimumDelaySeconds: draft.minimumDelaySeconds });
+        const times = randomizedOutreachTimes({ startAt: firstDayStartAt, endAt: firstDayEndAt, count: todayAssignments.length, minimumDelaySeconds: draft.minimumDelaySeconds });
         todayAssignments.slice(0, times.length).forEach((assignment, index) => scheduledAtByLeadId.set(assignment.leadId, times[index]));
         remainingCampaignDailyLimit = Math.max(0, remainingCampaignDailyLimit - Math.min(todayAssignments.length, times.length));
         const nextAvailableDate = nextCampaignSendingDate({ date: shiftCampaignDate(firstAvailableDate, 1), timeZone: scheduleTimeZone, allowSaturday: profile?.allowSaturday ?? draft.allowSaturday, allowSunday: profile?.allowSunday ?? draft.allowSunday, respectHolidayCalendar, blockedDates: blockedCalendarDates });
@@ -773,7 +772,7 @@ export class CampaignsRepository {
         const todayWindowStart = campaignLocalTimeAsUtc(scheduleStartDate, scheduleWindowStart, scheduleTimeZone);
         const startAt = scheduleStartDate === local.date && now > todayWindowStart ? now : todayWindowStart;
         const endAt = campaignLocalTimeAsUtc(scheduleStartDate, scheduleWindowEnd, scheduleTimeZone);
-        const times = randomizedOutreachTimes({ campaignDraftId, profileId: profile?.id ?? channelId, localDate: local.date, startAt, endAt, count: todayRows.length, minimumDelaySeconds: draft.minimumDelaySeconds });
+        const times = randomizedOutreachTimes({ startAt, endAt, count: todayRows.length, minimumDelaySeconds: draft.minimumDelaySeconds });
         const targetByEventId = new Map<string, Date>();
         todayRows.slice(0, times.length).forEach((pendingRow, index) => targetByEventId.set(pendingRow.id, times[index]));
         const nextScheduleDate = nextCampaignSendingDate({ date: shiftCampaignDate(scheduleStartDate, 1), timeZone: scheduleTimeZone, allowSaturday: profile?.allowSaturday ?? draft.allowSaturday, allowSunday: profile?.allowSunday ?? draft.allowSunday, respectHolidayCalendar, blockedDates });

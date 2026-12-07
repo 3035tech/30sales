@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { database } from '../db';
-import { conversations, inboxReplyAssessments, messages, outboxEvents } from '../db/schema';
+import { conversations, inboxReplyAssessments, messageAttachments, messages, outboxEvents } from '../db/schema';
 import { env } from '../config/env';
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from './assistant-language-model.service';
 import type { AssistantRuntimeMessageDto } from './assistant-runtime.dto';
@@ -64,7 +64,7 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
         : result.result.outcome === INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply ? INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply : INBOX_REPLY_ASSESSMENT_OUTCOME.uncertain;
       await this.saveOutcome({ event, inboundMessageId: context.inboundMessageId, outcome, confidence: result.result.confidence });
       await this.completeEvent(event);
-      this.logger.log(JSON.stringify({ event: 'inbox_reply_assessment', outcome, organizationId: event.organizationId, conversationId: event.aggregateId, messageId: context.inboundMessageId, provider: 'anthropic', model: INBOX_REPLY_ASSESSMENT_MODEL, confidence: result.result.confidence, historyComplete: context.historyComplete, contextTurnCount: context.messages.length, contextCharacters: context.messages.reduce((total, message) => total + message.content.length, 0), usageInputTokens: result.usageInputTokens, usageOutputTokens: result.usageOutputTokens, estimatedCostUsd: result.usageInputTokens === null || result.usageOutputTokens === null ? null : estimateAssistantTokenCostUsd(INBOX_REPLY_ASSESSMENT_MODEL, result.usageInputTokens, result.usageOutputTokens), pricingVersion: ASSISTANT_PRICING_VERSION, latencyMs: result.latencyMs }));
+      this.logger.log(JSON.stringify({ event: 'inbox_reply_assessment', outcome, organizationId: event.organizationId, conversationId: event.aggregateId, messageId: context.inboundMessageId, provider: 'anthropic', model: INBOX_REPLY_ASSESSMENT_MODEL, confidence: result.result.confidence, historyComplete: context.historyComplete, contextTurnCount: context.messages.length, contextCharacters: context.messages.reduce((total, message) => total + message.content.length, 0), opaqueInboundAttachmentCount: context.opaqueInboundAttachmentCount, usageInputTokens: result.usageInputTokens, usageOutputTokens: result.usageOutputTokens, estimatedCostUsd: result.usageInputTokens === null || result.usageOutputTokens === null ? null : estimateAssistantTokenCostUsd(INBOX_REPLY_ASSESSMENT_MODEL, result.usageInputTokens, result.usageOutputTokens), pricingVersion: ASSISTANT_PRICING_VERSION, latencyMs: result.latencyMs }));
     } catch (error) {
       if (!event) {
         this.logger.warn(`Inbox reply assessment polling failed: ${error instanceof Error ? error.name : 'UnknownError'}`);
@@ -167,7 +167,7 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
     }
   }
 
-  private async loadContext(event: ReplyAssessmentEvent): Promise<{ inboundMessageId: string; messages: AssistantRuntimeMessageDto[]; historyComplete: boolean } | null> {
+  private async loadContext(event: ReplyAssessmentEvent): Promise<{ inboundMessageId: string; messages: AssistantRuntimeMessageDto[]; historyComplete: boolean; opaqueInboundAttachmentCount: number } | null> {
     const payload = replyAssessmentPayloadSchema.safeParse(event.payload);
     if (!payload.success || payload.data.conversationId !== event.aggregateId) return null;
     const { inboundMessageId, conversationId } = payload.data;
@@ -177,15 +177,25 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
     if (!conversation || conversation.automationMode !== 'human' || !['open', 'pending'].includes(conversation.status)) return null;
     const [latestInbound] = await database.select({ id: messages.id }).from(messages).where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, conversationId), eq(messages.direction, 'inbound'))).orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
     if (latestInbound?.id !== inboundMessageId) return null;
-    const history = await database.select({ direction: messages.direction, bodyText: messages.bodyText, transcriptText: messages.transcriptText, reactionEmoji: sql<string | null>`${messages.providerMetadata}->'evolution'->'reaction'->>'emoji'` })
+    const history = await database.select({ id: messages.id, direction: messages.direction, bodyText: messages.bodyText, transcriptText: messages.transcriptText, reactionEmoji: sql<string | null>`${messages.providerMetadata}->'evolution'->'reaction'->>'emoji'` })
       .from(messages).where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, conversationId), inArray(messages.direction, ['inbound', 'outbound']), eq(messages.isDeleted, false)))
       .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(maximumHistoryMessages + 1);
     let historyComplete = history.length <= maximumHistoryMessages;
     const chronological = history.slice(0, maximumHistoryMessages).reverse();
+    const inboundHistoryIds = chronological.filter((message) => message.direction === 'inbound').map((message) => message.id);
+    const opaqueInboundAttachments = inboundHistoryIds.length
+      ? await database.select({ messageId: messageAttachments.messageId }).from(messageAttachments)
+        .innerJoin(messages, and(eq(messages.id, messageAttachments.messageId), eq(messages.organizationId, messageAttachments.organizationId)))
+        .where(and(eq(messageAttachments.organizationId, event.organizationId), inArray(messageAttachments.messageId, inboundHistoryIds), sql`(${messages.transcriptText} is null or btrim(${messages.transcriptText}) = '')`))
+      : [];
+    if (opaqueInboundAttachments.length > 0) historyComplete = false;
+    const opaqueAttachmentsByMessage = new Map<string, number>();
+    for (const attachment of opaqueInboundAttachments) opaqueAttachmentsByMessage.set(attachment.messageId, (opaqueAttachmentsByMessage.get(attachment.messageId) ?? 0) + 1);
     let remainingCharacters = maximumHistoryCharacters;
     const messagesForModel: AssistantRuntimeMessageDto[] = [];
     for (const message of chronological) {
-      const rawBody = [message.bodyText, message.transcriptText, message.reactionEmoji ? `[reaction: ${message.reactionEmoji}]` : null].filter(Boolean).join('\n');
+      const attachmentCount = opaqueAttachmentsByMessage.get(message.id) ?? 0;
+      const rawBody = [message.bodyText, message.transcriptText, message.reactionEmoji ? `[reaction: ${message.reactionEmoji}]` : null, attachmentCount ? `[${attachmentCount} inbound attachment(s); content unavailable]` : null].filter(Boolean).join('\n');
       const messageLimit = Math.min(1800, remainingCharacters);
       if (rawBody.length > messageLimit) historyComplete = false;
       const body = rawBody.slice(-messageLimit);
@@ -197,7 +207,7 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
       else messagesForModel.push({ role, content: body });
     }
     if (!messagesForModel.length) return null;
-    return { inboundMessageId, messages: messagesForModel, historyComplete };
+    return { inboundMessageId, messages: messagesForModel, historyComplete, opaqueInboundAttachmentCount: opaqueInboundAttachments.length };
   }
 
   private async saveOutcome(input: { event: ReplyAssessmentEvent; inboundMessageId: string; outcome: string; confidence: string }): Promise<void> {

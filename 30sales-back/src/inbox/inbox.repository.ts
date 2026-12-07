@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, lte, notExists, or, sql } from 'drizzle-orm';
 import { database } from '../db';
+import { env } from '../config/env';
 import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, inboxReplyAssessments, inboxReplySnippets, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto } from '../channels/channels.dto';
@@ -565,8 +566,8 @@ export class InboxRepository {
       limit 1
     )`;
     const unreadExists = sql<boolean>`${firstUnreadMessageId} is not null`;
-    const awaitingHumanReplySince = sql<Date | null>`(
-      select inbound.occurred_at
+    const latestAwaitingInboundId = sql<string | null>`(
+      select inbound.id
       from messages inbound
       where inbound.organization_id = ${input.organizationId}
         and inbound.conversation_id = ${conversations.id}
@@ -583,15 +584,29 @@ export class InboxRepository {
             and (outbound.delivery_state in ('accepted', 'delivered', 'read') or outbound.provider_metadata->'evolution'->>'source' = 'provider_echo')
             and (outbound.occurred_at > inbound.occurred_at or (outbound.occurred_at = inbound.occurred_at and outbound.id > inbound.id))
         )
+      order by inbound.occurred_at desc, inbound.id desc
+      limit 1
+    )`;
+    const replyAssessmentPending = sql<boolean>`${Boolean(env.ANTHROPIC_API_KEY)} and exists (
+      select 1 from inbox_reply_assessments assessment
+      where assessment.organization_id = ${input.organizationId}
+        and assessment.conversation_id = ${conversations.id}
+        and assessment.inbound_message_id = ${latestAwaitingInboundId}
+        and assessment.outcome = 'pending'
+    )`;
+    const awaitingHumanReplySince = sql<Date | null>`(
+      select inbound.occurred_at
+      from messages inbound
+      where inbound.organization_id = ${input.organizationId}
+        and inbound.conversation_id = ${conversations.id}
+        and inbound.id = ${latestAwaitingInboundId}
         and not exists (
-          select 1
-          from inbox_reply_assessments assessment
+          select 1 from inbox_reply_assessments assessment
           where assessment.organization_id = inbound.organization_id
             and assessment.conversation_id = inbound.conversation_id
             and assessment.inbound_message_id = inbound.id
             and assessment.outcome = 'resolved'
         )
-      order by inbound.occurred_at desc, inbound.id desc
       limit 1
     )`.mapWith((value) => value == null ? null : value instanceof Date ? value : new Date(String(value)));
     if (input.query.businessLineId) conditions.push(eq(messagingChannels.businessLineId, input.query.businessLineId));
@@ -623,7 +638,7 @@ export class InboxRepository {
     const conversationOrder = input.query.awaitingHumanReplyOnly
       ? [asc(awaitingHumanReplySince), desc(conversations.id)] as const
       : [asc(sql`case when ${awaitingHumanReplySince} is not null then 0 else 1 end`), asc(awaitingHumanReplySince), desc(sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`), desc(conversations.id)] as const;
-    const rows = await database.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, provider: conversations.provider, conversationType: conversations.conversationType, displayName: conversations.displayName, status: conversations.status, providerArchived: conversations.providerArchived, providerPinned: conversations.providerPinned, providerUnreadCount: conversations.providerUnreadCount, providerDeleted: conversations.providerDeleted, accountName: accounts.name, personName: people.name, personEmail: people.email, personPhone: people.phone, lastMessageAt: conversations.lastMessageAt, createdAt: conversations.createdAt, channelId: conversations.channelId, channelName: messagingChannels.displayName, channelPhoneNumber: messagingChannels.phoneNumber, channelProvider: messagingChannels.provider, businessLineId: messagingChannels.businessLineId, businessLineName: businessLines.name, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, channelConfigured: messagingChannels.credentialsCiphertext, ownerUserId: conversations.ownerUserId, ownerName: authUser.name, automationMode: conversations.automationMode, qualificationIntent: conversations.assistantQualificationIntent, qualificationSummary: conversations.assistantQualificationSummary, confirmedFacts: conversations.assistantConfirmedFacts, unknowns: conversations.assistantUnknowns, nextStep: conversations.assistantNextStep, qualificationUpdatedAt: conversations.assistantQualificationUpdatedAt, unread: unreadExists, firstUnreadMessageId, awaitingHumanReplySince })
+    const rows = await database.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, provider: conversations.provider, conversationType: conversations.conversationType, displayName: conversations.displayName, status: conversations.status, providerArchived: conversations.providerArchived, providerPinned: conversations.providerPinned, providerUnreadCount: conversations.providerUnreadCount, providerDeleted: conversations.providerDeleted, accountName: accounts.name, personName: people.name, personEmail: people.email, personPhone: people.phone, lastMessageAt: conversations.lastMessageAt, createdAt: conversations.createdAt, channelId: conversations.channelId, channelName: messagingChannels.displayName, channelPhoneNumber: messagingChannels.phoneNumber, channelProvider: messagingChannels.provider, businessLineId: messagingChannels.businessLineId, businessLineName: businessLines.name, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, channelConfigured: messagingChannels.credentialsCiphertext, ownerUserId: conversations.ownerUserId, ownerName: authUser.name, automationMode: conversations.automationMode, qualificationIntent: conversations.assistantQualificationIntent, qualificationSummary: conversations.assistantQualificationSummary, confirmedFacts: conversations.assistantConfirmedFacts, unknowns: conversations.assistantUnknowns, nextStep: conversations.assistantNextStep, qualificationUpdatedAt: conversations.assistantQualificationUpdatedAt, unread: unreadExists, firstUnreadMessageId, awaitingHumanReplySince, replyAssessmentPending })
       .from(conversations)
       .leftJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))
       .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
@@ -657,7 +672,7 @@ export class InboxRepository {
     const assistantSettings = rows.length ? await database.select({ businessLineId: agentSettings.businessLineId, enabled: agentSettings.enabled }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.agentKey, 'assistant'))) : [];
     const lineAssistantSettings = new Map<string, boolean>(assistantSettings.flatMap((setting) => setting.businessLineId ? [[setting.businessLineId, setting.enabled] as const] : []));
     const globalAssistantEnabled = assistantSettings.find((setting) => setting.businessLineId === null)?.enabled ?? false;
-    const data = rows.map((row) => { const lead = row.personId ? leadByContact.get(`${row.accountId}:${row.personId}`) : undefined; const canReply = row.conversationType === 'group' ? row.provider === 'evolution' : Boolean(row.personPhone); const latestMessage = latestMessageByConversation.get(row.id); const encryptedReaction = Boolean(latestMessage?.providerMetadata?.evolution?.encryptedReaction); const latestPreview = latestMessage?.bodyText ?? (encryptedReaction ? null : latestMessage ? latestAttachmentByMessage.get(latestMessage.id) ?? latestMessage.providerMetadata?.evolution?.reaction?.emoji ?? null : null); const previewKind = encryptedReaction ? 'encrypted_reaction' : latestPreview ? 'text' : latestMessage ? 'non_text' : null; const assistantResumeAvailable = (!row.businessLineId || row.businessLineStatus === BUSINESS_LINE_STATUS.active) && (row.businessLineId ? lineAssistantSettings.get(row.businessLineId) ?? globalAssistantEnabled : globalAssistantEnabled); const groupAuthor = latestMessage?.providerMetadata?.evolution?.author; return new ConversationListItemDto(row.id, row.provider, row.status, row.accountName, row.personName, row.personEmail, row.personPhone, lead ? new ConversationLeadSummaryDto(lead.status, lead.source, lead.nextActionAt?.toISOString() ?? null) : null, row.lastMessageAt?.toISOString() ?? null, row.createdAt.toISOString(), row.channelId, row.channelName, row.channelPhoneNumber, row.channelProvider, row.ownerUserId, row.ownerName, conversationAutomationModeSchema.parse(row.automationMode), Boolean(canReply && row.channelActive && row.channelConfigured), row.unread, tagsByConversation.get(row.id) ?? [], row.qualificationIntent && row.qualificationSummary && row.qualificationUpdatedAt ? new AssistantQualificationDto(row.qualificationIntent, row.qualificationSummary, row.confirmedFacts, row.unknowns, row.nextStep ?? '', row.qualificationUpdatedAt.toISOString()) : null, row.businessLineId, row.businessLineName, row.providerArchived, row.providerPinned, row.providerUnreadCount, row.providerDeleted, row.conversationType === 'group' ? 'group' : 'direct', row.displayName, latestPreview, latestMessage?.direction ?? null, latestMessage?.deliveryState ?? null, row.firstUnreadMessageId, previewKind, assistantResumeAvailable, groupAuthor?.name ?? null, groupAuthor?.phone ?? null, row.awaitingHumanReplySince?.toISOString() ?? null); });
+    const data = rows.map((row) => { const lead = row.personId ? leadByContact.get(`${row.accountId}:${row.personId}`) : undefined; const canReply = row.conversationType === 'group' ? row.provider === 'evolution' : Boolean(row.personPhone); const latestMessage = latestMessageByConversation.get(row.id); const encryptedReaction = Boolean(latestMessage?.providerMetadata?.evolution?.encryptedReaction); const latestPreview = latestMessage?.bodyText ?? (encryptedReaction ? null : latestMessage ? latestAttachmentByMessage.get(latestMessage.id) ?? latestMessage.providerMetadata?.evolution?.reaction?.emoji ?? null : null); const previewKind = encryptedReaction ? 'encrypted_reaction' : latestPreview ? 'text' : latestMessage ? 'non_text' : null; const assistantResumeAvailable = (!row.businessLineId || row.businessLineStatus === BUSINESS_LINE_STATUS.active) && (row.businessLineId ? lineAssistantSettings.get(row.businessLineId) ?? globalAssistantEnabled : globalAssistantEnabled); const groupAuthor = latestMessage?.providerMetadata?.evolution?.author; return new ConversationListItemDto(row.id, row.provider, row.status, row.accountName, row.personName, row.personEmail, row.personPhone, lead ? new ConversationLeadSummaryDto(lead.status, lead.source, lead.nextActionAt?.toISOString() ?? null) : null, row.lastMessageAt?.toISOString() ?? null, row.createdAt.toISOString(), row.channelId, row.channelName, row.channelPhoneNumber, row.channelProvider, row.ownerUserId, row.ownerName, conversationAutomationModeSchema.parse(row.automationMode), Boolean(canReply && row.channelActive && row.channelConfigured), row.unread, tagsByConversation.get(row.id) ?? [], row.qualificationIntent && row.qualificationSummary && row.qualificationUpdatedAt ? new AssistantQualificationDto(row.qualificationIntent, row.qualificationSummary, row.confirmedFacts, row.unknowns, row.nextStep ?? '', row.qualificationUpdatedAt.toISOString()) : null, row.businessLineId, row.businessLineName, row.providerArchived, row.providerPinned, row.providerUnreadCount, row.providerDeleted, row.conversationType === 'group' ? 'group' : 'direct', row.displayName, latestPreview, latestMessage?.direction ?? null, latestMessage?.deliveryState ?? null, row.firstUnreadMessageId, previewKind, assistantResumeAvailable, groupAuthor?.name ?? null, groupAuthor?.phone ?? null, row.awaitingHumanReplySince?.toISOString() ?? null, row.replyAssessmentPending); });
     return new ConversationPageDto(data, { limit: input.query.limit, offset: input.query.offset, total, hasNextPage: input.query.offset + data.length < total });
   }
 

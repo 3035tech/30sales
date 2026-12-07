@@ -81,6 +81,6 @@ const businessLineProposalTranslations = {
 
 const resourcesWithProposalEditor = {
   ...resources,
-  en: { translation: { ...resources.en.translation, ...proposalEditorTranslations.en, ...businessLineProposalTranslations.en } }};
+  en: { translation: { ...resources.en.translation, ...proposalEditorTranslations.en, ...businessLineProposalTranslations.en, inbox: { ...resources.en.translation.inbox, replyAssessmentPending: 'Checking for a reply' } } }};
 
 export default resourcesWithProposalEditor["en"];

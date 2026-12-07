@@ -1473,3 +1473,9 @@ Depois: worker/outbox/retry e reconciliação de timeout/callback sem correspond
 - Consultas de responsáveis e notificações SLA são independentes da página da fila: paginação, busca ou ordenação não as recarregam. Falha total e falha parcial das fontes têm estados separados na interface.
 - O endpoint reaproveita serviços de domínio atuais; tenant, membership e permissões continuam validados por requisição. A agregação e contagem ainda consolidam candidatos em memória no backend. Oportunidades mantêm o limite preexistente de 2.000 registros por chamada de domínio; investigar consultas Drizzle agregadas/paginadas com `EXPLAIN ANALYZE` antes de aumentar esse limite ou afirmar escala sem medição.
 - Builds de backend e frontend passaram; Vite ainda reporta bundle principal acima de 500 kB, enquanto o editor de propostas permanece em chunk lazy separado. `git diff --check` passou. Sem testes automatizados, commit, push ou deploy nesta fatia.
+
+### Verificação de retorno no Inbox — 07/12/2026
+
+- A lista do Inbox agora recebe `replyAssessmentPending` para o inbound atualmente aguardando resposta humana. Enquanto Anthropic avalia contexto completo, a interface mostra “Verificando retorno” em estilo neutro, sem aplicar alerta/atraso de SLA. Se a chave Anthropic não estiver configurada, permanece o comportamento de espera conservador.
+- A avaliação trata anexos inbound sem transcrição como contexto incompleto e inclui um marcador na posição da mensagem, instruindo a IA a não inferir o conteúdo do arquivo. Assim, uma imagem, vídeo, documento, áudio ainda não transcrito ou outro anexo opaco não pode sustentar sozinha uma classificação `resolved`; a conversa continua esperando revisão/retorno.
+- Alterações locais em backend, contrato e UI. Builds Nest e Vite passaram; Vite mantém aviso de chunk principal acima de 500 kB. `git diff --check` passou. Sem testes automatizados, migration, commit, push ou deploy.

@@ -36,7 +36,7 @@ export class TaskNotificationWorker implements OnModuleInit, OnModuleDestroy {
       try {
         await this.repository.processOverdueConversationResponseNotifications();
       } catch (error) {
-        this.logger.error(`Response SLA notification polling failed: ${error instanceof Error ? error.name : 'unknown error'}`);
+        this.logger.error(JSON.stringify({ event: 'response_sla_polling_failed', errorType: error instanceof Error ? error.name.slice(0, 80) : 'UnknownError', errorMessage: error instanceof Error ? error.message.slice(0, 240) : 'Unknown error', errorStack: error instanceof Error ? error.stack?.slice(0, 3000) : undefined }));
       }
     } finally {
       this.processing = false;

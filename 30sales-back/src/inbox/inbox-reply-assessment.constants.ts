@@ -2,6 +2,7 @@ export const INBOX_REPLY_ASSESSMENT_EVENT = 'inbox.reply_assessment_requested' a
 export const INBOX_REPLY_ASSESSMENT_MODEL = 'claude-haiku-5-5' as const;
 export const INBOX_REPLY_ASSESSMENT_QUOTA_ERROR = 'ANTHROPIC_QUOTA_EXHAUSTED' as const;
 export const INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES = 60;
+export const INBOX_REPLY_ASSESSMENT_PENDING_GRACE_SECONDS = 120;
 export const INBOX_REPLY_ASSESSMENT_OUTCOME = {
   pending: 'pending',
   needsReply: 'needs_reply',

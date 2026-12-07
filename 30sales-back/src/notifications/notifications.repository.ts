@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
@@ -13,6 +13,8 @@ const opportunityLead = alias(leads, 'notification_opportunity_lead');
 
 @Injectable()
 export class NotificationsRepository {
+  private readonly logger = new Logger(NotificationsRepository.name);
+
   async list(input: UserNotificationsListDto): Promise<UserNotificationsPageDto> {
     const taskLineAccess = input.canManageAll ? undefined : exists(database.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers)
       .innerJoin(authMember, and(eq(authMember.id, businessLineMembers.memberId), eq(authMember.organizationId, businessLineMembers.organizationId)))
@@ -150,13 +152,14 @@ export class NotificationsRepository {
         eq(userNotifications.organizationId, conversations.organizationId),
         eq(userNotifications.conversationId, conversations.id),
         eq(userNotifications.notificationType, USER_NOTIFICATION_TYPE.conversationResponseSlaOverdue),
+        sql`${userNotifications.idempotencyKey} = 'response-sla-overdue:' || ${waitingMessageId}`,
       )));
       const candidates = await database.select({
         conversationId: conversations.id,
         ownerUserId: conversations.ownerUserId,
         channelId: messagingChannels.id,
         messageId: waitingMessageId,
-        waitingSince: sql<Date | null>`(select inbound.occurred_at from messages inbound where inbound.organization_id = ${organizationId} and inbound.id = ${waitingMessageId})`,
+        waitingSince: sql<Date | null>`(select inbound.occurred_at from messages inbound where inbound.organization_id = ${organizationId} and inbound.id = ${waitingMessageId})`.mapWith((value) => value == null ? null : value instanceof Date ? value : new Date(String(value))),
         timeZone: messagingChannels.dailyLimitTimeZone,
         attentionMinutes: messagingChannels.responseSlaAttentionMinutes,
         overdueMinutes: messagingChannels.responseSlaOverdueMinutes,
@@ -182,11 +185,27 @@ export class NotificationsRepository {
       const exceptionsByChannel = new Map<string, typeof exceptions>();
       for (const row of hours) hoursByChannel.set(row.channelId, [...(hoursByChannel.get(row.channelId) ?? []), row]);
       for (const row of exceptions) exceptionsByChannel.set(row.channelId, [...(exceptionsByChannel.get(row.channelId) ?? []), row]);
-      const overdue = candidates.filter((candidate) => {
-        if (!candidate.messageId || !candidate.waitingSince) return false;
-        const minutes = businessMinutesBetween(candidate.waitingSince, new Date(), hoursByChannel.get(candidate.channelId) ?? [], candidate.timeZone, (exceptionsByChannel.get(candidate.channelId) ?? []).map((row) => ({ ...row, localDate: String(row.localDate) })));
-        return minutes !== null && minutes >= candidate.overdueMinutes;
-      });
+      const overdue: typeof candidates = [];
+      for (const candidate of candidates) {
+        if (!candidate.messageId || !candidate.waitingSince) continue;
+        const waitingSinceMilliseconds = candidate.waitingSince.getTime();
+        if (!Number.isFinite(waitingSinceMilliseconds)) {
+          this.logger.error(JSON.stringify({ event: 'response_sla_candidate_skipped', reason: 'invalid_waiting_timestamp', organizationId, conversationId: candidate.conversationId, channelId: candidate.channelId }));
+          continue;
+        }
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone: candidate.timeZone }).format(new Date(waitingSinceMilliseconds));
+        } catch (error) {
+          this.logger.error(JSON.stringify({ event: 'response_sla_candidate_skipped', reason: 'invalid_channel_time_zone', organizationId, conversationId: candidate.conversationId, channelId: candidate.channelId, timeZone: candidate.timeZone, errorType: error instanceof Error ? error.name.slice(0, 80) : 'UnknownError', errorMessage: error instanceof Error ? error.message.slice(0, 240) : 'Unknown error' }));
+          continue;
+        }
+        try {
+          const minutes = businessMinutesBetween(candidate.waitingSince, new Date(), hoursByChannel.get(candidate.channelId) ?? [], candidate.timeZone, (exceptionsByChannel.get(candidate.channelId) ?? []).map((row) => ({ ...row, localDate: String(row.localDate) })));
+          if (minutes !== null && minutes >= candidate.overdueMinutes) overdue.push(candidate);
+        } catch (error) {
+          this.logger.error(JSON.stringify({ event: 'response_sla_candidate_evaluation_failed', organizationId, conversationId: candidate.conversationId, channelId: candidate.channelId, timeZone: candidate.timeZone, errorType: error instanceof Error ? error.name.slice(0, 80) : 'UnknownError', errorMessage: error instanceof Error ? error.message.slice(0, 240) : 'Unknown error', errorStack: error instanceof Error ? error.stack?.slice(0, 2000) : undefined }));
+        }
+      }
       if (!overdue.length) continue;
       const managers = await database.select({ userId: authMember.userId }).from(authMember).where(and(eq(authMember.organizationId, organizationId), sql`${authMember.role} ~ '(^|,)(owner|admin|manager)(,|$)'`));
       const ownerIds = [...new Set(overdue.flatMap(({ ownerUserId }) => ownerUserId ? [ownerUserId] : []))];

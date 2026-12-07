@@ -585,7 +585,7 @@ export class InboxRepository {
         )
       order by inbound.occurred_at desc, inbound.id desc
       limit 1
-    )`;
+    )`.mapWith((value) => value == null ? null : value instanceof Date ? value : new Date(String(value)));
     if (input.query.businessLineId) conditions.push(eq(messagingChannels.businessLineId, input.query.businessLineId));
     if (accessibleBusinessLineIds) conditions.push(inArray(messagingChannels.businessLineId, accessibleBusinessLineIds));
     if (input.query.status) conditions.push(eq(conversations.status, input.query.status));

@@ -3,15 +3,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, CalendarClock, CheckCircle2, Clock3, MessageCircle, RefreshCw, Target, UserRoundCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
-import { api, type HandoffDto, type LeadDto, type OpportunityDto, type TaskDto } from '../lib/api'
+import { api, type ChannelDto, type HandoffDto, type LeadDto, type OpportunityDto, type TaskDto } from '../lib/api'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import type { Page } from '../app/navigation'
 import './TodayWorkspace.css'
 import './TodayWorkspaceOverrides.css'
 import './TodayActivity.css'
 import { formatOperationDateTime, operationDayBoundary } from '../lib/dateTime'
+import { businessMinutesBetween } from '../lib/businessTime'
 
-type Navigate = (page: Page) => void
+type Navigate = (page: Page, query?: Record<string, string | null | undefined>) => void
 type TodayData = { overdue: TaskDto[]; dueToday: TaskDto[]; handoffs: HandoffDto[]; responded: LeadDto[]; unassignedResponded: LeadDto[]; opportunities: OpportunityDto[] }
 type TodayAvailability = { overdue: boolean; dueToday: boolean; handoffs: boolean; responded: boolean; unassignedResponded: boolean; opportunities: boolean }
 const noTodayData: TodayData = { overdue: [], dueToday: [], handoffs: [], responded: [], unassignedResponded: [], opportunities: [] }
@@ -53,24 +54,41 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
   const [activity, setActivity] = useState<Awaited<ReturnType<typeof api.reports.dailyActivity>> | null>(null)
   const [activityLoading, setActivityLoading] = useState(true)
   const [activityFailed, setActivityFailed] = useState(false)
+  const [waitingForMyReply, setWaitingForMyReply] = useState(0)
+  const [waitingForMyReplyLoaded, setWaitingForMyReplyLoaded] = useState(false)
+  const [oldestWaitingSince, setOldestWaitingSince] = useState<string | null>(null)
+  const [waitingChannel, setWaitingChannel] = useState<ChannelDto | null>(null)
+  const [clockNow, setClockNow] = useState(() => Date.now())
+  useEffect(() => { const timer = window.setInterval(() => setClockNow(Date.now()), 30_000); return () => window.clearInterval(timer) }, [])
 
   const refresh = useCallback(async () => {
     setLoading(true); setPartial(false); setFailed(false)
     const today = operationDayBoundary()
     const loadIfAllowed = <T,>(allowed: boolean, load: () => Promise<T>): Promise<T | null> => allowed ? load() : Promise.resolve(null)
-    const [overdueResult, dueTodayResult, handoffsResult, respondedResult, unassignedRespondedResult, opportunitiesResult] = await Promise.allSettled([
+    const [overdueResult, dueTodayResult, handoffsResult, respondedResult, unassignedRespondedResult, opportunitiesResult, waitingResult, waitingChannelsResult] = await Promise.allSettled([
       loadIfAllowed(tasksEnabled, () => api.tasks.list({ businessLineId, to: today, assignedToUserId: userId, status: 'open', limit: 100 })),
       loadIfAllowed(tasksEnabled, () => api.tasks.list({ businessLineId, from: today, to: operationDayBoundary(1), assignedToUserId: userId, status: 'open', limit: 100 })),
       loadIfAllowed(handoffsEnabled, () => api.handoffs.list('requested', { businessLineId })),
       loadIfAllowed(leadsEnabled, () => api.leads.list({ businessLineId, status: 'responded', assignedToUserId: userId, limit: 100 })),
       loadIfAllowed(leadsEnabled, () => api.leads.list({ businessLineId, status: 'responded', assignedToUserId: 'unassigned', limit: 100 })),
       loadIfAllowed(pipelineEnabled, () => api.opportunities.list({ businessLineId, view: 'mine', limit: 100 })),
+      loadIfAllowed(canViewPage('inbox'), () => api.inbox.conversations({ businessLineId, mineOnly: true, awaitingHumanReplyOnly: true, limit: 1 })),
+      loadIfAllowed(canViewPage('inbox'), () => api.inbox.channels()),
     ] as const)
     const value = <T,>(result: PromiseSettledResult<T | null>): T | null => result.status === 'fulfilled' ? result.value : null
     const overdue = value(overdueResult), dueToday = value(dueTodayResult), handoffs = value(handoffsResult), responded = value(respondedResult), unassignedResponded = value(unassignedRespondedResult), opportunities = value(opportunitiesResult)
+    const waiting = value(waitingResult)
+    const waitingChannels = value(waitingChannelsResult)
+    if (waiting) {
+      setWaitingForMyReply(waiting.pagination.total)
+      setOldestWaitingSince(waiting.data[0]?.awaitingHumanReplySince ?? null)
+      const oldestChannelId = waiting.data[0]?.channelId
+      setWaitingChannel(waitingChannels?.find((channel) => channel.id === oldestChannelId) ?? null)
+    }
+    if (canViewPage('inbox')) setWaitingForMyReplyLoaded(waiting !== null)
     const nextAvailability: TodayAvailability = { overdue: overdue !== null, dueToday: dueToday !== null, handoffs: handoffs !== null, responded: responded !== null, unassignedResponded: unassignedResponded !== null, opportunities: opportunities !== null }
-    const loaded = Object.values(nextAvailability).filter(Boolean).length
-    const requested = Number(tasksEnabled) * 2 + Number(handoffsEnabled) + Number(leadsEnabled) * 2 + Number(pipelineEnabled)
+    const loaded = Object.values(nextAvailability).filter(Boolean).length + Number(waiting !== null) + Number(waitingChannels !== null)
+    const requested = Number(tasksEnabled) * 2 + Number(handoffsEnabled) + Number(leadsEnabled) * 2 + Number(pipelineEnabled) + Number(canViewPage('inbox')) * 2
     const loadedRequested = loaded
     setPartial(loadedRequested > 0 && loadedRequested < requested); setFailed(requested > 0 && loadedRequested === 0); setHasLoaded(true); setAvailability(nextAvailability)
     setData((previous) => ({
@@ -105,6 +123,14 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
   const shownDueCount = Math.min(data.overdue.length, 3) + Math.min(data.dueToday.length, 3)
   const showMetric = (available: boolean, value: number) => loading && !hasLoaded || failed || !available ? '—' : value
   const metricDescription = (available: boolean, value: number) => loading && !hasLoaded || failed || !available ? t('today.metricsUnavailable') : t('today.taskCount', { count: value })
+  const oldestWaitingLabel = oldestWaitingSince && waitingChannel ? (() => {
+    const minutes = businessMinutesBetween(new Date(oldestWaitingSince), new Date(clockNow), waitingChannel.businessHours, waitingChannel.dailyLimitTimeZone, waitingChannel.scheduleExceptions)
+    if (minutes === null) return t('today.waitingHoursUnavailable')
+    const total = Math.max(0, Math.round(minutes))
+    const hours = Math.floor(total / 60), remainder = total % 60
+    const format = (value: number, unit: 'hour' | 'minute') => new Intl.NumberFormat(i18n.language, { style: 'unit', unit, unitDisplay: 'short' }).format(value)
+    return hours ? `${format(hours, 'hour')}${remainder ? ` ${format(remainder, 'minute')}` : ''}` : format(remainder, 'minute')
+  })() : oldestWaitingSince ? t('today.waitingHoursUnavailable') : null
   const metrics = [
     ...(canViewPage('tasks') ? [
       { key: 'overdue', label: t('today.overdue'), value: data.overdue.length, available: availability.overdue, page: 'tasks' as const, className: availability.overdue && data.overdue.length > 0 ? ' overdue' : '' },
@@ -116,6 +142,7 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
       { key: 'unassigned', label: t('leadAssignment.unassignedLeads'), value: data.unassignedResponded.length, available: availability.unassignedResponded, page: 'leads' as const, className: availability.unassignedResponded && data.unassignedResponded.length > 0 ? ' unassigned' : '' },
     ] : []),
     ...(canViewPage('pipeline') ? [{ key: 'opportunities', label: t('today.dealsAtRisk'), value: riskyDeals.length, available: availability.opportunities, page: 'pipeline' as const, className: '' }] : []),
+    ...(canViewPage('inbox') ? [{ key: 'waitingForMyReply', label: t('today.waitingForMyReply'), value: waitingForMyReply, available: waitingForMyReplyLoaded, page: 'inbox' as const, className: waitingForMyReplyLoaded && waitingForMyReply > 0 ? ' overdue' : '' }] : []),
   ]
   const salesQueueItems = [
     ...(canViewPage('handoffs') ? data.handoffs.slice(0, 2).map((item) => ({ key: `handoff-${item.id}`, title: displayValue(item.accountName) ?? '—', subtitle: `${displayValue(item.contactName) ?? t('leadContacts.noPrimary')} · ${t('today.handoffWaiting')}`, action: 'handoffs' as const })) : []),
@@ -139,7 +166,7 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
       </article>)}</div> : <WorkspaceState kind="empty" compact message={t('dailyActivity.unassigned')} detail={t('dailyActivity.unassignedHint')} />}
       {activity?.points.length ? <p className="today-activity-definition">{t('dailyActivity.contactsTodayHint')}</p> : null}
     </section>}
-    {metrics.length > 0 && <div className="today-metrics">{metrics.map((metric) => <Button key={metric.key} onClick={() => navigate(metric.page)} className={`today-metric${metric.className}`}><span>{metric.label}</span><strong>{showMetric(metric.available, metric.value)}</strong><small>{metric.available ? metric.key === 'handoffs' ? t('today.waitingCloser') : metric.key === 'responded' ? t('today.awaitQualification') : metric.key === 'unassigned' ? t('leadAssignment.distribute') : metric.key === 'opportunities' ? t('today.riskRule') : metricDescription(metric.available, metric.value) : t('today.metricsUnavailable')}</small></Button>)}</div>}
+    {metrics.length > 0 && <div className="today-metrics">{metrics.map((metric) => <Button key={metric.key} onClick={() => metric.key === 'waitingForMyReply' ? navigate('inbox', { queue: 'awaitingMine' }) : navigate(metric.page)} className={`today-metric${metric.className}`}><span>{metric.label}</span><strong>{showMetric(metric.available, metric.value)}</strong><small>{metric.available ? metric.key === 'handoffs' ? t('today.waitingCloser') : metric.key === 'responded' ? t('today.awaitQualification') : metric.key === 'unassigned' ? t('leadAssignment.distribute') : metric.key === 'opportunities' ? t('today.riskRule') : metric.key === 'waitingForMyReply' ? oldestWaitingLabel ? t('today.oldestWaitingReply', { duration: oldestWaitingLabel }) : t('today.openWaitingReplies') : metricDescription(metric.available, metric.value) : t('today.metricsUnavailable')}</small></Button>)}</div>}
     {metrics.length === 0 && !reportsEnabled && canViewPage('channels') && <section className="today-panel today-role-landing"><header><div><span className="today-icon blue"><UserRoundCheck size={16} /></span><h3>{t('common.channelsNav')}</h3></div><Button onClick={() => navigate('channels')}>{t('common.channelsNav')}<ArrowRight size={14} /></Button></header><p className="muted">{t('today.description')}</p></section>}
     <div className="today-columns">
       {canViewPage('tasks') && <section className="today-panel"><header><div><span className="today-icon red"><Clock3 size={16} /></span><h3>{t('today.attentionNow')}</h3></div><Button onClick={() => navigate('tasks')}>{t('today.openQueue')}{availability.overdue && availability.dueToday && totalDueCount > shownDueCount && <span className="today-queue-count">{totalDueCount}</span>}<ArrowRight size={14} /></Button></header>

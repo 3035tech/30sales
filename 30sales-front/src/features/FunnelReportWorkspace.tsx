@@ -11,6 +11,7 @@ import './HandoffReport.css'
 import './LeadFunnelReport.css'
 import './AiUsageReport.css'
 import { DailyActivityReport } from './DailyActivityReport'
+import { ResponseWaitReport } from './ResponseWaitReport'
 import { formatOperationDate, formatOperationDateTime, operationCalendarDate, operationDateBoundary } from '../lib/dateTime'
 
 const REPORT_TAB = {
@@ -19,6 +20,7 @@ const REPORT_TAB = {
   leads: 'leads',
   pipeline: 'pipeline',
   ai: 'ai',
+  responseWait: 'responseWait',
 } as const
 type ReportTab = typeof REPORT_TAB[keyof typeof REPORT_TAB]
 type PipelineReportView = 'all' | 'no_next_action' | 'overdue'
@@ -186,6 +188,9 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
     {loading && report && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
     <div id={`funnel-report-panel-${REPORT_TAB.activity}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.activity}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.activity}>
       <DailyActivityReport organizationId={organizationId} businessLineId={businessLineId} date={today} canManage={canManageActivity} />
+    </div>
+    <div id={`funnel-report-panel-${REPORT_TAB.responseWait}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.responseWait}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.responseWait}>
+      <ResponseWaitReport from={from} to={to} businessLineId={businessLineId} />
     </div>
     {loading && !report ? <WorkspaceState kind="loading" message={t('common.loading')} /> : report && <>
       <div id={`funnel-report-panel-${REPORT_TAB.overview}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.overview}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.overview}>

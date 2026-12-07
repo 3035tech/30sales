@@ -71,6 +71,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         return;
       }
       if (messageType === 'audio') {
+        let transcriptionMetrics: { durationSeconds: number | null; audioSizeBytes: number; latencyMs: number } | null = null;
         if (!context.audioAttachment || ['pending', 'processing'].includes(context.audioAttachment.status)) {
           if (context.audioAttachment) {
             processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.deferEvent;
@@ -100,6 +101,16 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           });
           modelStartedAt = Date.now();
           processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.transcribeAudio;
+          this.logger.log(JSON.stringify({
+            event: 'inbound_audio_transcription',
+            outcome: 'started',
+            eventId: queueEvent.id,
+            organizationId: context.event.organizationId,
+            conversationId: context.event.conversationId,
+            messageId: context.event.messageId,
+            attachmentId: context.audioAttachment.id,
+            attempt: queueEvent.attempts,
+          }));
           const transcription = await this.transcription.transcribe({
             organizationId: context.event.organizationId,
             attachmentId: context.audioAttachment.id,
@@ -108,6 +119,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
             fileName: context.audioAttachment.fileName,
           });
           transcript = transcription.text;
+          transcriptionMetrics = transcription;
           processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeTranscriptionRun;
           await this.repository.completeAssistantTranscriptionRun({
             organizationId: context.event.organizationId,
@@ -117,7 +129,13 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
             latencyMs: transcription.latencyMs,
             estimatedCostUsd: transcription.durationSeconds === null ? null : estimateAssistantTranscriptionCostUsd(transcription.durationSeconds),
           });
-          this.logger.log(JSON.stringify({
+          assistantRunId = null;
+          modelStartedAt = null;
+        }
+        if (!context.audioTranscript) {
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.saveTranscript;
+          await this.repository.saveTranscript(context.event.organizationId, context.event.messageId, transcript);
+          if (transcriptionMetrics) this.logger.log(JSON.stringify({
             event: 'inbound_audio_transcription',
             outcome: 'completed',
             eventId: queueEvent.id,
@@ -125,17 +143,12 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
             conversationId: context.event.conversationId,
             messageId: context.event.messageId,
             attachmentId: context.audioAttachment.id,
-            durationKnown: transcription.durationSeconds !== null,
-            ...(transcription.durationSeconds === null ? {} : { durationMs: Math.round(transcription.durationSeconds * 1000) }),
-            audioSizeBytes: transcription.audioSizeBytes,
-            latencyMs: transcription.latencyMs,
+            transcriptPersisted: true,
+            durationKnown: transcriptionMetrics.durationSeconds !== null,
+            ...(transcriptionMetrics.durationSeconds === null ? {} : { durationMs: Math.round(transcriptionMetrics.durationSeconds * 1000) }),
+            audioSizeBytes: transcriptionMetrics.audioSizeBytes,
+            latencyMs: transcriptionMetrics.latencyMs,
           }));
-          assistantRunId = null;
-          modelStartedAt = null;
-        }
-        if (!context.audioTranscript) {
-          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.saveTranscript;
-          await this.repository.saveTranscript(context.event.organizationId, context.event.messageId, transcript);
         }
         if (!context.transcribeAudio) {
           if (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY) {
@@ -283,6 +296,29 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.retryEvent;
         const failed = await this.repository.retryOrFail(queueEvent, code, retryable);
         const modelDiagnostics = error instanceof AssistantRuntimeModelError ? error.diagnostics : null;
+        const transcriptionFailureStages = [
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.transcribeAudio,
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.completeTranscriptionRun,
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.saveTranscript,
+        ];
+        if (transcriptionFailureStages.includes(failureStage)) {
+          const parsedEvent = assistantInboundEventSchema.safeParse(queueEvent.payload);
+          if (parsedEvent.success && parsedEvent.data.organizationId === queueEvent.organizationId) {
+            this.logger.error(JSON.stringify({
+              event: 'inbound_audio_transcription',
+              outcome: failureStage === ASSISTANT_RUNTIME_PROCESSING_STAGES.transcribeAudio ? 'failed'
+                : failureStage === ASSISTANT_RUNTIME_PROCESSING_STAGES.completeTranscriptionRun ? 'run_persistence_failed' : 'transcript_persistence_failed',
+              eventId: queueEvent.id,
+              organizationId: queueEvent.organizationId,
+              conversationId: parsedEvent.data.conversationId,
+              messageId: parsedEvent.data.messageId,
+              errorCode: code,
+              retryable,
+              outcomeAfterRetry: failed ? 'review_required' : 'retry_scheduled',
+              ...(modelDiagnostics ?? {}),
+            }));
+          }
+        }
         if (modelDiagnostics?.providerErrorCategory === 'quota' && modelDiagnostics.provider) {
           const parsedEvent = assistantInboundEventSchema.safeParse(queueEvent.payload);
           if (parsedEvent.success && parsedEvent.data.organizationId === queueEvent.organizationId) {

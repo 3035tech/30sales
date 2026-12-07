@@ -28,7 +28,7 @@ export const rolePages: Record<string, readonly Page[]> = {
   [ORGANIZATION_ROLE.owner]: ['home', 'closerQueue', 'closerSla', 'pipelineStages', 'inbox', 'leads', 'accounts', 'channels', 'assistant', 'tasks', 'handoffs', 'pipeline', 'reports', 'audit', 'imports', 'team', 'businessLines'],
   [ORGANIZATION_ROLE.admin]: ['home', 'closerQueue', 'closerSla', 'pipelineStages', 'inbox', 'leads', 'accounts', 'channels', 'assistant', 'tasks', 'handoffs', 'pipeline', 'reports', 'audit', 'imports', 'team', 'businessLines'],
   [ORGANIZATION_ROLE.manager]: ['home', 'closerQueue', 'closerSla', 'pipelineStages', 'inbox', 'leads', 'accounts', 'channels', 'assistant', 'tasks', 'handoffs', 'pipeline', 'reports', 'audit', 'imports', 'team', 'businessLines'],
-  [ORGANIZATION_ROLE.closer]: ['home', 'closerQueue', 'tasks', 'inbox', 'handoffs', 'pipeline'],
+  [ORGANIZATION_ROLE.closer]: ['home', 'closerQueue', 'tasks', 'inbox', 'handoffs', 'pipeline', 'reports'],
   [ORGANIZATION_ROLE.bdr]: ['home', 'tasks', 'leads', 'accounts'],
   [ORGANIZATION_ROLE.sdr]: ['home', 'tasks', 'inbox', 'leads', 'handoffs'],
   [ORGANIZATION_ROLE.operations]: ['home', 'channels', 'assistant', 'closerSla', 'audit', 'imports'],

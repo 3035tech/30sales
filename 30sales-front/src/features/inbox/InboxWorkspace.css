@@ -354,6 +354,11 @@
 .inbox-conversation-topline strong { min-width:0; }
 .inbox-conversation-topline time { flex:0 0 auto; color:var(--muted,#6f7785); font-size:var(--font-size-xs); font-weight:400; }
 .inbox-conversation-preview { display:flex; align-items:center; gap:4px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted,#6f7785); font-size:var(--font-size-xs); }
+.inbox-waiting-indicator { display:inline-flex; align-items:center; gap:4px; color:#9a5b00 !important; font-size:var(--font-size-xs); font-weight:650; }
+.inbox-waiting-indicator svg { flex:0 0 auto; }
+.inbox-conversation.is-awaiting-reply:not(.selected) { border-inline-start:3px solid #d99a22; background:#fffaf0; }
+.inbox-conversation.is-awaiting-reply.selected { border-inline-start:3px solid #d99a22; }
+.inbox-conversation .inbox-waiting-indicator { width:max-content; max-width:100%; margin-top:2px; padding:3px 7px; border:1px solid #f0d69b; border-radius:999px; background:#fff4d6; }
 .inbox-list-ticks { display:inline-flex; flex:0 0 auto; color:#687782; }
 .inbox-list-ticks.is-read,.inbox-outbound-status.is-read { color:#36a9e7; }
 .inbox-unread-indicator { background:#25a865; }

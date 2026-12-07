@@ -3,7 +3,8 @@ import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, or
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
 import { accounts, businessLineMembers, businessLines, closerEvents, conversations, handoffs, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
-import { member as authMember } from '../db/auth-schema';
+import { member as authMember, user as authUser } from '../db/auth-schema';
+import { PLATFORM_ROLE } from '../auth/authorization.constants';
 import { MarkAllUserNotificationsReadDto, MarkUserNotificationReadDto, UserNotificationDto, UserNotificationsListDto, UserNotificationsPageDto, userNotificationTypeValues } from './notifications.dto';
 import { USER_NOTIFICATION_TYPE } from './notifications.constants';
 
@@ -101,9 +102,12 @@ export class NotificationsRepository {
         eq(authMember.organizationId, input.organizationId),
         sql`${authMember.role} ~ '(^|,)(owner|admin|manager)(,|$)'`,
       ));
-      if (!recipients.length) return;
+      const platformSuperAdmins = await transaction.select({ userId: authUser.id }).from(authUser)
+        .where(eq(authUser.platformRole, PLATFORM_ROLE.superAdmin));
+      const recipientUserIds = [...new Set([...recipients.map(({ userId }) => userId), ...platformSuperAdmins.map(({ userId }) => userId)])];
+      if (!recipientUserIds.length) return;
       const dailyIdempotencyKey = `assistant-provider-quota:${input.provider}:${new Date().toISOString().slice(0, 10)}`;
-      await transaction.insert(userNotifications).values(recipients.map(({ userId }) => ({
+      await transaction.insert(userNotifications).values(recipientUserIds.map((userId) => ({
         organizationId: input.organizationId,
         recipientUserId: userId,
         conversationId: conversation.id,

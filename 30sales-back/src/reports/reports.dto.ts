@@ -7,9 +7,15 @@ export const funnelReportQuerySchema = z.object({
 }).strict().refine((query) => query.from <= query.to, { message: 'The start date must be before or equal to the end date.', path: ['from'] });
 export const dailyActivityQuerySchema = z.object({ date: z.string().date().optional(), businessLineId: z.string().uuid().optional(), scope: z.enum(['mine', 'team']).default('mine') }).strict();
 export const monthlyContactTrendQuerySchema = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), businessLineId: z.string().uuid().optional() }).strict();
+export const responseWaitQuerySchema = funnelReportQuerySchema.refine((query) => {
+  const from = new Date(`${query.from}T00:00:00Z`).getTime();
+  const to = new Date(`${query.to}T00:00:00Z`).getTime();
+  return to - from <= 365 * 24 * 60 * 60 * 1000;
+}, { message: 'The selected period cannot exceed 366 days.', path: ['to'] });
 export type DailyActivityQueryDto = z.infer<typeof dailyActivityQuerySchema>;
 export type MonthlyContactTrendQueryDto = z.infer<typeof monthlyContactTrendQuerySchema>;
 export type FunnelReportQueryDto = z.infer<typeof funnelReportQuerySchema>;
+export type ResponseWaitQueryDto = z.infer<typeof responseWaitQuerySchema>;
 
 export class FunnelReportStageDto { constructor(readonly stage: string, readonly pipelineStageKey: string | null, readonly pipelineStageName: string | null, readonly count: number) {} }
 export class FunnelReportStageAgingDto {
@@ -65,6 +71,10 @@ export class FunnelReportDto {
   ) {}
 }
 export class FunnelReportRepositoryQueryDto { constructor(readonly organizationId: string, readonly query: FunnelReportQueryDto, readonly businessLineIds: readonly string[] | null) {} }
+export class ResponseWaitReportDto {
+  constructor(readonly from: string, readonly to: string, readonly rows: Array<{ attendantUserId: string | null; attendantName: string | null; channelId: string; channelName: string; phoneNumber: string; answeredCount: number; averageWaitMinutes: number | null; medianWaitMinutes: number | null; waitingCount: number; averageCurrentWaitMinutes: number | null; oldestCurrentWaitMinutes: number | null; noBusinessHours: boolean }>, readonly generatedAt: string) {}
+}
+export class ResponseWaitRepositoryQueryDto { constructor(readonly organizationId: string, readonly query: ResponseWaitQueryDto, readonly businessLineIds: readonly string[] | null) {} }
 export class DailyActivityPointDto {
   constructor(readonly channelId: string, readonly channelName: string, readonly phoneNumber: string, readonly ownerUserId: string | null, readonly ownerName: string | null, readonly newContacts: number, readonly continuations: number, readonly dailyNewContactGoal: number | null, readonly dailyContinuationGoal: number | null, readonly date: string, readonly contactsToday: number, readonly contactsThisMonth: number, readonly dailyContactGoal: number | null, readonly monthlyContactGoal: number | null, readonly newConversationsToday: number, readonly messagesExchangedToday: number, readonly outboundAudioDurationMsToday: number, readonly outboundAudioCountToday: number, readonly outboundAudioDurationCountToday: number) {}
 }

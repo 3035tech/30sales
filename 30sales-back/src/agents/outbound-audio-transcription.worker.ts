@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AssistantRuntimeModelError } from './assistant-language-model.service';
 import { AssistantAudioTranscriptionService } from './assistant-audio-transcription.service';
 import { OutboundAudioTranscriptionRepository, type OutboundAudioTranscriptionQueueEvent } from './outbound-audio-transcription.repository';
+import { NotificationsRepository } from '../notifications/notifications.repository';
 
 const payloadSchema = z.object({ organizationId: z.string().uuid(), conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict();
 
@@ -12,7 +13,7 @@ export class OutboundAudioTranscriptionWorker implements OnModuleInit, OnModuleD
   private timer: NodeJS.Timeout | null = null;
   private processing = false;
 
-  constructor(private readonly repository: OutboundAudioTranscriptionRepository, private readonly transcription: AssistantAudioTranscriptionService) {}
+  constructor(private readonly repository: OutboundAudioTranscriptionRepository, private readonly transcription: AssistantAudioTranscriptionService, private readonly notifications: NotificationsRepository) {}
 
   onModuleInit(): void {
     this.timer = setInterval(() => { void this.processNext(); }, 1000);
@@ -114,6 +115,15 @@ export class OutboundAudioTranscriptionWorker implements OnModuleInit, OnModuleD
       const code = error instanceof AssistantRuntimeModelError ? error.code : 'OUTBOUND_AUDIO_TRANSCRIPTION_FAILED';
       const retryable = error instanceof AssistantRuntimeModelError ? error.retryable : true;
       const reviewRequired = await this.repository.fail(event, code, retryable).catch(() => false);
+      const modelDiagnostics = error instanceof AssistantRuntimeModelError ? error.diagnostics : null;
+      if (modelDiagnostics?.providerErrorCategory === 'quota' && modelDiagnostics.provider) {
+        const payload = payloadSchema.safeParse(event.payload);
+        if (payload.success && payload.data.organizationId === event.organizationId) {
+          await this.notifications.notifyAssistantProviderQuotaExhausted({ organizationId: event.organizationId, conversationId: payload.data.conversationId, provider: modelDiagnostics.provider }).catch(() => {
+            this.logger.warn(JSON.stringify({ event: 'assistant_provider_quota_notification_failed', eventId: event.id, organizationId: event.organizationId, provider: modelDiagnostics.provider }));
+          });
+        }
+      }
       this.logger.error(JSON.stringify({
         event: 'outbound_audio_transcription',
         outcome: reviewRequired ? 'review_required' : 'retry_scheduled',
@@ -121,7 +131,10 @@ export class OutboundAudioTranscriptionWorker implements OnModuleInit, OnModuleD
         organizationId: event.organizationId,
         attempt: event.attempts,
         errorCode: code,
+        failureType: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN',
         retryable,
+        outcomeAfterRetry: reviewRequired ? 'review_required' : 'retry_scheduled',
+        ...(modelDiagnostics ?? {}),
       }));
     } finally {
       this.processing = false;

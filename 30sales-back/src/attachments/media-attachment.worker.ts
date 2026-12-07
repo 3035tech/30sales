@@ -76,9 +76,9 @@ export class MediaAttachmentWorker implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private logAttachment(outcome: string, attachment: { id: string; organizationId: string; channelId: string; provider: string; mediaType: string; attemptCount: number }, stage: string, errorCode?: string): void {
+  private logAttachment(outcome: string, attachment: { id: string; organizationId: string; channelId: string; provider: string; mediaType: string; attemptCount: number; sizeBytes: number | null }, stage: string, errorCode?: string): void {
     this.logger.log(JSON.stringify({ event: 'media_attachment', outcome, stage, attachmentId: attachment.id, correlationId: attachment.id,
       organizationId: attachment.organizationId, channelId: attachment.channelId, provider: attachment.provider, mediaType: attachment.mediaType,
-      attempt: attachment.attemptCount, ...(errorCode ? { errorCode } : {}) }));
+      sourceSizeBytes: attachment.sizeBytes, attempt: attachment.attemptCount, ...(errorCode ? { errorCode } : {}) }));
   }
 }

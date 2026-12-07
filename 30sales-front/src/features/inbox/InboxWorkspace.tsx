@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_REPLY_SNIPPET_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type ConversationDto, type InboxReplySnippetDto, type MessageAttachmentDto, type MessageDto } from '../../lib/api'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
+import { businessMinutesBetween } from '../../lib/businessTime'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Modal } from '../../components/ui/Modal'
 import i18n from '../../lib/i18n'
@@ -215,6 +216,9 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [statusFilter, setStatusFilter] = useState<ConversationDto['status'] | ''>('')
   const [ownerFilter, setOwnerFilter] = useState('')
   const [unreadOnly, setUnreadOnly] = useState(false)
+  const [awaitingHumanReplyOnly, setAwaitingHumanReplyOnly] = useState(() => searchParams.get('queue') === 'awaitingMine')
+  const [mineOnly, setMineOnly] = useState(() => searchParams.get('queue') === 'awaitingMine')
+  const [clockNow, setClockNow] = useState(() => Date.now())
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [mobilePane, setMobilePane] = useState<'queue' | 'thread'>(() => initialConversationId ? 'thread' : 'queue')
   const [contactContextOpen, setContactContextOpen] = useState(false)
@@ -223,6 +227,10 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [offset, setOffset] = useState(0)
   const [conversationTotal, setConversationTotal] = useState(0)
   const [hasMoreConversations, setHasMoreConversations] = useState(false)
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false)
   const [loadMoreConversationsError, setLoadMoreConversationsError] = useState(false)
   const loadMoreConversationsRef = useRef<HTMLDivElement>(null)
@@ -349,7 +357,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setLoadMoreConversationsError(false)
     if (!quiet) { setLoading(true); setError('') }
     try {
-      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, search: debouncedSearch || undefined, unreadOnly, limit: pageSize, offset: 0 })
+      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, limit: pageSize, offset: 0 })
       if (sequence !== refreshSequence.current) return
       setConversations((current) => {
         if (!quiet) return result.data
@@ -378,7 +386,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     } finally {
       if (sequence === refreshSequence.current) setLoading(false)
     }
-  }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, debouncedSearch, unreadOnly, t])
+  }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, t])
   refreshRef.current = refresh
 
   const loadMoreConversations = useCallback(async (retry = false) => {
@@ -389,7 +397,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setLoadMoreConversationsError(false)
     setLoadingMoreConversations(true)
     try {
-      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, search: debouncedSearch || undefined, unreadOnly, limit: pageSize, offset: nextOffset })
+      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, limit: pageSize, offset: nextOffset })
       if (sequence !== refreshSequence.current) return
       setOffset(nextOffset + result.data.length)
       setConversations((current) => {
@@ -407,7 +415,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         setLoadingMoreConversations(false)
       }
     }
-  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations, conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, debouncedSearch, unreadOnly, t])
+  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations, conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, t])
 
   useEffect(() => {
     const sentinel = loadMoreConversationsRef.current
@@ -426,7 +434,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   useEffect(() => { api.inbox.assignees().then(setAssignees).catch(() => setAssignees([])) }, [])
   useEffect(() => { api.session.get().then((session) => setCurrentUserId(session.user.id)).catch(() => setCurrentUserId('')) }, [])
   useEffect(() => { const timer = window.setTimeout(() => setDebouncedSearch(conversationSearch.trim()), 250); return () => window.clearTimeout(timer) }, [conversationSearch])
-  useEffect(() => { if (conversationItemsRef.current) conversationItemsRef.current.scrollTop = 0 }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, debouncedSearch, unreadOnly])
+  useEffect(() => { if (conversationItemsRef.current) conversationItemsRef.current.scrollTop = 0 }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { isAtBottomRef.current = true; setShowScrollButton(false); setScrollAwayCount(0); prevMessageCountRef.current = 0; messageScrollRestoreKeyRef.current = '' }, [selectedId, messageSearch])
   useEffect(() => {
@@ -579,15 +587,34 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     return () => { active = false }
   }, [selected?.id, selected?.conversationType])
   useEffect(() => { setAssistantConsultOpen(false); setAssistantConsultResult(null); setAssistantConsultError(false) }, [selectedId])
-  const hasConversationFilters = Boolean(conversationIdFilter || businessLineFilter || channelFilter || tagFilter || statusFilter || ownerFilter || unreadOnly || conversationSearch.trim())
+  const hasConversationFilters = Boolean(conversationIdFilter || businessLineFilter || channelFilter || tagFilter || statusFilter || ownerFilter || mineOnly || unreadOnly || awaitingHumanReplyOnly || conversationSearch.trim())
   const activeAdvancedFilterCount = [businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, unreadOnly ? 'unread' : '', conversationIdFilter].filter(Boolean).length
-  const quickView = statusFilter === 'open' ? 'open' : unreadOnly ? 'unread' : currentUserId && ownerFilter === currentUserId ? 'mine' : ownerFilter === 'unassigned' ? 'unassigned' : 'all'
-  const applyQuickView = (view: 'all' | 'mine' | 'unassigned' | 'unread' | 'open') => {
+  const quickView = awaitingHumanReplyOnly && mineOnly ? 'awaitingMine' : awaitingHumanReplyOnly ? 'awaiting' : statusFilter === 'open' ? 'open' : unreadOnly ? 'unread' : mineOnly ? 'mine' : ownerFilter === 'unassigned' ? 'unassigned' : 'all'
+  const conversationEmptyMessage = quickView === 'awaiting' || quickView === 'awaitingMine' ? t('inbox.noAwaitingHumanReplies') : hasConversationFilters ? t('inbox.noMatchingConversations') : t('inbox.empty')
+  const applyQuickView = (view: 'all' | 'mine' | 'unassigned' | 'unread' | 'open' | 'awaiting' | 'awaitingMine') => {
     setUnreadOnly(view === 'unread')
-    setOwnerFilter(view === 'mine' ? currentUserId : view === 'unassigned' ? 'unassigned' : '')
-    setStatusFilter(view === 'open' ? 'open' : statusFilter === 'open' ? '' : statusFilter)
+    setAwaitingHumanReplyOnly(view === 'awaiting' || view === 'awaitingMine')
+    setMineOnly(view === 'mine' || view === 'awaitingMine')
+    setOwnerFilter(view === 'unassigned' ? 'unassigned' : '')
+    setStatusFilter(view === 'open' ? 'open' : '')
+    setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next })
   }
-  const clearConversationFilters = () => { setConversationIdFilter(''); setConversationSearch(''); setDebouncedSearch(''); setStatusFilter(''); setOwnerFilter(''); setUnreadOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); }
+  const clearConversationFilters = () => { setConversationIdFilter(''); setConversationSearch(''); setDebouncedSearch(''); setStatusFilter(''); setOwnerFilter(''); setMineOnly(false); setUnreadOnly(false); setAwaitingHumanReplyOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next }) }
+  const formatAwaitingReplyDuration = (since: string, channelId: string | null) => {
+    const channel = channels.find((item) => item.id === channelId)
+    if (!channel) return null
+    const minutes = businessMinutesBetween(new Date(since), new Date(clockNow), channel.businessHours, channel.dailyLimitTimeZone, channel.scheduleExceptions)
+    if (minutes === null) return null
+    const total = Math.max(0, Math.round(minutes))
+    const hours = Math.floor(total / 60)
+    const remainder = total % 60
+    const format = (value: number, unit: 'hour' | 'minute') => new Intl.NumberFormat(i18n.language, { style: 'unit', unit, unitDisplay: 'short' }).format(value)
+    return hours ? `${format(hours, 'hour')}${remainder ? ` ${format(remainder, 'minute')}` : ''}` : format(remainder, 'minute')
+  }
+  const awaitingReplyLabel = (since: string, channelId: string | null) => {
+    const duration = formatAwaitingReplyDuration(since, channelId)
+    return duration === null ? t('inbox.awaitingReplyNoHours') : t('inbox.awaitingReplyElapsed', { duration })
+  }
   const canManageSelected = Boolean(selected && (isPlatformOrganizationContext || selected.ownerUserId === currentUserId))
   const canSend = Boolean(selected && canManageSelected && selected.automationMode === 'human' && selected.replyAvailable)
   const queueTypingPresence = (conversationId: string, state: 'composing' | 'paused') => {
@@ -1146,7 +1173,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       </aside>
       <section ref={conversationThreadRef} className="inbox-thread" aria-label={t('inbox.thread')} tabIndex={-1}>
         {!selected ? <WorkspaceState kind={loading ? 'loading' : 'empty'} message={loading ? t('common.loading') : t('inbox.selectConversation')} detail={t('inbox.readOnly')} /> : <>
-          <header className="inbox-thread-heading"><div><Button type="button" className="inbox-mobile-queue-nav" onClick={() => { setMobilePane('queue'); window.requestAnimationFrame(() => conversationQueueRef.current?.focus()) }}><ArrowLeft size={15} />{t('inbox.conversationList')}</Button><strong>{selected.conversationType === 'group' ? groupConversationName : selected.personName ?? selected.accountName ?? t('inbox.unknownContact')}</strong><span>{selected.conversationType === 'group' ? t('inbox.groupConversation') : selected.personPhone ?? selected.channelName ?? selected.provider}</span><small>{t('inbox.owner')}: {selected.ownerName ?? t('inbox.unassigned')} · {t('inbox.automation')}: {t(`inbox.modes.${selected.automationMode}`)}</small>{presenceState && <small>{presenceState === "composing" ? t("inbox.presenceTyping") : t("inbox.presenceRecording")}</small>}</div><div className="inbox-control-actions">
+          <header className="inbox-thread-heading"><div><Button type="button" className="inbox-mobile-queue-nav" onClick={() => { setMobilePane('queue'); window.requestAnimationFrame(() => conversationQueueRef.current?.focus()) }}><ArrowLeft size={15} />{t('inbox.conversationList')}</Button><strong>{selected.conversationType === 'group' ? groupConversationName : selected.personName ?? selected.accountName ?? t('inbox.unknownContact')}</strong><span>{selected.conversationType === 'group' ? t('inbox.groupConversation') : selected.personPhone ?? selected.channelName ?? selected.provider}</span><small>{t('inbox.owner')}: {selected.ownerName ?? t('inbox.unassigned')} · {t('inbox.automation')}: {t(`inbox.modes.${selected.automationMode}`)}</small>{selected.awaitingHumanReplySince && <small className="inbox-waiting-indicator"><Clock3 size={13} aria-hidden="true" />{awaitingReplyLabel(selected.awaitingHumanReplySince, selected.channelId)}</small>}{presenceState && <small>{presenceState === "composing" ? t("inbox.presenceTyping") : t("inbox.presenceRecording")}</small>}</div><div className="inbox-control-actions">
             <Button type="button" variant="quiet" className="inbox-context-toggle" aria-controls="inbox-contact-context" aria-expanded={contactContextOpen} onClick={() => setContactContextOpen((open) => !open)}><UserRound size={15} />{t('inbox.leadDetails')}</Button>
             {(!selected.ownerUserId || selected.ownerUserId === currentUserId || isPlatformOrganizationContext) && assignees.length > 0 && <><label className="inbox-assignee-select"><span>{t('inbox.assignTo')}</span><SelectField value={assigneeTarget} onChange={(event) => setAssigneeTarget(event.target.value)} disabled={controlling}><option value="" disabled>{t('inbox.selectAssignee')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label><Button type="button" disabled={controlling || !assigneeTarget} onClick={() => void controlConversation('assign')}><UserRoundCheck size={15} aria-hidden="true" />{t('inbox.assign')}</Button></>}
             {!selected.ownerUserId && <Button type="button" variant="primary" disabled={controlling} onClick={() => void controlConversation('claim')}><UserRoundPlus size={15} aria-hidden="true" />{controlling ? t('inbox.claiming') : t('inbox.claim')}</Button>}
@@ -1183,7 +1210,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       <aside ref={conversationQueueRef} className="inbox-conversations" aria-label={t('inbox.conversationList')} tabIndex={-1}>
         <div className="inbox-conversation-list-heading"><div><h3>{t('inbox.recentConversations')}</h3><span>{t('inbox.conversationCount', { count: conversationTotal })}</span></div><MessageSquareText size={17} /></div>
         <div className="inbox-quick-views" role="group" aria-label={t('inboxQuickViews.label')}>
-          {(['all', 'mine', 'unassigned', 'unread', 'open'] as const).map((view) => <Button key={view} type="button" className={quickView === view ? 'selected' : ''} aria-pressed={quickView === view} disabled={view === 'mine' && !currentUserId} onClick={() => applyQuickView(view)}>{t(`inboxQuickViews.${view}`)}</Button>)}
+          {(['all', 'mine', 'unassigned', 'unread', 'open', 'awaiting', 'awaitingMine'] as const).map((view) => <Button key={view} type="button" className={quickView === view ? 'selected' : ''} aria-pressed={quickView === view} disabled={(view === 'mine' || view === 'awaitingMine') && !currentUserId} onClick={() => applyQuickView(view)}>{t(`inboxQuickViews.${view}`)}</Button>)}
         </div>
         <div className="inbox-conversation-filters"><label className="inbox-channel-filter">{t('inbox.searchConversations')}<span className="inbox-search-input-wrap"><TextField value={conversationSearch} onChange={(event) => { setConversationSearch(event.target.value); }} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{conversationSearch && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setConversationSearch(''); }}><X size={15} aria-hidden="true" /></button>}</span></label><Button type="button" className={`inbox-filter-toggle ${filtersOpen ? 'is-open' : ''}`} aria-expanded={filtersOpen} aria-controls={filtersOpen ? 'inbox-advanced-filters' : undefined} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t(filtersOpen ? 'inbox.hideFilters' : 'inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</Button>
           {filtersOpen && <div id="inbox-advanced-filters" className="inbox-advanced-filters"><label className="inbox-channel-filter">{t('businessLines.title')}<SelectField value={businessLineFilter} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineFilter(nextLineId); setChannelFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
@@ -1198,10 +1225,10 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         <div ref={conversationItemsRef} className="inbox-conversation-items">
         {loading && conversations.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
         {error && conversations.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState>}
-        {loading && conversations.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : conversations.length === 0 ? error ? <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : <WorkspaceState kind="empty" compact message={hasConversationFilters ? t('inbox.noMatchingConversations') : t('inbox.empty')} detail={hasConversationFilters ? t('inbox.noMatchesHint') : t('inbox.emptyHint')}>{hasConversationFilters && <Button type="button" onClick={clearConversationFilters}>{t('inbox.clearConversationFilters')}</Button>}</WorkspaceState> : conversations.map((conversation) => {
+        {loading && conversations.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : conversations.length === 0 ? error ? <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : <WorkspaceState kind="empty" compact message={conversationEmptyMessage} detail={hasConversationFilters ? t('inbox.noMatchesHint') : t('inbox.emptyHint')}>{hasConversationFilters && <Button type="button" onClick={clearConversationFilters}>{t('inbox.clearConversationFilters')}</Button>}</WorkspaceState> : conversations.map((conversation) => {
           const label = conversation.conversationType === 'group' ? getGroupConversationName(conversation.displayName, t('inbox.groupConversation')) : conversation.personName ?? conversation.accountName ?? t('inbox.unknownContact')
-          return <Button key={conversation.id} className={`inbox-conversation ${conversation.id === selectedId ? 'selected' : ''} ${conversation.unread ? 'unread' : ''}`} onClick={() => selectConversation(conversation.id)} aria-pressed={conversation.id === selectedId} disabled={sendingMessage}>
-            <InboxConversationAvatar conversationId={conversation.id} label={label} enabled={conversation.provider === 'evolution' && conversation.conversationType === 'direct'} /><span className="inbox-conversation-copy"><span className="inbox-conversation-topline"><strong>{label}</strong>{conversation.lastMessageAt && <time dateTime={conversation.lastMessageAt}>{formatOperationDateTime(conversation.lastMessageAt, i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>}</span><small>{conversation.conversationType === 'group' ? conversation.lastMessageAuthorName ?? conversation.lastMessageAuthorPhone ?? t('inbox.groupConversation') : conversation.personPhone ?? '—'}</small><span className="inbox-conversation-preview">{conversation.lastMessageDirection === 'outbound' && <span className={`inbox-list-ticks ${conversation.lastMessageDeliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${conversation.lastMessageDeliveryState ?? 'unknown'}`)}>{conversation.lastMessageDeliveryState === 'requested' ? <Clock3 size={13} /> : conversation.lastMessageDeliveryState === 'delivered' || conversation.lastMessageDeliveryState === 'read' ? <CheckCheck size={14} /> : <Check size={14} />}</span>}{conversation.lastMessagePreviewKind === 'encrypted_reaction' ? t('inbox.encryptedReactionPreview') : conversation.lastMessagePreview ?? (conversation.lastMessagePreviewKind === 'non_text' ? t('inbox.mediaPreview') : t('inbox.noMessagesYet'))}</span></span>{conversation.unread && <span className="inbox-unread-indicator" aria-label={t('inbox.unread')} />}
+          return <Button key={conversation.id} className={`inbox-conversation ${conversation.id === selectedId ? 'selected' : ''} ${conversation.unread ? 'unread' : ''} ${conversation.awaitingHumanReplySince ? 'is-awaiting-reply' : ''}`} onClick={() => selectConversation(conversation.id)} aria-pressed={conversation.id === selectedId} disabled={sendingMessage}>
+            <InboxConversationAvatar conversationId={conversation.id} label={label} enabled={conversation.provider === 'evolution' && conversation.conversationType === 'direct'} /><span className="inbox-conversation-copy"><span className="inbox-conversation-topline"><strong>{label}</strong>{conversation.lastMessageAt && <time dateTime={conversation.lastMessageAt}>{formatOperationDateTime(conversation.lastMessageAt, i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>}</span><small>{conversation.conversationType === 'group' ? conversation.lastMessageAuthorName ?? conversation.lastMessageAuthorPhone ?? t('inbox.groupConversation') : conversation.personPhone ?? '—'}</small><span className="inbox-conversation-preview">{conversation.lastMessageDirection === 'outbound' && <span className={`inbox-list-ticks ${conversation.lastMessageDeliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${conversation.lastMessageDeliveryState ?? 'unknown'}`)}>{conversation.lastMessageDeliveryState === 'requested' ? <Clock3 size={13} /> : conversation.lastMessageDeliveryState === 'delivered' || conversation.lastMessageDeliveryState === 'read' ? <CheckCheck size={14} /> : <Check size={14} />}</span>}{conversation.lastMessagePreviewKind === 'encrypted_reaction' ? t('inbox.encryptedReactionPreview') : conversation.lastMessagePreview ?? (conversation.lastMessagePreviewKind === 'non_text' ? t('inbox.mediaPreview') : t('inbox.noMessagesYet'))}</span>{conversation.awaitingHumanReplySince && <small className="inbox-waiting-indicator"><Clock3 size={13} aria-hidden="true" />{awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId)}</small>}</span>{conversation.unread && <span className="inbox-unread-indicator" aria-label={t('inbox.unread')} />}
           </Button>
         })}
         {loadingMoreConversations && <WorkspaceState kind="loading" compact message={t('inbox.loadingOlderConversations')} />}

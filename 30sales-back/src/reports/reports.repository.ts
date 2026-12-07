@@ -2,11 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { and, count, countDistinct, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { assistantRuns, businessLineMembers, businessLines, conversations, handoffs, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, pipelines, pipelineStages } from '../db/schema';
+import { assistantRuns, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, conversations, handoffs, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, pipelines, pipelineStages } from '../db/schema';
 import { member, user as authUser } from '../db/auth-schema';
 import { LEAD_STATUS } from '../leads/constants';
 import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
-import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportForecastValueDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportSellerDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, SalesTrendPointDto } from './reports.dto';
+import { businessMinutesBetween, localDateAt } from '../channels/channel-business-time';
+import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportForecastValueDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportSellerDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, ResponseWaitReportDto, ResponseWaitRepositoryQueryDto, SalesTrendPointDto } from './reports.dto';
 
 const terminalStages = ['won', 'lost'] as const;
 const [wonStage, lostStage] = terminalStages;
@@ -37,6 +38,80 @@ async function runQueriesInBatches<const Queries extends readonly PromiseLike<un
 
 @Injectable()
 export class ReportsRepository {
+  async responseWait(input: ResponseWaitRepositoryQueryDto): Promise<ResponseWaitReportDto> {
+    const rangeStart = operationDateBoundary(input.query.from);
+    const now = new Date();
+    const conversationOwner = alias(authUser, 'response_wait_conversation_owner');
+    const [events, schedules, exceptions, channelRows] = await Promise.all([
+      database.select({ conversationId: conversations.id, ownerUserId: conversations.ownerUserId, ownerName: conversationOwner.name, conversationStatus: conversations.status, channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber, timeZone: messagingChannels.dailyLimitTimeZone, direction: messages.direction, actorUserId: messages.actorUserId, actorName: authUser.name, occurredAt: messages.occurredAt })
+        .from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
+        .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+        .leftJoin(authUser, eq(authUser.id, messages.actorUserId)).leftJoin(conversationOwner, eq(conversationOwner.id, conversations.ownerUserId))
+        .where(and(eq(messages.organizationId, input.organizationId), eq(conversations.conversationType, 'direct'), eq(conversations.automationMode, 'human'), inArray(messages.direction, ['inbound', 'outbound']), gte(messages.occurredAt, new Date(rangeStart.getTime() - 24 * 60 * 60 * 1000)), lte(messages.occurredAt, now), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]), sql`((${messages.direction} = 'inbound' and ${messages.actorType} = 'contact') or (${messages.direction} = 'outbound' and ${messages.actorType} = 'user' and ${messages.deliveryState} in ('accepted', 'delivered', 'read')))`))
+        .orderBy(messages.occurredAt, messages.id),
+      database.select({ channelId: channelBusinessHours.channelId, dayOfWeek: channelBusinessHours.dayOfWeek, startTime: channelBusinessHours.startTime, endTime: channelBusinessHours.endTime }).from(channelBusinessHours)
+        .innerJoin(messagingChannels, and(eq(messagingChannels.id, channelBusinessHours.channelId), eq(messagingChannels.organizationId, channelBusinessHours.organizationId)))
+        .where(and(eq(channelBusinessHours.organizationId, input.organizationId), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]))),
+      database.select({ channelId: channelAssistantScheduleExceptions.channelId, localDate: channelAssistantScheduleExceptions.localDate, assistantEnabled: channelAssistantScheduleExceptions.assistantEnabled, startTime: channelAssistantScheduleExceptions.startTime, endTime: channelAssistantScheduleExceptions.endTime, endDayOffset: channelAssistantScheduleExceptions.endDayOffset }).from(channelAssistantScheduleExceptions)
+        .innerJoin(messagingChannels, and(eq(messagingChannels.id, channelAssistantScheduleExceptions.channelId), eq(messagingChannels.organizationId, channelAssistantScheduleExceptions.organizationId)))
+        .where(and(eq(channelAssistantScheduleExceptions.organizationId, input.organizationId), gte(channelAssistantScheduleExceptions.localDate, addCalendarDays(input.query.from, -8)), lte(channelAssistantScheduleExceptions.localDate, addCalendarDays(now.toISOString().slice(0, 10), 2)), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]))),
+      database.select({ channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber }).from(messagingChannels).where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]))),
+    ]);
+    type Row = { attendantUserId: string | null; attendantName: string | null; channelId: string; channelName: string; phoneNumber: string; answered: number[]; current: number[]; noBusinessHours: boolean };
+    const hoursByChannel = new Map<string, Array<{ dayOfWeek: number; startTime: string; endTime: string }>>();
+    for (const hour of schedules) hoursByChannel.set(hour.channelId, [...(hoursByChannel.get(hour.channelId) ?? []), hour]);
+    const exceptionsByChannel = new Map<string, Array<{ localDate: string; assistantEnabled: boolean; startTime: string | null; endTime: string | null; endDayOffset: number | null }>>();
+    for (const exception of exceptions) exceptionsByChannel.set(exception.channelId, [...(exceptionsByChannel.get(exception.channelId) ?? []), exception]);
+    const eventGroups = new Map<string, typeof events>();
+    for (const event of events) eventGroups.set(event.conversationId, [...(eventGroups.get(event.conversationId) ?? []), event]);
+    const aggregate = new Map<string, Row>();
+    const channelsWithoutHours = new Set<string>();
+    const keyFor = (channelId: string, userId: string | null) => `${channelId}:${userId ?? 'unassigned'}`;
+    const getRow = (channelId: string, userId: string | null, name: string | null, channelName: string, phoneNumber: string, noHours: boolean) => {
+      const key = keyFor(channelId, userId);
+      let row = aggregate.get(key);
+      if (!row) { row = { attendantUserId: userId, attendantName: name, channelId, channelName, phoneNumber, answered: [], current: [], noBusinessHours: noHours }; aggregate.set(key, row); }
+      return row;
+    };
+    for (const group of eventGroups.values()) {
+      let waitingSince: Date | null = null;
+      const channelId = group[0].channelId;
+      const schedule = hoursByChannel.get(channelId) ?? [];
+      const channelName = group[0].channelName;
+      const phoneNumber = group[0].phoneNumber;
+      const timeZone = group[0].timeZone;
+      const hasHours = schedule.length > 0;
+      for (const event of group) {
+        if (event.direction === 'inbound') {
+          const localDate = localDateAt(timeZone, event.occurredAt);
+          const inPeriod = localDate >= input.query.from && localDate <= input.query.to;
+          if (!inPeriod) waitingSince = null;
+          else if (!hasHours) channelsWithoutHours.add(channelId);
+          else if ((businessMinutesBetween(event.occurredAt, new Date(event.occurredAt.getTime() + 60_000), schedule, timeZone, exceptionsByChannel.get(channelId)) ?? 0) > 0) waitingSince = event.occurredAt;
+        } else if (waitingSince) {
+          const minutes = businessMinutesBetween(waitingSince, event.occurredAt, schedule, timeZone, exceptionsByChannel.get(channelId)) ?? 0;
+          if (hasHours) getRow(channelId, event.actorUserId, event.actorName, channelName, phoneNumber, false).answered.push(minutes);
+          waitingSince = null;
+        }
+      }
+      const last = group[group.length - 1];
+      if (waitingSince && last.direction === 'inbound' && ['open', 'pending'].includes(last.conversationStatus)) {
+        const localDate = localDateAt(timeZone, waitingSince);
+        if (localDate >= input.query.from && localDate <= input.query.to) {
+          getRow(channelId, last.ownerUserId, last.ownerName, channelName, phoneNumber, !hasHours);
+          if (hasHours) getRow(channelId, last.ownerUserId, last.ownerName, channelName, phoneNumber, false).current.push(businessMinutesBetween(waitingSince, now, schedule, timeZone, exceptionsByChannel.get(channelId)) ?? 0);
+        }
+      }
+    }
+    for (const channel of channelRows) if (channelsWithoutHours.has(channel.channelId)) getRow(channel.channelId, null, null, channel.channelName, channel.phoneNumber, true);
+    const rows = [...aggregate.values()].map((row) => {
+      const sorted = [...row.answered].sort((left, right) => left - right);
+      const middle = Math.floor(sorted.length / 2);
+      return { attendantUserId: row.attendantUserId, attendantName: row.attendantName, channelId: row.channelId, channelName: row.channelName, phoneNumber: row.phoneNumber, answeredCount: sorted.length, averageWaitMinutes: sorted.length ? sorted.reduce((sum, value) => sum + value, 0) / sorted.length : null, medianWaitMinutes: sorted.length ? (sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2) : null, waitingCount: row.current.length, averageCurrentWaitMinutes: row.current.length ? row.current.reduce((sum, value) => sum + value, 0) / row.current.length : null, oldestCurrentWaitMinutes: row.current.length ? Math.max(...row.current) : null, noBusinessHours: row.noBusinessHours };
+    });
+    return new ResponseWaitReportDto(input.query.from, input.query.to, rows, now.toISOString());
+  }
+
   async monthlyContactTrend(input: MonthlyContactTrendRepositoryQueryDto): Promise<MonthlyContactTrendDto> {
     const firstDate = `${input.month}-01`;
     const [year, month] = input.month.split('-').map(Number);

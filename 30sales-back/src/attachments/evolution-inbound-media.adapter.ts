@@ -23,11 +23,13 @@ const SAFE_TRANSPORT_CODES = new Set([
 ]);
 
 function safeTransportCode(error: unknown): string | null {
-  if (!(error instanceof Error)) return null;
-  if ('code' in error && typeof error.code === 'string' && SAFE_TRANSPORT_CODES.has(error.code)) return error.code;
-  const cause = (error as Error & { cause?: unknown }).cause;
-  if (!cause || typeof cause !== 'object' || !('code' in cause) || typeof cause.code !== 'string') return null;
-  return SAFE_TRANSPORT_CODES.has(cause.code) ? cause.code : null;
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth += 1) {
+    const detail = current as { code?: unknown; cause?: unknown };
+    if (typeof detail.code === 'string' && SAFE_TRANSPORT_CODES.has(detail.code)) return detail.code;
+    current = detail.cause;
+  }
+  return null;
 }
 
 @Injectable()
@@ -91,6 +93,7 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
       let responseStatusCode: number | null = null;
       let responseContentType: string | null = null;
       let responseContentLengthBytes: number | null = null;
+      let responseContentLengthHeaderPresent = false;
       let responseBytesRead = 0;
       try {
         const response = await evolutionFetch(url, { method: 'POST', headers: { apikey: credentials.apiKey, 'content-type': 'application/json' },
@@ -101,6 +104,7 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
         responseStatusCode = response.status;
         responseContentType = contentType;
         const contentLengthHeader = response.headers.get('content-length');
+        responseContentLengthHeaderPresent = contentLengthHeader !== null;
         const contentLength = contentLengthHeader && /^\d+$/.test(contentLengthHeader) ? Number(contentLengthHeader) : Number.NaN;
         responseContentLengthBytes = Number.isSafeInteger(contentLength) ? contentLength : null;
         if (!response.ok) {
@@ -151,8 +155,15 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
           ...(receivedHeaders ? { responseErrorType: this.safeResponseErrorType(error, transportCode) } : {}),
           ...(responseStatusCode !== null ? { statusCode: responseStatusCode } : {}),
           ...(responseContentType ? { contentType: responseContentType } : {}),
-          ...(responseContentLengthBytes !== null ? { contentLengthBytes: responseContentLengthBytes } : {}),
-          ...(receivedHeaders ? { responseBytesRead } : {}),
+          ...(receivedHeaders ? {
+            contentLengthBytes: responseContentLengthBytes,
+            contentLengthHeaderPresent: responseContentLengthHeaderPresent,
+            contentLengthValid: responseContentLengthBytes !== null,
+            responseBytesRead,
+            responseBytesLimit: MAX_EVOLUTION_MEDIA_RESPONSE_BYTES,
+            responseBytesRemaining: responseContentLengthBytes === null ? null : Math.max(0, responseContentLengthBytes - responseBytesRead),
+          } : {}),
+          ...(error instanceof Error ? { responseErrorName: /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(error.name) ? error.name : 'Error' } : {}),
           ...(transportCode ? { transportCode } : {}),
         });
         // The provider accepted this request. Repeating the full download with an alternate payload
@@ -203,7 +214,12 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
   private safeResponseErrorType(error: unknown, transportCode: string | null): 'timeout' | 'stream_terminated' | 'socket_error' | 'other' {
     if (!(error instanceof Error)) return 'other';
     if (error.name === 'TimeoutError' || error.name === 'AbortError' || transportCode?.includes('TIMEOUT') || transportCode === 'ETIMEDOUT') return 'timeout';
-    if (error.message === 'terminated') return 'stream_terminated';
+    let current: unknown = error;
+    for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth += 1) {
+      const detail = current as { message?: unknown; cause?: unknown };
+      if (detail.message === 'terminated') return 'stream_terminated';
+      current = detail.cause;
+    }
     if (transportCode === 'UND_ERR_SOCKET' || transportCode === 'ECONNRESET') return 'socket_error';
     return 'other';
   }

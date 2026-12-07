@@ -267,8 +267,16 @@ export class AssistantLanguageModelService {
         signal: AbortSignal.timeout(20000),
         redirect: 'error',
       });
-    } catch {
-      throw new AssistantRuntimeModelError('ASSISTANT_MODEL_CONNECTION_FAILED', true);
+    } catch (error) {
+      throw new AssistantRuntimeModelError('ASSISTANT_MODEL_CONNECTION_FAILED', true, {
+        provider: 'anthropic', providerRequestId: null,
+        providerErrorType: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN',
+        providerErrorCategory: 'connection_failure', providerErrorCode: null, providerErrorParam: null,
+        requestMessageCount: bounded.messages.length,
+        requestMessageChars: bounded.messages.reduce((total, message) => total + message.content.length, 0),
+        requestSystemPromptChars: bounded.systemPrompt.length,
+        requestToolSchemaBytes: Buffer.byteLength(JSON.stringify(tool.input_schema), 'utf8'),
+      });
     }
     if (!response.ok) {
       const diagnostics = await anthropicErrorDiagnostics(response).catch(() => ({
@@ -280,7 +288,7 @@ export class AssistantLanguageModelService {
         providerErrorParam: null,
         providerHttpStatus: response.status,
       }));
-      throw new AssistantRuntimeModelError(`ASSISTANT_MODEL_HTTP_${response.status}`, response.status === 429 || response.status >= 500, {
+      throw new AssistantRuntimeModelError(`ASSISTANT_MODEL_HTTP_${response.status}`, diagnostics.providerErrorCategory !== 'quota' && (response.status === 429 || response.status >= 500), {
         ...diagnostics,
         requestMessageCount: bounded.messages.length,
         requestMessageChars: bounded.messages.reduce((total, message) => total + message.content.length, 0),

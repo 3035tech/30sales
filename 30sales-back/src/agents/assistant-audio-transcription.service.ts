@@ -105,8 +105,13 @@ export class AssistantAudioTranscriptionService {
         method: 'POST', headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: form,
         signal: AbortSignal.timeout(45000), redirect: 'error',
       });
-    } catch {
-      throw new AssistantRuntimeModelError('ASSISTANT_TRANSCRIPTION_CONNECTION_FAILED', true);
+    } catch (error) {
+      throw new AssistantRuntimeModelError('ASSISTANT_TRANSCRIPTION_CONNECTION_FAILED', true, {
+        provider: 'openai', providerRequestId: null,
+        providerErrorType: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN',
+        providerErrorCategory: 'connection_failure', providerErrorCode: null, providerErrorParam: null,
+        inputMimeType: mimeType, inputFileExtension: extension || null, inputSizeBytes: totalBytes,
+      });
     }
     if (!response.ok) {
       const diagnostics = await transcriptionErrorDiagnostics(response, { mimeType, fileName: safeFileName, sizeBytes: totalBytes }).catch(() => ({
@@ -121,7 +126,7 @@ export class AssistantAudioTranscriptionService {
         inputFileExtension: safeFileName.split('.').at(-1) ?? null,
         inputSizeBytes: totalBytes,
       }));
-      throw new AssistantRuntimeModelError(`ASSISTANT_TRANSCRIPTION_HTTP_${response.status}`, response.status === 429 || response.status >= 500, diagnostics);
+      throw new AssistantRuntimeModelError(`ASSISTANT_TRANSCRIPTION_HTTP_${response.status}`, diagnostics.providerErrorCategory !== 'quota' && (response.status === 429 || response.status >= 500), diagnostics);
     }
     const parsed = transcriptionResponseSchema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new AssistantRuntimeModelError('ASSISTANT_TRANSCRIPTION_RESPONSE_INVALID', false);

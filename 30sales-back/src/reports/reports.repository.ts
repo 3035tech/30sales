@@ -55,9 +55,10 @@ export class ReportsRepository {
       database.select({ channelId: channelAssistantScheduleExceptions.channelId, localDate: channelAssistantScheduleExceptions.localDate, assistantEnabled: channelAssistantScheduleExceptions.assistantEnabled, startTime: channelAssistantScheduleExceptions.startTime, endTime: channelAssistantScheduleExceptions.endTime, endDayOffset: channelAssistantScheduleExceptions.endDayOffset }).from(channelAssistantScheduleExceptions)
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, channelAssistantScheduleExceptions.channelId), eq(messagingChannels.organizationId, channelAssistantScheduleExceptions.organizationId)))
         .where(and(eq(channelAssistantScheduleExceptions.organizationId, input.organizationId), gte(channelAssistantScheduleExceptions.localDate, addCalendarDays(input.query.from, -8)), lte(channelAssistantScheduleExceptions.localDate, addCalendarDays(now.toISOString().slice(0, 10), 2)), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]))),
-      database.select({ channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber }).from(messagingChannels).where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]))),
+      database.select({ channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber, responseSlaAttentionMinutes: messagingChannels.responseSlaAttentionMinutes, responseSlaOverdueMinutes: messagingChannels.responseSlaOverdueMinutes }).from(messagingChannels).where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]))),
     ]);
-    type Row = { attendantUserId: string | null; attendantName: string | null; channelId: string; channelName: string; phoneNumber: string; answered: number[]; current: number[]; noBusinessHours: boolean };
+    type Row = { attendantUserId: string | null; attendantName: string | null; channelId: string; channelName: string; phoneNumber: string; attentionThresholdMinutes: number; overdueThresholdMinutes: number; answered: number[]; current: number[]; noBusinessHours: boolean };
+    const channelById = new Map(channelRows.map((channel) => [channel.channelId, channel]));
     const hoursByChannel = new Map<string, Array<{ dayOfWeek: number; startTime: string; endTime: string }>>();
     for (const hour of schedules) hoursByChannel.set(hour.channelId, [...(hoursByChannel.get(hour.channelId) ?? []), hour]);
     const exceptionsByChannel = new Map<string, Array<{ localDate: string; assistantEnabled: boolean; startTime: string | null; endTime: string | null; endDayOffset: number | null }>>();
@@ -70,7 +71,7 @@ export class ReportsRepository {
     const getRow = (channelId: string, userId: string | null, name: string | null, channelName: string, phoneNumber: string, noHours: boolean) => {
       const key = keyFor(channelId, userId);
       let row = aggregate.get(key);
-      if (!row) { row = { attendantUserId: userId, attendantName: name, channelId, channelName, phoneNumber, answered: [], current: [], noBusinessHours: noHours }; aggregate.set(key, row); }
+      if (!row) { const channel = channelById.get(channelId); row = { attendantUserId: userId, attendantName: name, channelId, channelName, phoneNumber, attentionThresholdMinutes: channel?.responseSlaAttentionMinutes ?? 15, overdueThresholdMinutes: channel?.responseSlaOverdueMinutes ?? 30, answered: [], current: [], noBusinessHours: noHours }; aggregate.set(key, row); }
       return row;
     };
     for (const group of eventGroups.values()) {
@@ -83,7 +84,7 @@ export class ReportsRepository {
       const hasHours = schedule.length > 0;
       for (const event of group) {
         if (event.direction === 'inbound') {
-          const localDate = localDateAt(timeZone, event.occurredAt);
+          const localDate = localDateAt(event.occurredAt, timeZone);
           const inPeriod = localDate >= input.query.from && localDate <= input.query.to;
           if (!inPeriod) waitingSince = null;
           else if (!hasHours) channelsWithoutHours.add(channelId);
@@ -96,7 +97,7 @@ export class ReportsRepository {
       }
       const last = group[group.length - 1];
       if (waitingSince && last.direction === 'inbound' && ['open', 'pending'].includes(last.conversationStatus)) {
-        const localDate = localDateAt(timeZone, waitingSince);
+        const localDate = localDateAt(waitingSince, timeZone);
         if (localDate >= input.query.from && localDate <= input.query.to) {
           getRow(channelId, last.ownerUserId, last.ownerName, channelName, phoneNumber, !hasHours);
           if (hasHours) getRow(channelId, last.ownerUserId, last.ownerName, channelName, phoneNumber, false).current.push(businessMinutesBetween(waitingSince, now, schedule, timeZone, exceptionsByChannel.get(channelId)) ?? 0);
@@ -107,7 +108,7 @@ export class ReportsRepository {
     const rows = [...aggregate.values()].map((row) => {
       const sorted = [...row.answered].sort((left, right) => left - right);
       const middle = Math.floor(sorted.length / 2);
-      return { attendantUserId: row.attendantUserId, attendantName: row.attendantName, channelId: row.channelId, channelName: row.channelName, phoneNumber: row.phoneNumber, answeredCount: sorted.length, averageWaitMinutes: sorted.length ? sorted.reduce((sum, value) => sum + value, 0) / sorted.length : null, medianWaitMinutes: sorted.length ? (sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2) : null, waitingCount: row.current.length, averageCurrentWaitMinutes: row.current.length ? row.current.reduce((sum, value) => sum + value, 0) / row.current.length : null, oldestCurrentWaitMinutes: row.current.length ? Math.max(...row.current) : null, noBusinessHours: row.noBusinessHours };
+      return { attendantUserId: row.attendantUserId, attendantName: row.attendantName, channelId: row.channelId, channelName: row.channelName, phoneNumber: row.phoneNumber, attentionThresholdMinutes: row.attentionThresholdMinutes, overdueThresholdMinutes: row.overdueThresholdMinutes, answeredCount: sorted.length, averageWaitMinutes: sorted.length ? sorted.reduce((sum, value) => sum + value, 0) / sorted.length : null, medianWaitMinutes: sorted.length ? (sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2) : null, waitingCount: row.current.length, attentionCount: row.current.filter((value) => value >= row.attentionThresholdMinutes && value < row.overdueThresholdMinutes).length, overdueCount: row.current.filter((value) => value >= row.overdueThresholdMinutes).length, averageCurrentWaitMinutes: row.current.length ? row.current.reduce((sum, value) => sum + value, 0) / row.current.length : null, oldestCurrentWaitMinutes: row.current.length ? Math.max(...row.current) : null, noBusinessHours: row.noBusinessHours };
     });
     return new ResponseWaitReportDto(input.query.from, input.query.to, rows, now.toISOString());
   }

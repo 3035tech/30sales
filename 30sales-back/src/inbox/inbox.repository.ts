@@ -579,7 +579,8 @@ export class InboxRepository {
           where outbound.organization_id = inbound.organization_id
             and outbound.conversation_id = inbound.conversation_id
             and outbound.direction = 'outbound'
-            and outbound.delivery_state not in ('requested', 'failed')
+            and outbound.actor_type = 'user'
+            and (outbound.delivery_state in ('accepted', 'delivered', 'read') or outbound.provider_metadata->'evolution'->>'source' = 'provider_echo')
             and (outbound.occurred_at > inbound.occurred_at or (outbound.occurred_at = inbound.occurred_at and outbound.id > inbound.id))
         )
       order by inbound.occurred_at desc, inbound.id desc

@@ -37,6 +37,9 @@
 .channel-setup-progress{display:flex;align-items:center;gap:10px;margin:0;padding:0;list-style:none}.channel-setup-progress li{display:flex;align-items:center;gap:7px;color:#64748b;font-size:var(--font-size-sm)}.channel-setup-progress li[aria-current=step]{color:#1d4ed8;font-weight:650}.channel-setup-progress li span{width:24px;height:24px;display:grid;place-items:center;border:1px solid #cbd5e1;border-radius:50%;background:#fff;color:inherit;font-size:var(--font-size-xs)}.channel-setup-progress li[aria-current=step] span{border-color:#2563eb;background:#eff6ff}.channel-setup-progress li.is-complete span{border-color:#b7dfca;background:#effaf3;color:#14714a}
 .channel-policy-form fieldset { display: grid; gap: 0.5rem; border: 1px solid var(--app-border); border-radius: 0.75rem; padding: 0.85rem; }
 .channel-policy-form legend { padding: 0 0.3rem; font-weight: 650; }
+.channel-response-sla-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.channel-response-sla-fields legend,.channel-response-sla-fields > p { grid-column: 1 / -1; }
+.channel-response-sla-fields > label { display: grid; gap: 0.35rem; }
 .channel-hours-row { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(6rem, 0.7fr) minmax(6rem, 0.7fr); align-items: center; gap: 0.65rem; }
 .channel-hours-row > label { display: flex; align-items: center; gap: 0.45rem; }
 @media (max-width: 520px) { .channel-hours-row { grid-template-columns: 1fr 1fr; } .channel-hours-row > label { grid-column: 1 / -1; } }

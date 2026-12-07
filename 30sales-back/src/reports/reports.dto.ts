@@ -72,7 +72,7 @@ export class FunnelReportDto {
 }
 export class FunnelReportRepositoryQueryDto { constructor(readonly organizationId: string, readonly query: FunnelReportQueryDto, readonly businessLineIds: readonly string[] | null) {} }
 export class ResponseWaitReportDto {
-  constructor(readonly from: string, readonly to: string, readonly rows: Array<{ attendantUserId: string | null; attendantName: string | null; channelId: string; channelName: string; phoneNumber: string; answeredCount: number; averageWaitMinutes: number | null; medianWaitMinutes: number | null; waitingCount: number; averageCurrentWaitMinutes: number | null; oldestCurrentWaitMinutes: number | null; noBusinessHours: boolean }>, readonly generatedAt: string) {}
+  constructor(readonly from: string, readonly to: string, readonly rows: Array<{ attendantUserId: string | null; attendantName: string | null; channelId: string; channelName: string; phoneNumber: string; attentionThresholdMinutes: number; overdueThresholdMinutes: number; answeredCount: number; averageWaitMinutes: number | null; medianWaitMinutes: number | null; waitingCount: number; attentionCount: number; overdueCount: number; averageCurrentWaitMinutes: number | null; oldestCurrentWaitMinutes: number | null; noBusinessHours: boolean }>, readonly generatedAt: string) {}
 }
 export class ResponseWaitRepositoryQueryDto { constructor(readonly organizationId: string, readonly query: ResponseWaitQueryDto, readonly businessLineIds: readonly string[] | null) {} }
 export class DailyActivityPointDto {

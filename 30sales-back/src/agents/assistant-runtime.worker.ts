@@ -296,7 +296,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.retryEvent;
         const failed = await this.repository.retryOrFail(queueEvent, code, retryable);
         const modelDiagnostics = error instanceof AssistantRuntimeModelError ? error.diagnostics : null;
-        const transcriptionFailureStages = [
+        const transcriptionFailureStages: readonly string[] = [
           ASSISTANT_RUNTIME_PROCESSING_STAGES.transcribeAudio,
           ASSISTANT_RUNTIME_PROCESSING_STAGES.completeTranscriptionRun,
           ASSISTANT_RUNTIME_PROCESSING_STAGES.saveTranscript,

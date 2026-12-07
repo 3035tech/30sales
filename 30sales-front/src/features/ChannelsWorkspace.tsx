@@ -86,6 +86,8 @@ export function ChannelsWorkspace() {
   const [policyMode, setPolicyMode] = useState<ChannelDto['operationMode']>('hybrid')
   const [assistantScheduleMode, setAssistantScheduleMode] = useState<ChannelDto['assistantScheduleMode']>('always')
   const [policyTimeZone, setPolicyTimeZone] = useState('America/Sao_Paulo')
+  const [responseSlaAttentionMinutes, setResponseSlaAttentionMinutes] = useState(15)
+  const [responseSlaOverdueMinutes, setResponseSlaOverdueMinutes] = useState(30)
   const [policyHours, setPolicyHours] = useState<EditableBusinessHour[]>([])
   const [policyAllDay, setPolicyAllDay] = useState(true)
   const [savingPolicy, setSavingPolicy] = useState(false)
@@ -299,6 +301,7 @@ export function ChannelsWorkspace() {
   }
   const openPolicy = (channel: ChannelDto) => {
     setPolicyChannel(channel); setPolicyMode(channel.operationMode); setAssistantScheduleMode(channel.assistantScheduleMode); setPolicyTimeZone(channel.dailyLimitTimeZone)
+    setResponseSlaAttentionMinutes(channel.responseSlaAttentionMinutes); setResponseSlaOverdueMinutes(channel.responseSlaOverdueMinutes)
     setPolicyAllDay(channel.businessHours.length === 0)
     setPolicyHours(WEEKDAYS.map((dayOfWeek) => { const saved = channel.businessHours.find((window) => window.dayOfWeek === dayOfWeek); return { dayOfWeek, enabled: Boolean(saved), startTime: saved?.startTime ?? '09:00', endTime: saved?.endTime ?? '18:00' } }))
   }
@@ -342,7 +345,8 @@ export function ChannelsWorkspace() {
     try {
       const businessHours = policyAllDay ? [] : policyHours.filter((window) => window.enabled).map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime }))
       if (!policyAllDay && businessHours.length === 0) { setError(t('channels.businessHoursRequired')); return }
-      await api.channels.update(policyChannel.id, { operationMode: policyMode, assistantScheduleMode, dailyLimitTimeZone: policyTimeZone, businessHours })
+      if (!Number.isInteger(responseSlaAttentionMinutes) || !Number.isInteger(responseSlaOverdueMinutes) || responseSlaAttentionMinutes < 1 || responseSlaAttentionMinutes > 1440 || responseSlaOverdueMinutes < 2 || responseSlaOverdueMinutes > 2880 || responseSlaOverdueMinutes <= responseSlaAttentionMinutes) { setError(t('channels.responseSlaInvalid')); return }
+      await api.channels.update(policyChannel.id, { operationMode: policyMode, assistantScheduleMode, dailyLimitTimeZone: policyTimeZone, businessHours, responseSlaAttentionMinutes, responseSlaOverdueMinutes })
       setPolicyChannel(null); setRefresh((version) => version + 1)
     } catch { setError(t('channels.policySaveFailed')) }
     finally { setSavingPolicy(false) }
@@ -624,6 +628,7 @@ export function ChannelsWorkspace() {
         <p className="channel-policy-hint" aria-live="polite">{t(policyModeHint)}</p>
         {policyMode !== 'outbound' && <><label>{t('channels.assistantScheduleMode')}<SelectField value={assistantScheduleMode} onChange={(event) => { const parsed = parseAssistantScheduleMode(event.target.value); if (parsed) setAssistantScheduleMode(parsed) }}><option value="always">{t('channels.assistantScheduleModes.always')}</option><option value="business_hours">{t('channels.assistantScheduleModes.business_hours')}</option><option value="after_hours">{t('channels.assistantScheduleModes.after_hours')}</option><option value="disabled">{t('channels.assistantScheduleModes.disabled')}</option></SelectField></label><p className="channel-policy-hint" aria-live="polite">{t(assistantScheduleHint)}</p></>}
         <label>{t('channels.businessHoursTimeZone')}<TextField value={policyTimeZone} onChange={(event) => setPolicyTimeZone(event.target.value)} maxLength={80} required /></label>
+        <fieldset className="channel-response-sla-fields"><legend>{t('channels.responseSlaTitle')}</legend><p className="channel-policy-hint">{t('channels.responseSlaHint')}</p><label>{t('channels.responseSlaAttention')}<TextField inputMode="numeric" pattern="[0-9]*" maxLength={4} value={responseSlaAttentionMinutes} onChange={(event) => setResponseSlaAttentionMinutes(Number(event.target.value))} required /></label><label>{t('channels.responseSlaOverdue')}<TextField inputMode="numeric" pattern="[0-9]*" maxLength={4} value={responseSlaOverdueMinutes} onChange={(event) => setResponseSlaOverdueMinutes(Number(event.target.value))} required /></label></fieldset>
         <label><CheckboxField checked={policyAllDay} onChange={(event) => { const allDay = event.target.checked; setPolicyAllDay(allDay); if (!allDay && policyHours.every((window) => !window.enabled)) setPolicyHours((hours) => hours.map((window) => ({ ...window, enabled: window.dayOfWeek >= 1 && window.dayOfWeek <= 5 }))) }} />{t(policyMode === 'outbound' ? 'channels.outboundAllDay' : 'channels.businessHoursAllDay')}</label>
         {!policyAllDay && <fieldset><legend>{t(policyMode === 'outbound' ? 'channels.outboundWindow' : 'channels.businessHours')}</legend>{policyHours.map((window) => <div className="channel-hours-row" key={window.dayOfWeek}><label><CheckboxField checked={window.enabled} onChange={(event) => setPolicyHours((hours) => hours.map((item) => item.dayOfWeek === window.dayOfWeek ? { ...item, enabled: event.target.checked } : item))} />{t(`channels.weekdays.${window.dayOfWeek}`)}</label><TextField type="time" aria-label={t('channels.businessHoursStart', { day: t(`channels.weekdays.${window.dayOfWeek}`) })} value={window.startTime} disabled={!window.enabled} onChange={(event) => setPolicyHours((hours) => hours.map((item) => item.dayOfWeek === window.dayOfWeek ? { ...item, startTime: event.target.value } : item))} /><TextField type="time" aria-label={t('channels.businessHoursEnd', { day: t(`channels.weekdays.${window.dayOfWeek}`) })} value={window.endTime} disabled={!window.enabled} onChange={(event) => setPolicyHours((hours) => hours.map((item) => item.dayOfWeek === window.dayOfWeek ? { ...item, endTime: event.target.value } : item))} /></div>)}</fieldset>}
         <Button type="submit" variant="primary" disabled={savingPolicy}>{savingPolicy ? t('common.saving') : t('channels.savePolicy')}</Button>

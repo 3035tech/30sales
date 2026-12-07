@@ -112,15 +112,16 @@ export class OutboundAudioTranscriptionWorker implements OnModuleInit, OnModuleD
         this.logger.error(JSON.stringify({ event: 'outbound_audio_transcription', outcome: 'polling_failed', errorType: error instanceof Error ? error.name : 'UNKNOWN' }));
         return;
       }
+      const claimedEvent = event;
       const code = error instanceof AssistantRuntimeModelError ? error.code : 'OUTBOUND_AUDIO_TRANSCRIPTION_FAILED';
       const retryable = error instanceof AssistantRuntimeModelError ? error.retryable : true;
-      const reviewRequired = await this.repository.fail(event, code, retryable).catch(() => false);
+      const reviewRequired = await this.repository.fail(claimedEvent, code, retryable).catch(() => false);
       const modelDiagnostics = error instanceof AssistantRuntimeModelError ? error.diagnostics : null;
       if (modelDiagnostics?.providerErrorCategory === 'quota' && modelDiagnostics.provider) {
-        const payload = payloadSchema.safeParse(event.payload);
-        if (payload.success && payload.data.organizationId === event.organizationId) {
-          await this.notifications.notifyAssistantProviderQuotaExhausted({ organizationId: event.organizationId, conversationId: payload.data.conversationId, provider: modelDiagnostics.provider }).catch(() => {
-            this.logger.warn(JSON.stringify({ event: 'assistant_provider_quota_notification_failed', eventId: event.id, organizationId: event.organizationId, provider: modelDiagnostics.provider }));
+        const payload = payloadSchema.safeParse(claimedEvent.payload);
+        if (payload.success && payload.data.organizationId === claimedEvent.organizationId) {
+          await this.notifications.notifyAssistantProviderQuotaExhausted({ organizationId: claimedEvent.organizationId, conversationId: payload.data.conversationId, provider: modelDiagnostics.provider }).catch(() => {
+            this.logger.warn(JSON.stringify({ event: 'assistant_provider_quota_notification_failed', eventId: claimedEvent.id, organizationId: claimedEvent.organizationId, provider: modelDiagnostics.provider }));
           });
         }
       }

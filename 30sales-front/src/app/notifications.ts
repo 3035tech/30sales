@@ -19,6 +19,7 @@ export const notificationTitleKeys: Record<UserNotificationDto['notificationType
   media_download_failed: 'systemNotifications.mediaDownloadFailed',
   assistant_openai_quota_exhausted: 'systemNotifications.assistantOpenAiQuotaExhausted',
   assistant_anthropic_quota_exhausted: 'systemNotifications.assistantAnthropicQuotaExhausted',
+  conversation_response_sla_overdue: 'systemNotifications.responseSlaOverdue',
 }
 const errorNotificationTypes = new Set<UserNotificationDto['notificationType']>([
   USER_NOTIFICATION_TYPE.messageDeliveryFailed,
@@ -26,5 +27,6 @@ const errorNotificationTypes = new Set<UserNotificationDto['notificationType']>(
   USER_NOTIFICATION_TYPE.channelDisconnected,
   USER_NOTIFICATION_TYPE.assistantOpenAiQuotaExhausted,
   USER_NOTIFICATION_TYPE.assistantAnthropicQuotaExhausted,
+  USER_NOTIFICATION_TYPE.conversationResponseSlaOverdue,
 ])
 export const isErrorNotification = (type: UserNotificationDto['notificationType']) => errorNotificationTypes.has(type)

@@ -576,6 +576,8 @@ export const messagingChannels = pgTable('messaging_channels', {
   operationMode: text('operation_mode').default('hybrid').notNull(),
   assistantScheduleMode: text('assistant_schedule_mode').default('always').notNull(),
   dailyMessageLimit: integer('daily_message_limit').default(CHANNEL_DAILY_MESSAGE_LIMIT_DEFAULT).notNull(),
+  responseSlaAttentionMinutes: integer('response_sla_attention_minutes').default(15).notNull(),
+  responseSlaOverdueMinutes: integer('response_sla_overdue_minutes').default(30).notNull(),
   dailyLimitTimeZone: text('daily_limit_time_zone').default(CHANNEL_DAILY_LIMIT_TIME_ZONE_DEFAULT).notNull(),
   connectionStatus: text('connection_status'),
   connectionUpdatedAt: timestamp('connection_updated_at', { withTimezone: true }),
@@ -589,6 +591,8 @@ export const messagingChannels = pgTable('messaging_channels', {
   check('messaging_channels_assistant_schedule_mode_check', sql`${table.assistantScheduleMode} in (${sql.raw(CHANNEL_ASSISTANT_SCHEDULE_MODES.map((mode) => `'${mode}'`).join(', '))})`),
   check('messaging_channels_phone_e164_check', sql`${table.phoneNumber} ~ '^\\+[1-9][0-9]{7,14}$'`),
   check('messaging_channels_daily_message_limit_check', sql`${table.dailyMessageLimit} between 1 and 5000`),
+  check('messaging_channels_response_sla_attention_check', sql`${table.responseSlaAttentionMinutes} between 1 and 1440`),
+  check('messaging_channels_response_sla_overdue_check', sql`${table.responseSlaOverdueMinutes} between 2 and 2880 and ${table.responseSlaOverdueMinutes} > ${table.responseSlaAttentionMinutes}`),
   check('messaging_channels_daily_new_contact_goal_check', sql`${table.dailyNewContactGoal} is null or ${table.dailyNewContactGoal} between 1 and 10000`),
   check('messaging_channels_daily_continuation_goal_check', sql`${table.dailyContinuationGoal} is null or ${table.dailyContinuationGoal} between 1 and 10000`),
   check('messaging_channels_daily_contact_goal_check', sql`${table.dailyContactGoal} is null or ${table.dailyContactGoal} between 1 and 10000`),
@@ -1104,7 +1108,7 @@ export const userNotifications = pgTable('user_notifications', {
   unique('user_notifications_org_user_idempotency_unique').on(table.organizationId, table.recipientUserId, table.idempotencyKey),
   index('user_notifications_org_user_read_time_idx').on(table.organizationId, table.recipientUserId, table.readAt, table.createdAt),
   check('user_notifications_target_check', sql`num_nonnulls(${table.closerEventId}, ${table.conversationId}, ${table.taskId}, ${table.handoffId}, ${table.opportunityId}, ${table.channelId}) = 1`),
-  check('user_notifications_type_check', sql`${table.notificationType} in ('closer_event_sla_overdue', 'closer_event_sla_escalated', 'inbox_new_message', 'handoff_requested', 'task_overdue', 'task_reminder_1h', 'task_reminder_30m', 'task_reminder_1m', 'handoff_accepted', 'handoff_returned', 'conversation_assigned', 'opportunity_assigned', 'channel_disconnected', 'message_delivery_failed', 'media_download_failed', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted')`),
+  check('user_notifications_type_check', sql`${table.notificationType} in ('closer_event_sla_overdue', 'closer_event_sla_escalated', 'conversation_response_sla_overdue', 'inbox_new_message', 'handoff_requested', 'task_overdue', 'task_reminder_1h', 'task_reminder_30m', 'task_reminder_1m', 'handoff_accepted', 'handoff_returned', 'conversation_assigned', 'opportunity_assigned', 'channel_disconnected', 'message_delivery_failed', 'media_download_failed', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted')`),
 ]);
 
 export const inboxEvents = pgTable('inbox_events', {

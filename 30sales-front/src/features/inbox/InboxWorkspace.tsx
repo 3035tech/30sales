@@ -600,10 +600,19 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next })
   }
   const clearConversationFilters = () => { setConversationIdFilter(''); setConversationSearch(''); setDebouncedSearch(''); setStatusFilter(''); setOwnerFilter(''); setMineOnly(false); setUnreadOnly(false); setAwaitingHumanReplyOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next }) }
-  const formatAwaitingReplyDuration = (since: string, channelId: string | null) => {
+  const awaitingReplyBusinessMinutes = (since: string, channelId: string | null) => {
     const channel = channels.find((item) => item.id === channelId)
     if (!channel) return null
-    const minutes = businessMinutesBetween(new Date(since), new Date(clockNow), channel.businessHours, channel.dailyLimitTimeZone, channel.scheduleExceptions)
+    return businessMinutesBetween(new Date(since), new Date(clockNow), channel.businessHours, channel.dailyLimitTimeZone, channel.scheduleExceptions)
+  }
+  const awaitingReplyStatus = (since: string, channelId: string | null): 'waiting' | 'attention' | 'overdue' => {
+    const channel = channels.find((item) => item.id === channelId)
+    const minutes = awaitingReplyBusinessMinutes(since, channelId)
+    if (!channel || minutes === null) return 'waiting'
+    return minutes >= channel.responseSlaOverdueMinutes ? 'overdue' : minutes >= channel.responseSlaAttentionMinutes ? 'attention' : 'waiting'
+  }
+  const formatAwaitingReplyDuration = (since: string, channelId: string | null) => {
+    const minutes = awaitingReplyBusinessMinutes(since, channelId)
     if (minutes === null) return null
     const total = Math.max(0, Math.round(minutes))
     const hours = Math.floor(total / 60)
@@ -613,7 +622,9 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }
   const awaitingReplyLabel = (since: string, channelId: string | null) => {
     const duration = formatAwaitingReplyDuration(since, channelId)
-    return duration === null ? t('inbox.awaitingReplyNoHours') : t('inbox.awaitingReplyElapsed', { duration })
+    if (duration === null) return t('inbox.awaitingReplyNoHours')
+    const status = awaitingReplyStatus(since, channelId)
+    return t(status === 'overdue' ? 'inbox.awaitingReplyOverdue' : status === 'attention' ? 'inbox.awaitingReplyAttention' : 'inbox.awaitingReplyElapsed', { duration })
   }
   const canManageSelected = Boolean(selected && (isPlatformOrganizationContext || selected.ownerUserId === currentUserId))
   const canSend = Boolean(selected && canManageSelected && selected.automationMode === 'human' && selected.replyAvailable)
@@ -1227,7 +1238,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         {error && conversations.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState>}
         {loading && conversations.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : conversations.length === 0 ? error ? <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : <WorkspaceState kind="empty" compact message={conversationEmptyMessage} detail={hasConversationFilters ? t('inbox.noMatchesHint') : t('inbox.emptyHint')}>{hasConversationFilters && <Button type="button" onClick={clearConversationFilters}>{t('inbox.clearConversationFilters')}</Button>}</WorkspaceState> : conversations.map((conversation) => {
           const label = conversation.conversationType === 'group' ? getGroupConversationName(conversation.displayName, t('inbox.groupConversation')) : conversation.personName ?? conversation.accountName ?? t('inbox.unknownContact')
-          return <Button key={conversation.id} className={`inbox-conversation ${conversation.id === selectedId ? 'selected' : ''} ${conversation.unread ? 'unread' : ''} ${conversation.awaitingHumanReplySince ? 'is-awaiting-reply' : ''}`} onClick={() => selectConversation(conversation.id)} aria-pressed={conversation.id === selectedId} disabled={sendingMessage}>
+          const replyStatus = conversation.awaitingHumanReplySince ? awaitingReplyStatus(conversation.awaitingHumanReplySince, conversation.channelId) : null
+          return <Button key={conversation.id} className={`inbox-conversation ${conversation.id === selectedId ? 'selected' : ''} ${conversation.unread ? 'unread' : ''} ${replyStatus ? `is-awaiting-reply is-response-${replyStatus}` : ''}`} onClick={() => selectConversation(conversation.id)} aria-pressed={conversation.id === selectedId} disabled={sendingMessage}>
             <InboxConversationAvatar conversationId={conversation.id} label={label} enabled={conversation.provider === 'evolution' && conversation.conversationType === 'direct'} /><span className="inbox-conversation-copy"><span className="inbox-conversation-topline"><strong>{label}</strong>{conversation.lastMessageAt && <time dateTime={conversation.lastMessageAt}>{formatOperationDateTime(conversation.lastMessageAt, i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>}</span><small>{conversation.conversationType === 'group' ? conversation.lastMessageAuthorName ?? conversation.lastMessageAuthorPhone ?? t('inbox.groupConversation') : conversation.personPhone ?? '—'}</small><span className="inbox-conversation-preview">{conversation.lastMessageDirection === 'outbound' && <span className={`inbox-list-ticks ${conversation.lastMessageDeliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${conversation.lastMessageDeliveryState ?? 'unknown'}`)}>{conversation.lastMessageDeliveryState === 'requested' ? <Clock3 size={13} /> : conversation.lastMessageDeliveryState === 'delivered' || conversation.lastMessageDeliveryState === 'read' ? <CheckCheck size={14} /> : <Check size={14} />}</span>}{conversation.lastMessagePreviewKind === 'encrypted_reaction' ? t('inbox.encryptedReactionPreview') : conversation.lastMessagePreview ?? (conversation.lastMessagePreviewKind === 'non_text' ? t('inbox.mediaPreview') : t('inbox.noMessagesYet'))}</span>{conversation.awaitingHumanReplySince && <small className="inbox-waiting-indicator"><Clock3 size={13} aria-hidden="true" />{awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId)}</small>}</span>{conversation.unread && <span className="inbox-unread-indicator" aria-label={t('inbox.unread')} />}
           </Button>
         })}

@@ -16,6 +16,7 @@ export const USER_NOTIFICATION_TYPE = {
   mediaDownloadFailed: 'media_download_failed',
   assistantOpenAiQuotaExhausted: 'assistant_openai_quota_exhausted',
   assistantAnthropicQuotaExhausted: 'assistant_anthropic_quota_exhausted',
+  conversationResponseSlaOverdue: 'conversation_response_sla_overdue',
 } as const;
 
 export const USER_NOTIFICATION_TYPES = Object.values(USER_NOTIFICATION_TYPE);

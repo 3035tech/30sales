@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, businessLineMembers, businessLines, closerEvents, conversations, handoffs, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
+import { accounts, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, closerEvents, conversations, handoffs, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { PLATFORM_ROLE } from '../auth/authorization.constants';
 import { MarkAllUserNotificationsReadDto, MarkUserNotificationReadDto, UserNotificationDto, UserNotificationsListDto, UserNotificationsPageDto, userNotificationTypeValues } from './notifications.dto';
 import { USER_NOTIFICATION_TYPE } from './notifications.constants';
+import { businessMinutesBetween } from '../channels/channel-business-time';
 
 const opportunityLead = alias(leads, 'notification_opportunity_lead');
 
@@ -26,7 +27,7 @@ export class NotificationsRepository {
       .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
       .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, messagingChannels.businessLineId), eq(authMember.userId, input.userId), eq(businessLines.status, 'active'))));
     const assistantQuotaTypes = [USER_NOTIFICATION_TYPE.assistantOpenAiQuotaExhausted, USER_NOTIFICATION_TYPE.assistantAnthropicQuotaExhausted];
-    const conversationTypes = [USER_NOTIFICATION_TYPE.handoffRequested, USER_NOTIFICATION_TYPE.messageDeliveryFailed, USER_NOTIFICATION_TYPE.mediaDownloadFailed, USER_NOTIFICATION_TYPE.conversationAssigned, ...assistantQuotaTypes];
+    const conversationTypes = [USER_NOTIFICATION_TYPE.handoffRequested, USER_NOTIFICATION_TYPE.messageDeliveryFailed, USER_NOTIFICATION_TYPE.mediaDownloadFailed, USER_NOTIFICATION_TYPE.conversationAssigned, USER_NOTIFICATION_TYPE.conversationResponseSlaOverdue, ...assistantQuotaTypes];
     const opportunityTypes = [USER_NOTIFICATION_TYPE.handoffAccepted, USER_NOTIFICATION_TYPE.handoffReturned, USER_NOTIFICATION_TYPE.opportunityAssigned];
     const closerEventTypes = [USER_NOTIFICATION_TYPE.closerEventSlaOverdue, USER_NOTIFICATION_TYPE.closerEventSlaEscalated];
     const closerEventAccess = and(
@@ -54,7 +55,7 @@ export class NotificationsRepository {
       channelId: userNotifications.channelId,
       taskTitle: tasks.title,
       eventType: closerEvents.eventType,
-      summary: sql<string>`case when ${userNotifications.notificationType} in ('task_overdue', 'task_reminder_1h', 'task_reminder_30m', 'task_reminder_1m') then coalesce(${tasks.title}, '') when ${userNotifications.notificationType} in ('inbox_new_message', 'handoff_requested', 'message_delivery_failed', 'media_download_failed', 'conversation_assigned', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted') then coalesce(${people.name}, ${accounts.name}, '') when ${userNotifications.notificationType} in ('handoff_accepted', 'opportunity_assigned') then coalesce(${opportunities.name}, '') when ${userNotifications.notificationType} = 'handoff_returned' then coalesce(${handoffs.returnReason}, '') when ${userNotifications.notificationType} = 'channel_disconnected' then coalesce(${messagingChannels.displayName}, '') else ${closerEvents.summary} end`,
+      summary: sql<string>`case when ${userNotifications.notificationType} in ('task_overdue', 'task_reminder_1h', 'task_reminder_30m', 'task_reminder_1m') then coalesce(${tasks.title}, '') when ${userNotifications.notificationType} in ('inbox_new_message', 'handoff_requested', 'message_delivery_failed', 'media_download_failed', 'conversation_assigned', 'conversation_response_sla_overdue', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted') then coalesce(${people.name}, ${accounts.name}, '') when ${userNotifications.notificationType} in ('handoff_accepted', 'opportunity_assigned') then coalesce(${opportunities.name}, '') when ${userNotifications.notificationType} = 'handoff_returned' then coalesce(${handoffs.returnReason}, '') when ${userNotifications.notificationType} = 'channel_disconnected' then coalesce(${messagingChannels.displayName}, '') else ${closerEvents.summary} end`,
       accountName: accounts.name,
       contactName: people.name,
       contactPhone: people.phone,
@@ -115,6 +116,87 @@ export class NotificationsRepository {
         idempotencyKey: dailyIdempotencyKey,
       }))).onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] });
     });
+  }
+
+  async processOverdueConversationResponseNotifications(limitPerOrganization = 500): Promise<number> {
+    const organizations = await database.selectDistinct({ organizationId: conversations.organizationId }).from(conversations)
+      .where(and(eq(conversations.automationMode, 'human'), inArray(conversations.status, ['open', 'pending'])));
+    let createdCount = 0;
+    for (const { organizationId } of organizations) {
+      const waitingMessageId = sql<string | null>`(
+        select inbound.id from messages inbound
+        where inbound.organization_id = ${organizationId}
+          and inbound.conversation_id = ${conversations.id}
+          and inbound.direction = 'inbound'
+          and not exists (
+            select 1 from messages outbound
+            where outbound.organization_id = inbound.organization_id
+              and outbound.conversation_id = inbound.conversation_id
+              and outbound.direction = 'outbound'
+              and outbound.actor_type = 'user'
+              and (outbound.delivery_state in ('accepted', 'delivered', 'read') or outbound.provider_metadata->'evolution'->>'source' = 'provider_echo')
+              and (outbound.occurred_at > inbound.occurred_at or (outbound.occurred_at = inbound.occurred_at and outbound.id > inbound.id))
+          )
+        order by inbound.occurred_at desc, inbound.id desc limit 1
+      )`;
+      const alreadyNotified = notExists(database.select({ id: userNotifications.id }).from(userNotifications).where(and(
+        eq(userNotifications.organizationId, conversations.organizationId),
+        eq(userNotifications.conversationId, conversations.id),
+        eq(userNotifications.notificationType, USER_NOTIFICATION_TYPE.conversationResponseSlaOverdue),
+      )));
+      const candidates = await database.select({
+        conversationId: conversations.id,
+        ownerUserId: conversations.ownerUserId,
+        channelId: messagingChannels.id,
+        messageId: waitingMessageId,
+        waitingSince: sql<Date | null>`(select inbound.occurred_at from messages inbound where inbound.organization_id = ${organizationId} and inbound.id = ${waitingMessageId})`,
+        timeZone: messagingChannels.dailyLimitTimeZone,
+        attentionMinutes: messagingChannels.responseSlaAttentionMinutes,
+        overdueMinutes: messagingChannels.responseSlaOverdueMinutes,
+      }).from(conversations)
+        .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+        .where(and(
+          eq(conversations.organizationId, organizationId),
+          eq(conversations.automationMode, 'human'),
+          inArray(conversations.status, ['open', 'pending']),
+          isNotNull(conversations.channelId),
+          sql`${waitingMessageId} is not null`,
+          alreadyNotified,
+        ))
+        .orderBy(asc(sql`(select inbound.occurred_at from messages inbound where inbound.organization_id = ${organizationId} and inbound.id = ${waitingMessageId})`))
+        .limit(limitPerOrganization);
+      if (!candidates.length) continue;
+      const channelIds = [...new Set(candidates.map(({ channelId }) => channelId))];
+      const hours = await database.select({ channelId: channelBusinessHours.channelId, dayOfWeek: channelBusinessHours.dayOfWeek, startTime: channelBusinessHours.startTime, endTime: channelBusinessHours.endTime }).from(channelBusinessHours)
+        .where(and(eq(channelBusinessHours.organizationId, organizationId), inArray(channelBusinessHours.channelId, channelIds)));
+      const exceptions = await database.select({ channelId: channelAssistantScheduleExceptions.channelId, localDate: channelAssistantScheduleExceptions.localDate, assistantEnabled: channelAssistantScheduleExceptions.assistantEnabled, startTime: channelAssistantScheduleExceptions.startTime, endTime: channelAssistantScheduleExceptions.endTime, endDayOffset: channelAssistantScheduleExceptions.endDayOffset }).from(channelAssistantScheduleExceptions)
+        .where(and(eq(channelAssistantScheduleExceptions.organizationId, organizationId), inArray(channelAssistantScheduleExceptions.channelId, channelIds)));
+      const hoursByChannel = new Map<string, typeof hours>();
+      const exceptionsByChannel = new Map<string, typeof exceptions>();
+      for (const row of hours) hoursByChannel.set(row.channelId, [...(hoursByChannel.get(row.channelId) ?? []), row]);
+      for (const row of exceptions) exceptionsByChannel.set(row.channelId, [...(exceptionsByChannel.get(row.channelId) ?? []), row]);
+      const overdue = candidates.filter((candidate) => {
+        if (!candidate.messageId || !candidate.waitingSince) return false;
+        const minutes = businessMinutesBetween(candidate.waitingSince, new Date(), hoursByChannel.get(candidate.channelId) ?? [], candidate.timeZone, (exceptionsByChannel.get(candidate.channelId) ?? []).map((row) => ({ ...row, localDate: String(row.localDate) })));
+        return minutes !== null && minutes >= candidate.overdueMinutes;
+      });
+      if (!overdue.length) continue;
+      const managers = await database.select({ userId: authMember.userId }).from(authMember).where(and(eq(authMember.organizationId, organizationId), sql`${authMember.role} ~ '(^|,)(owner|admin|manager)(,|$)'`));
+      const ownerIds = [...new Set(overdue.flatMap(({ ownerUserId }) => ownerUserId ? [ownerUserId] : []))];
+      const owners = ownerIds.length ? await database.select({ userId: authMember.userId }).from(authMember).where(and(eq(authMember.organizationId, organizationId), inArray(authMember.userId, ownerIds))) : [];
+      const ownerMemberships = new Set(owners.map(({ userId }) => userId));
+      const managerIds = managers.map(({ userId }) => userId);
+      const values = overdue.flatMap((candidate) => [...new Set([...managerIds, ...(candidate.ownerUserId && ownerMemberships.has(candidate.ownerUserId) ? [candidate.ownerUserId] : [])])].map((recipientUserId) => ({
+        organizationId,
+        recipientUserId,
+        conversationId: candidate.conversationId,
+        notificationType: USER_NOTIFICATION_TYPE.conversationResponseSlaOverdue,
+        idempotencyKey: `response-sla-overdue:${candidate.messageId}`,
+      })));
+      if (values.length) createdCount += (await database.insert(userNotifications).values(values)
+        .onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] }).returning({ id: userNotifications.id })).length;
+    }
+    return createdCount;
   }
 
   async processOverdueTaskNotifications(limit = 100): Promise<number> {

@@ -6,8 +6,8 @@ import { z } from 'zod';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { assignConversationSchema, setConversationAutomationModeSchema, conversationStatusUpdateSchema, conversationTypingPresenceSchema, createConversationNoteSchema, createConversationTagSchema, listConversationsSchema, markConversationReadSchema, reconcileConversationContactSchema, sendConversationContactSchema, sendConversationMessageSchema, sendConversationMediaSchema, createConversationOpportunitySchema, createConversationFollowUpSchema, updateConversationContactDetailsSchema, startLeadConversationSchema } from './inbox.dto';
-import type { AssignConversationDto, ConversationStatusUpdateInputDto, CreateConversationNoteDto, CreateConversationTagDto, ListConversationsQueryDto, MarkConversationReadInputDto, ReconcileConversationContactInputDto, SendConversationContactDto, SendConversationMessageDto, SendConversationMediaDto, CreateConversationOpportunityInputDto, CreateConversationFollowUpInputDto, SetConversationAutomationModeInputDto, ConversationTypingPresenceInputDto, UpdateConversationContactDetailsInputDto, StartLeadConversationInputDto } from './inbox.dto';
+import { assignConversationSchema, setConversationAutomationModeSchema, conversationStatusUpdateSchema, conversationTypingPresenceSchema, createConversationNoteSchema, createConversationTagSchema, listConversationsSchema, markConversationReadSchema, reconcileConversationContactSchema, sendConversationContactSchema, sendConversationMessageSchema, sendConversationMediaSchema, createConversationOpportunitySchema, createConversationFollowUpSchema, updateConversationContactDetailsSchema, startLeadConversationSchema, listInboxReplySnippetsSchema, createInboxReplySnippetSchema, updateInboxReplySnippetSchema } from './inbox.dto';
+import type { AssignConversationDto, ConversationStatusUpdateInputDto, CreateConversationNoteDto, CreateConversationTagDto, ListConversationsQueryDto, MarkConversationReadInputDto, ReconcileConversationContactInputDto, SendConversationContactDto, SendConversationMessageDto, SendConversationMediaDto, CreateConversationOpportunityInputDto, CreateConversationFollowUpInputDto, SetConversationAutomationModeInputDto, ConversationTypingPresenceInputDto, UpdateConversationContactDetailsInputDto, StartLeadConversationInputDto, CreateInboxReplySnippetInputDto, InboxReplySnippetDeletedDto, InboxReplySnippetDto, InboxReplySnippetsResultDto, ListInboxReplySnippetsQueryDto, UpdateInboxReplySnippetInputDto } from './inbox.dto';
 import { InboxService } from './inbox.service';
 import { OUTBOUND_MEDIA_LIMIT_BYTES } from './outbound-media.constants';
 import type { IncomingMediaFile } from './outbound-media';
@@ -29,6 +29,14 @@ export class InboxController {
   }
   @Get('channels')
   channels(@ApiRequest() request: ApiRequestDto) { return this.inboxService.channels(request); }
+  @Get('reply-snippets')
+  replySnippets(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(listInboxReplySnippetsSchema)) query: ListInboxReplySnippetsQueryDto): Promise<InboxReplySnippetsResultDto> { return this.inboxService.replySnippets(request, query.businessLineId); }
+  @Post('reply-snippets')
+  createReplySnippet(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(createInboxReplySnippetSchema)) input: CreateInboxReplySnippetInputDto): Promise<InboxReplySnippetDto> { return this.inboxService.createReplySnippet(request, input); }
+  @Patch('reply-snippets/:snippetId')
+  updateReplySnippet(@ApiRequest() request: ApiRequestDto, @Param('snippetId', new ZodValidationPipe(z.string().uuid())) snippetId: string, @Body(new ZodValidationPipe(updateInboxReplySnippetSchema)) input: UpdateInboxReplySnippetInputDto): Promise<InboxReplySnippetDto> { return this.inboxService.updateReplySnippet(request, snippetId, input); }
+  @Delete('reply-snippets/:snippetId')
+  deleteReplySnippet(@ApiRequest() request: ApiRequestDto, @Param('snippetId', new ZodValidationPipe(z.string().uuid())) snippetId: string): Promise<InboxReplySnippetDeletedDto> { return this.inboxService.deleteReplySnippet(request, snippetId); }
   @Get('assignees')
   assignees(@ApiRequest() request: ApiRequestDto) { return this.inboxService.assignees(request); }
   @Get('tags')

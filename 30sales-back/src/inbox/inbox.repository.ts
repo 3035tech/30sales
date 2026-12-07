@@ -1,15 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, lte, notExists, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
+import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, inboxReplySnippets, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto } from '../channels/channels.dto';
 import { MessageAttachmentDto } from '../attachments/attachments.dto';
-import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactReconcileResultDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationControlResultDto, ConversationFollowUpCreateDto, ConversationLeadSummaryDto, ConversationListItemDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationReadResultDto, ConversationRepositoryListDto, ConversationStatusUpdateDto, ConversationTagDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, conversationAutomationModeSchema, conversationStatusUpdateSchema, MessageRecordDto, AssistantQualificationDto, type OutboundMediaInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
-import { hasOrganizationRole, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
+import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactReconcileResultDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationControlResultDto, ConversationFollowUpCreateDto, ConversationLeadSummaryDto, ConversationListItemDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationReadResultDto, ConversationRepositoryListDto, ConversationStatusUpdateDto, ConversationTagDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, InboxReplySnippetDto, type InboxReplySnippetCreateCommandDto, type InboxReplySnippetUpdateCommandDto, type InboxReplySnippetDeleteCommandDto, conversationAutomationModeSchema, conversationStatusUpdateSchema, MessageRecordDto, AssistantQualificationDto, type OutboundMediaInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
+import { AUDIT_ACTOR_TYPE, hasOrganizationRole, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { OUTBOUND_MEDIA_ATTACHMENT_STATUS, OUTBOUND_MEDIA_ERROR } from './outbound-media.constants';
 import { CHANNEL_CONNECTION_ERROR, CHANNEL_MESSAGE_QUOTA_ERROR, CHANNEL_PROVIDER, CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../channels/channels.constants';
-import { INBOX_ACTIVE_CONVERSATION_STATUSES, INBOX_CONTACT_RECONCILIATION_AUDIT_ACTION, INBOX_CONTACT_RECONCILIATION_RESULT, INBOX_MESSAGE_HIDDEN_AUDIT_ACTION, INBOX_MESSAGE_SEARCH_CONFIGURATION } from './inbox.constants';
+import { INBOX_ACTIVE_CONVERSATION_STATUSES, INBOX_CONTACT_RECONCILIATION_AUDIT_ACTION, INBOX_CONTACT_RECONCILIATION_RESULT, INBOX_DATABASE_UNIQUE_VIOLATION_CODE, INBOX_MESSAGE_HIDDEN_AUDIT_ACTION, INBOX_MESSAGE_SEARCH_CONFIGURATION, INBOX_REPLY_SNIPPET_AUDIT, INBOX_REPLY_SNIPPET_CATEGORY_VALUES } from './inbox.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants';
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
@@ -22,6 +22,18 @@ type InboxTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0
 
 type PreparedMessageSend = { kind: 'prepared'; message: MessageRecordDto; channelId: string; recipientPhone: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; targetMessage: { externalMessageId: string; remoteJid: string | null; fromMe: boolean; participant: string | null; bodyText: string | null } | null; credentials: { ciphertext: string; iv: string; authTag: string }; firstOutreachLeadId: string | null };
 type MessageSendResult = PreparedMessageSend | { kind: 'duplicate'; message: MessageRecordDto } | 'not_found' | 'not_owner' | 'automation_not_human' | 'channel_unavailable' | 'credentials_missing' | 'recipient_missing' | 'target_message_unavailable' | 'lead_outreach_reserved' | 'lead_outreach_permission_required' | typeof CHANNEL_MESSAGE_QUOTA_ERROR.dailyLimitReached | typeof CHANNEL_CONNECTION_ERROR.unavailable;
+
+function isUniqueViolation(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as { code?: unknown; cause?: unknown };
+  return candidate.code === INBOX_DATABASE_UNIQUE_VIOLATION_CODE || isUniqueViolation(candidate.cause);
+}
+
+function toInboxReplySnippetDto(row: { id: string; businessLineId: string; title: string; category: string; bodyText: string; updatedAt: Date }): InboxReplySnippetDto {
+  const category = INBOX_REPLY_SNIPPET_CATEGORY_VALUES.find((value) => value === row.category);
+  if (!category) throw new Error('Persisted reply snippet has an unsupported category.');
+  return new InboxReplySnippetDto(row.id, row.businessLineId, row.title, category, row.bodyText, row.updatedAt.toISOString());
+}
 
 @Injectable()
 export class InboxRepository {
@@ -627,6 +639,65 @@ export class InboxRepository {
     const rows = await database.select({ id: conversationTags.id, name: conversationTags.name, color: conversationTags.color }).from(conversationTags)
       .where(eq(conversationTags.organizationId, organizationId)).orderBy(asc(conversationTags.name));
     return rows.map((row) => new ConversationTagDto(row.id, row.name, row.color));
+  }
+
+  async listReplySnippets(organizationId: string, businessLineId: string, userId: string, canManageAll: boolean): Promise<InboxReplySnippetDto[] | null> {
+    if (!canManageAll && !(await this.accessibleBusinessLineIds(organizationId, userId)).includes(businessLineId)) return null;
+    const [line] = await database.select({ id: businessLines.id }).from(businessLines)
+      .where(and(eq(businessLines.id, businessLineId), eq(businessLines.organizationId, organizationId))).limit(1);
+    if (!line) return null;
+    const rows = await database.select({ id: inboxReplySnippets.id, businessLineId: inboxReplySnippets.businessLineId, title: inboxReplySnippets.title, category: inboxReplySnippets.category, bodyText: inboxReplySnippets.bodyText, updatedAt: inboxReplySnippets.updatedAt }).from(inboxReplySnippets)
+      .where(and(eq(inboxReplySnippets.organizationId, organizationId), eq(inboxReplySnippets.businessLineId, businessLineId)))
+      .orderBy(asc(inboxReplySnippets.category), asc(inboxReplySnippets.title));
+    return rows.map(toInboxReplySnippetDto);
+  }
+
+  async createReplySnippet(input: InboxReplySnippetCreateCommandDto): Promise<InboxReplySnippetDto | 'not_found' | 'title_conflict'> {
+    try {
+      return await database.transaction(async (transaction) => {
+        const [line] = await transaction.select({ id: businessLines.id }).from(businessLines)
+          .where(and(eq(businessLines.id, input.input.businessLineId), eq(businessLines.organizationId, input.organizationId), eq(businessLines.status, BUSINESS_LINE_STATUS.active))).limit(1);
+        if (!line) return 'not_found';
+        const [created] = await transaction.insert(inboxReplySnippets).values({ organizationId: input.organizationId, businessLineId: line.id, title: input.input.title, category: input.input.category, bodyText: input.input.bodyText, createdByUserId: input.actorUserId, updatedByUserId: input.actorUserId })
+          .onConflictDoNothing().returning({ id: inboxReplySnippets.id, businessLineId: inboxReplySnippets.businessLineId, title: inboxReplySnippets.title, category: inboxReplySnippets.category, bodyText: inboxReplySnippets.bodyText, updatedAt: inboxReplySnippets.updatedAt });
+        if (!created) return 'title_conflict';
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: INBOX_REPLY_SNIPPET_AUDIT.created, entityType: INBOX_REPLY_SNIPPET_AUDIT.entityType, entityId: created.id, correlationId: input.correlationId, afterState: { businessLineId: created.businessLineId, title: created.title, category: created.category } });
+        return toInboxReplySnippetDto(created);
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) return 'title_conflict';
+      throw error;
+    }
+  }
+
+  async updateReplySnippet(input: InboxReplySnippetUpdateCommandDto): Promise<InboxReplySnippetDto | 'not_found' | 'title_conflict'> {
+    try {
+      return await database.transaction(async (transaction) => {
+        const [current] = await transaction.select({ id: inboxReplySnippets.id, businessLineId: inboxReplySnippets.businessLineId, title: inboxReplySnippets.title, category: inboxReplySnippets.category, bodyText: inboxReplySnippets.bodyText }).from(inboxReplySnippets)
+          .where(and(eq(inboxReplySnippets.id, input.snippetId), eq(inboxReplySnippets.organizationId, input.organizationId))).for('update').limit(1);
+        if (!current) return 'not_found';
+        const [updated] = await transaction.update(inboxReplySnippets).set({ title: input.input.title, category: input.input.category, bodyText: input.input.bodyText, updatedByUserId: input.actorUserId, updatedAt: new Date() })
+          .where(and(eq(inboxReplySnippets.id, input.snippetId), eq(inboxReplySnippets.organizationId, input.organizationId)))
+          .returning({ id: inboxReplySnippets.id, businessLineId: inboxReplySnippets.businessLineId, title: inboxReplySnippets.title, category: inboxReplySnippets.category, bodyText: inboxReplySnippets.bodyText, updatedAt: inboxReplySnippets.updatedAt });
+        if (!updated) return 'not_found';
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: INBOX_REPLY_SNIPPET_AUDIT.updated, entityType: INBOX_REPLY_SNIPPET_AUDIT.entityType, entityId: updated.id, correlationId: input.correlationId, beforeState: { title: current.title, category: current.category }, afterState: { title: updated.title, category: updated.category } });
+        return toInboxReplySnippetDto(updated);
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) return 'title_conflict';
+      throw error;
+    }
+  }
+
+  async deleteReplySnippet(input: InboxReplySnippetDeleteCommandDto): Promise<boolean> {
+    return database.transaction(async (transaction) => {
+      const [deleted] = await transaction.delete(inboxReplySnippets)
+        .where(and(eq(inboxReplySnippets.id, input.snippetId), eq(inboxReplySnippets.organizationId, input.organizationId)))
+        .returning({ id: inboxReplySnippets.id, businessLineId: inboxReplySnippets.businessLineId, title: inboxReplySnippets.title, category: inboxReplySnippets.category });
+      if (!deleted) return false;
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: INBOX_REPLY_SNIPPET_AUDIT.deleted, entityType: INBOX_REPLY_SNIPPET_AUDIT.entityType, entityId: deleted.id, correlationId: input.correlationId, beforeState: { businessLineId: deleted.businessLineId, title: deleted.title, category: deleted.category } });
+      return true;
+    });
   }
 
   async addTag(input: ConversationTagMutationDto): Promise<ConversationTagDto | 'not_found' | 'not_owner'> {

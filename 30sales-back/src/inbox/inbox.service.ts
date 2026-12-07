@@ -50,8 +50,8 @@ import { OUTBOUND_MEDIA_ERROR, OUTBOUND_MEDIA_TYPE } from './outbound-media.cons
 import { InboxRealtimeService } from './inbox-realtime.service';
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { CHANNEL_CONNECTION_ERROR, CHANNEL_MESSAGE_QUOTA_ERROR } from '../channels/channels.constants';
-import { INBOX_CONTACT_RECONCILIATION_ERROR_CODE, INBOX_CONTACT_RECONCILIATION_RESULT } from './inbox.constants';
-import { ConversationGroupParticipantsResultDto, ConversationTagDto } from './inbox.dto';
+import { INBOX_CONTACT_RECONCILIATION_ERROR_CODE, INBOX_CONTACT_RECONCILIATION_RESULT, INBOX_REPLY_SNIPPET_ERROR_CODE, INBOX_REPLY_SNIPPET_ERROR_CODES } from './inbox.constants';
+import { ConversationGroupParticipantsResultDto, ConversationTagDto, InboxReplySnippetCreateCommandDto, InboxReplySnippetDeleteCommandDto, InboxReplySnippetDeletedDto, InboxReplySnippetDto, InboxReplySnippetsResultDto, InboxReplySnippetUpdateCommandDto, type CreateInboxReplySnippetInputDto, type UpdateInboxReplySnippetInputDto } from './inbox.dto';
 import { EvolutionProfilePictureAdapter } from './evolution-profile-picture.adapter';
 import { EvolutionLabelsAdapter } from './evolution-labels.adapter';
 
@@ -145,6 +145,36 @@ export class InboxService {
   async tags(request: ApiRequestDto) {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     return this.repository.listTags(context.organizationId);
+  }
+  async replySnippets(request: ApiRequestDto, businessLineId: string): Promise<InboxReplySnippetsResultDto> {
+    const context = await this.tenantAccess.require(request, 'read', 'inbox');
+    const canManage = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    const data = await this.repository.listReplySnippets(context.organizationId, businessLineId, context.userId, canManage);
+    if (!data) throw new NotFoundException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.listNotFound, message: 'Reply snippets are unavailable in the active business line.' });
+    return new InboxReplySnippetsResultDto(businessLineId, canManage, data);
+  }
+  async createReplySnippet(request: ApiRequestDto, input: CreateInboxReplySnippetInputDto): Promise<InboxReplySnippetDto> {
+    const context = await this.tenantAccess.require(request, 'read', 'inbox');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.managementForbidden, message: 'Only organization managers can manage reply snippets.' });
+    const result = await this.repository.createReplySnippet(new InboxReplySnippetCreateCommandDto(context.organizationId, context.userId, request.correlationId, input));
+    if (result === 'not_found') throw new NotFoundException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.businessLineNotFound, message: 'The business line is unavailable in the active organization.' });
+    if (result === 'title_conflict') throw new ConflictException({ code: INBOX_REPLY_SNIPPET_ERROR_CODE.titleAlreadyExists, message: 'A reply snippet with this title already exists in the business line.' });
+    return result;
+  }
+  async updateReplySnippet(request: ApiRequestDto, snippetId: string, input: UpdateInboxReplySnippetInputDto): Promise<InboxReplySnippetDto> {
+    const context = await this.tenantAccess.require(request, 'read', 'inbox');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.managementForbidden, message: 'Only organization managers can manage reply snippets.' });
+    const result = await this.repository.updateReplySnippet(new InboxReplySnippetUpdateCommandDto(context.organizationId, context.userId, request.correlationId, snippetId, input));
+    if (result === 'not_found') throw new NotFoundException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.notFound, message: 'The reply snippet is unavailable in the active organization.' });
+    if (result === 'title_conflict') throw new ConflictException({ code: INBOX_REPLY_SNIPPET_ERROR_CODE.titleAlreadyExists, message: 'A reply snippet with this title already exists in the business line.' });
+    return result;
+  }
+  async deleteReplySnippet(request: ApiRequestDto, snippetId: string): Promise<InboxReplySnippetDeletedDto> {
+    const context = await this.tenantAccess.require(request, 'read', 'inbox');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.managementForbidden, message: 'Only organization managers can manage reply snippets.' });
+    const deleted = await this.repository.deleteReplySnippet(new InboxReplySnippetDeleteCommandDto(context.organizationId, context.userId, request.correlationId, snippetId));
+    if (!deleted) throw new NotFoundException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.notFound, message: 'The reply snippet is unavailable in the active organization.' });
+    return new InboxReplySnippetDeletedDto(true);
   }
   async assignees(request: ApiRequestDto) {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');

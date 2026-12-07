@@ -1,7 +1,7 @@
 import { request, requestBlob } from '../request';
 import { apiEventSource } from '../client';
 import { z } from 'zod';
-import { type ConversationDto, channelSchema, conversationPageSchema, conversationGroupParticipantsSchema, conversationTagSchema, linkPreviewSchema, messageSchema } from '../contracts';
+import { type ConversationDto, type InboxReplySnippetDto, channelSchema, conversationPageSchema, conversationGroupParticipantsSchema, conversationTagSchema, inboxReplySnippetSchema, inboxReplySnippetsResultSchema, linkPreviewSchema, messageSchema } from '../contracts';
 
 
 export const inboxApi = {
@@ -23,6 +23,10 @@ export const inboxApi = {
     startFromLead: (leadId: string, channelId: string) => request('/api/v1/conversations/start-from-lead', z.object({ conversationId: z.string().uuid(), existing: z.boolean() }), { method: 'POST', body: JSON.stringify({ leadId, channelId }) }),
     channels: () => request('/api/v1/conversations/channels', z.array(channelSchema)),
     tags: () => request('/api/v1/conversations/tags', z.array(conversationTagSchema)),
+    replySnippets: (businessLineId: string) => request(`/api/v1/conversations/reply-snippets?businessLineId=${encodeURIComponent(businessLineId)}`, inboxReplySnippetsResultSchema),
+    createReplySnippet: (input: { businessLineId: string; title: string; category: InboxReplySnippetDto['category']; bodyText: string }) => request('/api/v1/conversations/reply-snippets', inboxReplySnippetSchema, { method: 'POST', body: JSON.stringify(input) }),
+    updateReplySnippet: (snippetId: string, input: { title: string; category: InboxReplySnippetDto['category']; bodyText: string }) => request(`/api/v1/conversations/reply-snippets/${encodeURIComponent(snippetId)}`, inboxReplySnippetSchema, { method: 'PATCH', body: JSON.stringify(input) }),
+    deleteReplySnippet: (snippetId: string) => request(`/api/v1/conversations/reply-snippets/${encodeURIComponent(snippetId)}`, z.object({ deleted: z.boolean() }), { method: 'DELETE' }),
     assignees: () => request('/api/v1/conversations/assignees', z.array(z.object({ id: z.string().uuid(), name: z.string(), role: z.string() }))),
     messages: (conversationId: string, params: { limit?: number; offset?: number; search?: string } = {}) => {
       const search = new URLSearchParams();

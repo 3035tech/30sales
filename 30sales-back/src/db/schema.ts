@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { INBOX_MESSAGE_SEARCH_CONFIGURATION } from '../inbox/inbox.constants';
+import { INBOX_MESSAGE_SEARCH_CONFIGURATION, INBOX_REPLY_SNIPPET_CATEGORY_VALUES } from '../inbox/inbox.constants';
 import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { invitation as authInvitation, member as authMember, organization as authOrganization, user as authUser } from './auth-schema';
 import { ACCOUNT_INDUSTRIES, ACCOUNT_MARKET_SEGMENTS } from '../accounts/accounts.constants';
@@ -852,6 +852,27 @@ export const conversationTags = pgTable('conversation_tags', {
   unique('conversation_tags_id_organization_unique').on(table.id, table.organizationId),
   unique('conversation_tags_org_normalized_name_unique').on(table.organizationId, table.normalizedName),
   index('conversation_tags_org_name_idx').on(table.organizationId, table.name),
+]);
+
+export const inboxReplySnippets = pgTable('inbox_reply_snippets', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  businessLineId: uuid('business_line_id').notNull(),
+  title: text('title').notNull(),
+  category: text('category').notNull(),
+  bodyText: text('body_text').notNull(),
+  createdByUserId: uuid('created_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
+  updatedByUserId: uuid('updated_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'inbox_reply_snippets_line_tenant_fk', columns: [table.businessLineId, table.organizationId], foreignColumns: [businessLines.id, businessLines.organizationId] }).onDelete('cascade'),
+  unique('inbox_reply_snippets_id_organization_unique').on(table.id, table.organizationId),
+  uniqueIndex('inbox_reply_snippets_org_line_title_unique').on(table.organizationId, table.businessLineId, sql`lower(trim(${table.title}))`),
+  index('inbox_reply_snippets_org_line_category_title_idx').on(table.organizationId, table.businessLineId, table.category, table.title),
+  check('inbox_reply_snippets_title_length_check', sql`length(trim(${table.title})) between 2 and 80`),
+  check('inbox_reply_snippets_body_length_check', sql`length(trim(${table.bodyText})) between 1 and 4096`),
+  check('inbox_reply_snippets_category_check', sql`${table.category} in (${sql.raw(INBOX_REPLY_SNIPPET_CATEGORY_VALUES.map((category) => `'${category}'`).join(', '))})`),
 ]);
 
 export const conversationTagLinks = pgTable('conversation_tag_links', {

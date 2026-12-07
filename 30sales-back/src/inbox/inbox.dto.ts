@@ -4,11 +4,24 @@ import { conversationStatus, messageActorType, messageDeliveryState, messageDire
 import type { MessageProviderMetadata } from '../db/schema';
 import type { OUTBOUND_MEDIA_TYPE } from './outbound-media.constants';
 import { phoneNumberSchema } from '../common/phone-number';
+import { INBOX_REPLY_SNIPPET_CATEGORY_VALUES } from './inbox.constants';
 
 export const listConversationsSchema = z.object({ conversationId: z.string().uuid().optional(), businessLineId: z.string().uuid().optional(), status: z.enum(conversationStatus.enumValues).optional(), channelId: z.string().uuid().optional(), tagId: z.string().uuid().optional(), ownerUserId: z.union([z.string().uuid(), z.literal('unassigned')]).optional(), search: z.string().trim().max(120).optional(), unreadOnly: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'), limit: z.coerce.number().int().min(1).max(100).default(25), offset: z.coerce.number().int().min(0).default(0) }).strict();
 export type ListConversationsQueryDto = z.infer<typeof listConversationsSchema>;
 export const startLeadConversationSchema = z.object({ leadId: z.string().uuid(), channelId: z.string().uuid() }).strict();
 export type StartLeadConversationInputDto = z.infer<typeof startLeadConversationSchema>;
+export const listInboxReplySnippetsSchema = z.object({ businessLineId: z.string().uuid() }).strict();
+export type ListInboxReplySnippetsQueryDto = z.infer<typeof listInboxReplySnippetsSchema>;
+export const createInboxReplySnippetSchema = z.object({ businessLineId: z.string().uuid(), title: z.string().trim().min(2).max(80), category: z.enum(INBOX_REPLY_SNIPPET_CATEGORY_VALUES), bodyText: z.string().trim().min(1).max(4096) }).strict();
+export type CreateInboxReplySnippetInputDto = z.infer<typeof createInboxReplySnippetSchema>;
+export const updateInboxReplySnippetSchema = z.object({ title: z.string().trim().min(2).max(80), category: z.enum(INBOX_REPLY_SNIPPET_CATEGORY_VALUES), bodyText: z.string().trim().min(1).max(4096) }).strict();
+export type UpdateInboxReplySnippetInputDto = z.infer<typeof updateInboxReplySnippetSchema>;
+export class InboxReplySnippetDto { constructor(readonly id: string, readonly businessLineId: string, readonly title: string, readonly category: (typeof INBOX_REPLY_SNIPPET_CATEGORY_VALUES)[number], readonly bodyText: string, readonly updatedAt: string) {} }
+export class InboxReplySnippetsResultDto { constructor(readonly businessLineId: string, readonly canManage: boolean, readonly data: InboxReplySnippetDto[]) {} }
+export class InboxReplySnippetDeletedDto { constructor(readonly deleted: boolean) {} }
+export class InboxReplySnippetCreateCommandDto { constructor(readonly organizationId: string, readonly actorUserId: string, readonly correlationId: string | null, readonly input: CreateInboxReplySnippetInputDto) {} }
+export class InboxReplySnippetUpdateCommandDto { constructor(readonly organizationId: string, readonly actorUserId: string, readonly correlationId: string | null, readonly snippetId: string, readonly input: UpdateInboxReplySnippetInputDto) {} }
+export class InboxReplySnippetDeleteCommandDto { constructor(readonly organizationId: string, readonly actorUserId: string, readonly correlationId: string | null, readonly snippetId: string) {} }
 export class StartLeadConversationRepositoryDto { constructor(readonly organizationId: string, readonly actorUserId: string, readonly input: StartLeadConversationInputDto, readonly canManageAll: boolean, readonly isPlatformOrganizationContext: boolean) {} }
 export class StartedLeadConversationDto { constructor(readonly conversationId: string, readonly existing: boolean) {} }
 export const conversationAutomationModeSchema = z.enum(['assistant', 'human', 'paused']);

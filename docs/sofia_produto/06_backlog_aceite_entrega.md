@@ -108,6 +108,9 @@ O fechamento da versão que substitui a operação da Sofia em n8n, Chatwoot e T
   - O closer pode pedir a um agente para sugerir resumo/rascunho sem envio, ou retomar explicitamente a automação configurada; ambas as ações preservam contexto, registram ator/hora/motivo e mostram o modo atual.
   - Notas internas, tags, busca, não lidas, filtros por responsável/equipe/canal/status, adiar/arquivar/resolver e histórico de atribuições fazem parte da operação nativa.
   - Uma conversa pode ser compartilhada/visível ao time, mas tem no máximo um responsável primário; o número WhatsApp é independente dessa responsabilidade.
+  - **Backlog — tempo de espera por resposta humana:** no Inbox, destacar conversas com mensagem inbound sem outbound posterior e mostrar há quanto tempo o contato aguarda. O contador deve iniciar pela última mensagem recebida ainda sem resposta, parar quando uma mensagem outbound for registrada e avançar para a próxima inbound pendente quando aplicável. Definir limites de atenção/escalonamento com a operação antes de notificar; não presumir um SLA numérico. Os exemplos enviados em 07/12 mostram respostas do lead após 3 e 5 minutos e motivam a necessidade de reduzir demora do SDR.
+
+**Respostas rápidas do SDR — primeira fatia em implementação:** snippets persistidos por linha de negócio com título, categoria e mensagem; gestores administram e SDRs selecionam para preencher o compositor. Selecionar não envia automaticamente. A validação final e o envio permanecem sob ação humana.
 
 ### Eventos comerciais e central do closer — backlog
 

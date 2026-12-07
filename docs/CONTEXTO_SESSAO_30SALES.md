@@ -1,5 +1,11 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Respostas rápidas manuais do SDR e espera por resposta — 07/12/2026
+
+- Em andamento: respostas rápidas gerenciadas por linha de negócio no Inbox manual. O gestor cria/edita/exclui título, categoria e texto; o SDR clica e o texto é inserido no rascunho para revisão e envio manual. Não há envio automático. Mudanças atuais estão no working tree, ainda sem migration aplicada, commit ou publicação.
+- Requisito futuro separado: sinalizar no Inbox há quanto tempo a conversa aguarda resposta humana quando existe inbound sem outbound posterior. A contagem deve encerrar com resposta enviada e usar a última inbound ainda pendente. Definir com a operação os limites para alertas/escalonamentos; nenhuma duração de SLA foi decidida. Screenshots de 07/12 mostram leads respondendo em 3 e 5 minutos, exemplificando a urgência de acompanhamento.
+- Próximo passo deste slice: concluir migration Drizzle e revisar o diff. Verificar e rodar build/testes somente quando solicitados; não aplicar migration em ambiente nem enviar mensagens/deploy sem autorização.
+
 - O usuário está preparando a primeira operação autônoma do agente SDR. A tela do perfil (capturas de 06/12) mostrava o agente habilitado, modelo Claude Haiku 5.5 · Anthropic, uso de transcrição habilitado, agenda de primeiro contato 09:00–17:00, limite de 60 contatos/dia, sábado/domingo desabilitados e bloqueio de feriados habilitado. Fuso configurado era `America/Sao_Paulo`; o campo foi removido da UI, mantendo o valor persistido.
 - O perfil tinha zero variações da primeira mensagem. A própria interface informa que, sem variações no perfil, a campanha usa sua mensagem de abertura. Portanto, verificar a mensagem da campanha antes de adicionar variações; nenhuma mensagem foi cadastrada ou enviada nesta sessão.
 - O prompt carregado na captura tinha 67.847 caracteres, acima do limite de 16.000 para prévia/salvamento. A UI bloqueia essas ações e mostra o excesso. Não truncar nem reescrever automaticamente; é preciso recuperar/revisar o conteúdo completo e condensar preservando as regras importantes.

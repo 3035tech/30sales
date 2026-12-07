@@ -34,7 +34,8 @@ export class CampaignOutreachWorker implements OnModuleInit, OnModuleDestroy {
       const health = await this.channelsService.checkHealthForOrganization(outreach.organizationId, outreach.channelId, outreach.actorUserId, outreach.actorCanManageAllLines, null);
       const providerReady = outreach.provider === 'evolution' ? health?.status === CHANNEL_HEALTH_STATUS.connected : health?.status === CHANNEL_HEALTH_STATUS.reachable;
       if (!providerReady) {
-        await this.repository.finishOutreach({ ...outreach, deliveryState: 'failed', externalMessageId: null });
+        await this.repository.deferOutreach({ organizationId: outreach.organizationId, campaignDraftId: outreach.campaignDraftId, leadId: outreach.leadId });
+        this.logger.warn(`Campaign outreach deferred because channel ${outreach.channelId} is not ready.`);
         return;
       }
       const credentials = await this.credentialResolver.resolve(outreach.organizationId, outreach.channelId, outreach.credentials);

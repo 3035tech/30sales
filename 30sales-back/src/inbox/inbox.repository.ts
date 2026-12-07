@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, lte, notExists, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, inboxReplySnippets, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
+import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, inboxReplyAssessments, inboxReplySnippets, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto } from '../channels/channels.dto';
 import { MessageAttachmentDto } from '../attachments/attachments.dto';
@@ -582,6 +582,14 @@ export class InboxRepository {
             and outbound.actor_type = 'user'
             and (outbound.delivery_state in ('accepted', 'delivered', 'read') or outbound.provider_metadata->'evolution'->>'source' = 'provider_echo')
             and (outbound.occurred_at > inbound.occurred_at or (outbound.occurred_at = inbound.occurred_at and outbound.id > inbound.id))
+        )
+        and not exists (
+          select 1
+          from inbox_reply_assessments assessment
+          where assessment.organization_id = inbound.organization_id
+            and assessment.conversation_id = inbound.conversation_id
+            and assessment.inbound_message_id = inbound.id
+            and assessment.outcome = 'resolved'
         )
       order by inbound.occurred_at desc, inbound.id desc
       limit 1

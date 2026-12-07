@@ -13,6 +13,7 @@ import { AssistantRuntimeWorker } from './assistant-runtime.worker';
 import { AssistantAudioTranscriptionService } from './assistant-audio-transcription.service';
 import { OutboundAudioTranscriptionRepository } from './outbound-audio-transcription.repository';
 import { OutboundAudioTranscriptionWorker } from './outbound-audio-transcription.worker';
+import { InboxReplyAssessmentWorker } from './inbox-reply-assessment.worker';
 
-@Module({ imports: [ChannelsModule, AttachmentsModule, InboxModule, WebhooksModule, NotificationsModule], controllers: [AgentsController, AssistantProfilesController], providers: [AgentsService, AgentsRepository, AssistantLanguageModelService, AssistantAudioTranscriptionService, AssistantRuntimeRepository, AssistantRuntimeWorker, OutboundAudioTranscriptionRepository, OutboundAudioTranscriptionWorker] })
+@Module({ imports: [ChannelsModule, AttachmentsModule, InboxModule, WebhooksModule, NotificationsModule], controllers: [AgentsController, AssistantProfilesController], providers: [AgentsService, AgentsRepository, AssistantLanguageModelService, AssistantAudioTranscriptionService, AssistantRuntimeRepository, AssistantRuntimeWorker, OutboundAudioTranscriptionRepository, OutboundAudioTranscriptionWorker, InboxReplyAssessmentWorker] })
 export class AgentsModule {}

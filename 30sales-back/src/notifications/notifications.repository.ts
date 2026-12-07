@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, closerEvents, conversations, handoffs, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
+import { accounts, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, closerEvents, conversations, handoffs, inboxReplyAssessments, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { PLATFORM_ROLE } from '../auth/authorization.constants';
 import { MarkAllUserNotificationsReadDto, MarkUserNotificationReadDto, UserNotificationDto, UserNotificationsListDto, UserNotificationsPageDto, userNotificationTypeValues } from './notifications.dto';
@@ -128,6 +128,13 @@ export class NotificationsRepository {
         where inbound.organization_id = ${organizationId}
           and inbound.conversation_id = ${conversations.id}
           and inbound.direction = 'inbound'
+          and not exists (
+            select 1 from inbox_reply_assessments assessment
+            where assessment.organization_id = inbound.organization_id
+              and assessment.conversation_id = inbound.conversation_id
+              and assessment.inbound_message_id = inbound.id
+              and assessment.outcome = 'resolved'
+          )
           and not exists (
             select 1 from messages outbound
             where outbound.organization_id = inbound.organization_id

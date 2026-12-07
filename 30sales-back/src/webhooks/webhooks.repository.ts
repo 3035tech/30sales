@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { and, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { requestContext } from '../common/request-context';
-import { agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, closerEventSlaPolicies, closerEvents, conversationGroupParticipants, conversations, evolutionGroupMetadata, evolutionHistoryBatches, externalRecords, handoffs, inboxEvents, jobs, leadContacts, leads, messageAttachments, messages, messagingChannels, opportunities, outboxEvents, people, userNotifications, type JsonValue } from '../db/schema';
+import { agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, closerEventSlaPolicies, closerEvents, conversationGroupParticipants, conversations, evolutionGroupMetadata, evolutionHistoryBatches, externalRecords, handoffs, inboxEvents, inboxReplyAssessments, jobs, leadContacts, leads, messageAttachments, messages, messagingChannels, opportunities, outboxEvents, people, userNotifications, type JsonValue } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
 import type { WebhookChannelDto } from './webhooks.dto';
 import { EvolutionChatStateDto, EvolutionContactUpdateDto, EvolutionGroupMetadataDto, EvolutionGroupParticipantsUpdateDto, EvolutionHistoryBatchDto, EvolutionMessageMutationDto, EvolutionMessageStatusReviewEventDto, IncomingWhatsappMessageDto, InterpretationFailureSignalDto, ProviderWebhookEventDto, WhatsappMessageStatusDto, type EvolutionMessageStatusMatchOutcome, type EvolutionPollResults } from './webhooks.dto';
@@ -13,6 +13,7 @@ import { EVOLUTION_STATUS_RECONCILIATION, META_EXTERNAL_RECORD_TYPE, PROVIDER_EV
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import { applyPendingEvolutionMessageStatuses } from './pending-message-statuses';
+import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OUTCOME } from '../inbox/inbox-reply-assessment.constants';
 
 type WebhooksTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0];
 type OutboundMessageStatusTarget = { id: string; conversationId: string; deliveryState: string; ownerUserId: string | null; businessLineId: string | null };
@@ -682,10 +683,10 @@ export class WebhooksRepository {
         .leftJoin(leadContacts, and(eq(leadContacts.leadId, leads.id), eq(leadContacts.organizationId, leads.organizationId)))
         .where(and(eq(leads.organizationId, input.organizationId), or(eq(leads.personId, person.id), eq(leadContacts.personId, person.id)))).orderBy(desc(leads.createdAt), desc(leads.id)).limit(1);
 
-      let [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId }).from(conversations)
+      let [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
         .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.externalConversationId, input.externalConversationId))).for('update').limit(1);
       if (!conversation) {
-        [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId }).from(conversations)
+        [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
           .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId), eq(conversations.personId, person.id), inArray(conversations.status, INBOX_ACTIVE_CONVERSATION_STATUSES)))
           .orderBy(desc(conversations.lastMessageAt), desc(conversations.createdAt)).for('update').limit(1);
       }
@@ -699,7 +700,7 @@ export class WebhooksRepository {
         const [lineAgent] = !selectedProfileId && !outboundMode && channel.businessLineId ? await transaction.select({ enabled: agentSettings.enabled }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.businessLineId, channel.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
         const [globalAgent] = selectedProfileId || lineAgent || outboundMode ? [] : await transaction.select({ enabled: agentSettings.enabled }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
         const automated = selectedProfileId ? profile?.enabled === true : (lineAgent ?? globalAgent)?.enabled === true;
-        const [createdConversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: input.provider, externalConversationId: input.externalConversationId, channelId: input.channelId, accountId: lead?.accountId ?? null, personId: person.id, opportunityId: lead?.opportunityId ?? null, status: 'open', ownerUserId: null, automationMode: automated ? 'assistant' : 'paused', lastMessageAt: input.occurredAt }).returning({ id: conversations.id, ownerUserId: conversations.ownerUserId });
+        const [createdConversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: input.provider, externalConversationId: input.externalConversationId, channelId: input.channelId, accountId: lead?.accountId ?? null, personId: person.id, opportunityId: lead?.opportunityId ?? null, status: 'open', ownerUserId: null, automationMode: automated ? 'assistant' : 'paused', lastMessageAt: input.occurredAt }).returning({ id: conversations.id, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode });
         conversationId = createdConversation.id;
         opportunityId = lead?.opportunityId ?? null;
       }
@@ -707,6 +708,18 @@ export class WebhooksRepository {
       const [message] = await transaction.insert(messages).values({ organizationId: input.organizationId, conversationId, externalMessageId: input.externalMessageId, direction: 'inbound', actorType: 'contact', bodyText: input.bodyText, providerMetadata: input.evolutionMetadata ? { [input.provider]: input.evolutionMetadata } : undefined, deliveryState: 'received', occurredAt: input.occurredAt })
         .onConflictDoNothing({ target: [messages.organizationId, messages.conversationId, messages.externalMessageId] }).returning({ id: messages.id });
       if (message) {
+        const humanOwned = (conversation?.automationMode ?? 'paused') === 'human';
+        if (humanOwned) {
+          const [priorHumanReply] = await transaction.select({ id: messages.id }).from(messages)
+            .where(and(eq(messages.organizationId, input.organizationId), eq(messages.conversationId, conversationId), eq(messages.direction, 'outbound'), eq(messages.actorType, 'user'), or(inArray(messages.deliveryState, ['accepted', 'delivered', 'read']), sql`${messages.providerMetadata}->'evolution'->>'source' = 'provider_echo'`), or(lt(messages.occurredAt, input.occurredAt), and(eq(messages.occurredAt, input.occurredAt), lt(messages.id, message.id)))))
+            .limit(1);
+          if (priorHumanReply) {
+            await transaction.insert(inboxReplyAssessments).values({ organizationId: input.organizationId, conversationId, inboundMessageId: message.id, outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.pending })
+              .onConflictDoNothing({ target: [inboxReplyAssessments.organizationId, inboxReplyAssessments.inboundMessageId] });
+            await transaction.insert(outboxEvents).values({ organizationId: input.organizationId, eventType: INBOX_REPLY_ASSESSMENT_EVENT, aggregateType: 'conversation', aggregateId: conversationId, idempotencyKey: `inbox-reply-assessment:${message.id}`, availableAt: new Date(Date.now() + 3000), payload: { conversationId, inboundMessageId: message.id } })
+              .onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
+          }
+        }
         if (input.media) await transaction.insert(messageAttachments).values({
           organizationId: input.organizationId,
           messageId: message.id,

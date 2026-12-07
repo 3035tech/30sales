@@ -10,6 +10,7 @@ import { CHANNEL_ASSISTANT_SCHEDULE_MODES, CHANNEL_CONNECTION_STATUSES, CHANNEL_
 import { BUSINESS_LINE_STATUSES } from '../business-lines/business-lines.constants';
 import { ACCOUNT_PERSON_STATUSES, ACCOUNT_PERSON_STATUS } from '../accounts/accounts.constants';
 import { OPPORTUNITY_CREATION_MODES, OPPORTUNITY_FORECAST_CATEGORIES, OPPORTUNITY_LOSS_REASON_CATEGORIES, OPPORTUNITY_PLAN_INTERESTS, OPPORTUNITY_SOURCE_ORIGINS } from '../opportunities/opportunities.constants';
+import { INBOX_REPLY_ASSESSMENT_CONFIDENCE_VALUES, INBOX_REPLY_ASSESSMENT_OUTCOME_VALUES } from '../inbox/inbox-reply-assessment.constants';
 
 export const leadStatus = pgEnum('lead_status', ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']);
 export const leadSource = pgEnum('lead_source', ['manual', 'import', 'whatsapp', 'referral']);
@@ -1148,6 +1149,24 @@ export const outboxEvents = pgTable('outbox_events', {
   unique('outbox_events_org_idempotency_unique').on(table.organizationId, table.idempotencyKey),
   index('outbox_events_org_status_available_idx').on(table.organizationId, table.status, table.availableAt),
   index('outbox_events_org_aggregate_idx').on(table.organizationId, table.aggregateType, table.aggregateId),
+]);
+
+export const inboxReplyAssessments = pgTable('inbox_reply_assessments', {
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  conversationId: uuid('conversation_id').notNull(),
+  inboundMessageId: uuid('inbound_message_id').notNull(),
+  outcome: text('outcome').notNull().default('pending'),
+  modelKey: text('model_key'),
+  confidence: text('confidence'),
+  errorCode: text('error_code'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ name: 'inbox_reply_assessments_org_message_pk', columns: [table.organizationId, table.inboundMessageId] }),
+  foreignKey({ name: 'inbox_reply_assessments_conversation_tenant_fk', columns: [table.conversationId, table.organizationId], foreignColumns: [conversations.id, conversations.organizationId] }).onDelete('cascade'),
+  foreignKey({ name: 'inbox_reply_assessments_message_tenant_fk', columns: [table.inboundMessageId, table.organizationId], foreignColumns: [messages.id, messages.organizationId] }).onDelete('cascade'),
+  check('inbox_reply_assessments_outcome_check', sql`${table.outcome} in (${sql.join(INBOX_REPLY_ASSESSMENT_OUTCOME_VALUES.map((value) => sql`${value}`), sql`, `)})`),
+  check('inbox_reply_assessments_confidence_check', sql`${table.confidence} is null or ${table.confidence} in (${sql.join(INBOX_REPLY_ASSESSMENT_CONFIDENCE_VALUES.map((value) => sql`${value}`), sql`, `)})`),
+  index('inbox_reply_assessments_org_conversation_idx').on(table.organizationId, table.conversationId),
 ]);
 
 export const assistantRuns = pgTable('assistant_runs', {

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, count, countDistinct, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { assistantRuns, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, conversations, handoffs, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, pipelines, pipelineStages } from '../db/schema';
+import { assistantRuns, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, conversations, handoffs, inboxReplyAssessments, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, pipelines, pipelineStages } from '../db/schema';
 import { member, user as authUser } from '../db/auth-schema';
 import { LEAD_STATUS } from '../leads/constants';
 import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
@@ -43,9 +43,10 @@ export class ReportsRepository {
     const now = new Date();
     const conversationOwner = alias(authUser, 'response_wait_conversation_owner');
     const [events, schedules, exceptions, channelRows] = await Promise.all([
-      database.select({ conversationId: conversations.id, ownerUserId: conversations.ownerUserId, ownerName: conversationOwner.name, conversationStatus: conversations.status, channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber, timeZone: messagingChannels.dailyLimitTimeZone, direction: messages.direction, actorUserId: messages.actorUserId, actorName: authUser.name, occurredAt: messages.occurredAt })
+      database.select({ conversationId: conversations.id, ownerUserId: conversations.ownerUserId, ownerName: conversationOwner.name, conversationStatus: conversations.status, channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber, timeZone: messagingChannels.dailyLimitTimeZone, direction: messages.direction, actorUserId: messages.actorUserId, actorName: authUser.name, occurredAt: messages.occurredAt, replyAssessmentOutcome: inboxReplyAssessments.outcome })
         .from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+        .leftJoin(inboxReplyAssessments, and(eq(inboxReplyAssessments.inboundMessageId, messages.id), eq(inboxReplyAssessments.organizationId, messages.organizationId)))
         .leftJoin(authUser, eq(authUser.id, messages.actorUserId)).leftJoin(conversationOwner, eq(conversationOwner.id, conversations.ownerUserId))
         .where(and(eq(messages.organizationId, input.organizationId), eq(conversations.conversationType, 'direct'), eq(conversations.automationMode, 'human'), inArray(messages.direction, ['inbound', 'outbound']), gte(messages.occurredAt, new Date(rangeStart.getTime() - 24 * 60 * 60 * 1000)), lte(messages.occurredAt, now), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]), sql`((${messages.direction} = 'inbound' and ${messages.actorType} = 'contact') or (${messages.direction} = 'outbound' and ${messages.actorType} = 'user' and ${messages.deliveryState} in ('accepted', 'delivered', 'read')))`))
         .orderBy(messages.occurredAt, messages.id),
@@ -84,6 +85,7 @@ export class ReportsRepository {
       const hasHours = schedule.length > 0;
       for (const event of group) {
         if (event.direction === 'inbound') {
+          if (event.replyAssessmentOutcome === 'resolved') { waitingSince = null; continue; }
           const localDate = localDateAt(event.occurredAt, timeZone);
           const inPeriod = localDate >= input.query.from && localDate <= input.query.to;
           if (!inPeriod) waitingSince = null;

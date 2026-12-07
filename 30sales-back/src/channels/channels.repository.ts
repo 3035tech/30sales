@@ -11,7 +11,7 @@ import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/auth
 import { EVOLUTION_STATUS_RECONCILIATION, PROVIDER_MESSAGE_STATUS_EVENT, WEBHOOK_EVENT_PROCESSING_STATE } from '../webhooks/provider-webhook-events.constants';
 import { MEDIA_ATTACHMENT_STALE_AFTER_MS } from '../attachments/media-attachment.constants';
 import { assistantSchedulesOverlap } from '../agents/assistant-profile-schedule';
-import { CAMPAIGN_OUTBOX_STATUS, CAMPAIGN_OUTREACH_EVENT } from '../campaigns/campaigns.constants';
+import { CAMPAIGN_DRAFT_STATUS, CAMPAIGN_OUTBOX_STATUS, CAMPAIGN_OUTREACH_EVENT } from '../campaigns/campaigns.constants';
 
 function channelMembershipCondition(organizationId: string, userId: string, canManageAllLines: boolean) {
   if (canManageAllLines) return undefined;
@@ -104,10 +104,13 @@ export class ChannelsRepository {
     const dailyMessageCount = database.select({ value: sql<number>`count(*)::int` }).from(quotaMessages)
       .innerJoin(quotaConversations, and(eq(quotaConversations.id, quotaMessages.conversationId), eq(quotaConversations.organizationId, quotaMessages.organizationId)))
       .where(and(eq(quotaMessages.organizationId, messagingChannels.organizationId), eq(quotaConversations.channelId, messagingChannels.id), eq(quotaMessages.direction, CHANNEL_QUOTA_COUNTED_DIRECTION), sql`${quotaMessages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE}`, sql`(${quotaMessages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date`));
+    const dailyReservedMessageCount = database.select({ value: sql<number>`count(*)::int` }).from(outboxEvents)
+      .innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), eq(campaignDrafts.id, outboxEvents.aggregateId), eq(campaignDrafts.status, CAMPAIGN_DRAFT_STATUS.active)))
+      .where(and(eq(outboxEvents.organizationId, messagingChannels.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending), sql`${outboxEvents.payload}->>'channelId' = ${messagingChannels.id}::text`, sql`(${outboxEvents.availableAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date = (now() at time zone ${messagingChannels.dailyLimitTimeZone})::date`));
     const lineMembership = exists(database.select({ id: businessLineMembers.businessLineId }).from(businessLineMembers)
       .innerJoin(authMember, and(eq(authMember.id, businessLineMembers.memberId), eq(authMember.organizationId, businessLineMembers.organizationId)))
       .where(and(eq(businessLineMembers.organizationId, organizationId), eq(businessLineMembers.businessLineId, messagingChannels.businessLineId), eq(authMember.userId, userId))));
-    const rows = await database.select({ channel: messagingChannels, businessLineName: businessLines.name, dailyMessageCount: sql<number>`(${dailyMessageCount})` })
+    const rows = await database.select({ channel: messagingChannels, businessLineName: businessLines.name, dailyMessageCount: sql<number>`(${dailyMessageCount})`, dailyReservedMessageCount: sql<number>`(${dailyReservedMessageCount})` })
       .from(messagingChannels).leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
       .where(and(eq(messagingChannels.organizationId, organizationId), isNull(messagingChannels.deletedAt), businessLineId ? eq(messagingChannels.businessLineId, businessLineId) : undefined, eq(businessLines.status, 'active'), canManageAllLines ? undefined : lineMembership)).orderBy(desc(messagingChannels.isActive), messagingChannels.displayName, messagingChannels.id);
     const hours = await database.select().from(channelBusinessHours).where(eq(channelBusinessHours.organizationId, organizationId));
@@ -126,7 +129,7 @@ export class ChannelsRepository {
       if (channelExceptions) channelExceptions.push(item);
       else exceptionsByChannel.set(item.channelId, [item]);
     }
-    return rows.map((row) => this.toDto(row.channel, row.dailyMessageCount, hoursByChannel.get(row.channel.id) ?? [], row.businessLineName, (exceptionsByChannel.get(row.channel.id) ?? []).map((item) => new ChannelScheduleExceptionDto(item.id, item.localDate, item.assistantEnabled, item.startTime, item.endTime, item.endDayOffset))));
+    return rows.map((row) => this.toDto(row.channel, row.dailyMessageCount, hoursByChannel.get(row.channel.id) ?? [], row.businessLineName, (exceptionsByChannel.get(row.channel.id) ?? []).map((item) => new ChannelScheduleExceptionDto(item.id, item.localDate, item.assistantEnabled, item.startTime, item.endTime, item.endDayOffset)), row.dailyReservedMessageCount));
   }
 
   async saveScheduleException(input: ChannelRepositoryScheduleExceptionDto): Promise<ChannelScheduleExceptionDto[] | null> {
@@ -417,8 +420,8 @@ export class ChannelsRepository {
     });
   }
 
-  private toDto(row: typeof messagingChannels.$inferSelect, dailyMessageCount = 0, businessHours: ChannelRecordDto['businessHours'] = [], businessLineName: string | null = null, scheduleExceptions: ChannelRecordDto['scheduleExceptions'] = []): ChannelRecordDto {
-    return new ChannelRecordDto(row.id, channelProviderSchema.parse(row.provider), row.displayName, row.phoneNumber, row.providerChannelId, row.providerAccountId, row.isActive, row.dailyMessageLimit, row.dailyLimitTimeZone, dailyMessageCount, row.createdAt.toISOString(), row.updatedAt.toISOString(), Boolean(row.credentialsCiphertext && row.credentialsIv && row.credentialsAuthTag), row.connectionStatus === null ? null : channelConnectionStatusSchema.parse(row.connectionStatus), row.connectionUpdatedAt?.toISOString() ?? null, channelOperationModeSchema.parse(row.operationMode), channelAssistantScheduleModeSchema.parse(row.assistantScheduleMode), businessHours.map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime })), row.businessLineId, businessLineName, scheduleExceptions, row.inboundAssistantProfileId, row.outboundAssistantProfileId, row.pairedAt !== null || row.connectionStatus === CHANNEL_CONNECTION_STATUS.connected, row.activityOwnerUserId, row.dailyNewContactGoal, row.dailyContinuationGoal, row.dailyContactGoal, row.monthlyContactGoal, row.campaignReplyAssistantProfileId, row.outboundReplyAssistantProfileId);
+  private toDto(row: typeof messagingChannels.$inferSelect, dailyMessageCount = 0, businessHours: ChannelRecordDto['businessHours'] = [], businessLineName: string | null = null, scheduleExceptions: ChannelRecordDto['scheduleExceptions'] = [], dailyReservedMessageCount = 0): ChannelRecordDto {
+    return new ChannelRecordDto(row.id, channelProviderSchema.parse(row.provider), row.displayName, row.phoneNumber, row.providerChannelId, row.providerAccountId, row.isActive, row.dailyMessageLimit, row.dailyLimitTimeZone, dailyMessageCount, row.createdAt.toISOString(), row.updatedAt.toISOString(), Boolean(row.credentialsCiphertext && row.credentialsIv && row.credentialsAuthTag), row.connectionStatus === null ? null : channelConnectionStatusSchema.parse(row.connectionStatus), row.connectionUpdatedAt?.toISOString() ?? null, channelOperationModeSchema.parse(row.operationMode), channelAssistantScheduleModeSchema.parse(row.assistantScheduleMode), businessHours.map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime })), row.businessLineId, businessLineName, scheduleExceptions, row.inboundAssistantProfileId, row.outboundAssistantProfileId, row.pairedAt !== null || row.connectionStatus === CHANNEL_CONNECTION_STATUS.connected, row.activityOwnerUserId, row.dailyNewContactGoal, row.dailyContinuationGoal, row.dailyContactGoal, row.monthlyContactGoal, row.campaignReplyAssistantProfileId, row.outboundReplyAssistantProfileId, dailyReservedMessageCount);
   }
 
   private isUniqueViolation(error: unknown): boolean {

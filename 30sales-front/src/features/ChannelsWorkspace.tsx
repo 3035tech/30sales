@@ -517,7 +517,7 @@ export function ChannelsWorkspace() {
     { id: 'businessLine', label: t('businessLines.title'), render: (channel) => <div className="channel-name-cell"><span>{channel.businessLineName ?? ''}</span><IconButton label={t('channels.transferBusinessLine', { name: channel.displayName })} onClick={() => { setTransferChannel(channel); setTransferTargetLineId('') }}><ArrowRightLeft size={15} /></IconButton></div> },
     { id: 'provider', label: t('channels.columns.provider'), render: (channel) => <span className="channel-provider-cell"><WhatsAppMark size={16} />{t(`channels.providers.${channel.provider}`)}</span> },
     { id: 'phoneNumber', label: t('channels.columns.number'), render: (channel) => channel.phoneNumber },
-    { id: 'dailyMessageCount', label: t('channels.columns.dailyQuota'), render: (channel) => <div className="channel-quota-cell"><strong>{t('channels.quotaUsage', { used: channel.dailyMessageCount, limit: channel.dailyMessageLimit })}</strong><small>{channel.dailyLimitTimeZone}</small><IconButton label={t('channels.editQuota', { name: channel.displayName })} onClick={() => { setQuotaChannel(channel); setQuotaLimit(channel.dailyMessageLimit) }}><Settings2 size={16} /></IconButton></div> },
+    { id: 'dailyMessageCount', label: t('channels.columns.dailyQuota'), render: (channel) => <div className="channel-quota-cell"><strong>{t('channels.quotaUsage', { used: channel.dailyMessageCount, reserved: channel.dailyReservedMessageCount, limit: channel.dailyMessageLimit })}</strong><small>{channel.dailyLimitTimeZone}</small><IconButton label={t('channels.editQuota', { name: channel.displayName })} onClick={() => { setQuotaChannel(channel); setQuotaLimit(channel.dailyMessageLimit) }}><Settings2 size={16} /></IconButton></div> },
     { id: 'status', label: t('channels.columns.routing'), render: (channel) => {
       const health = healthChecks[channel.id]
       const checkedAt = health ? formatOperationDateTime(health.checkedAt, i18n.language === 'pt-BR' ? 'pt-BR' : 'en', { dateStyle: 'short', timeStyle: 'short' }) : ''
@@ -604,7 +604,7 @@ export function ChannelsWorkspace() {
     </section>}
     <Modal open={quotaChannel !== null} onOpenChange={(open) => { if (!open) { setQuotaChannel(null); setQuotaLimit(null) } }} title={t('channels.quotaTitle', { name: quotaChannel?.displayName ?? '' })} description={t('channels.quotaDescription', { timeZone: quotaChannel?.dailyLimitTimeZone ?? '' })} closeLabel={t('common.close')} className="channel-quota-modal">
       <form className="channel-quota-form" onSubmit={(event) => void saveQuota(event)}>
-        <p>{t('channels.quotaCurrentUsage', { used: quotaChannel?.dailyMessageCount ?? 0, limit: quotaChannel?.dailyMessageLimit ?? 0 })}</p>
+        <p>{t('channels.quotaCurrentUsage', { used: quotaChannel?.dailyMessageCount ?? 0, reserved: quotaChannel?.dailyReservedMessageCount ?? 0, limit: quotaChannel?.dailyMessageLimit ?? 0 })}</p>
         <label>{t('channels.quotaLimit')}<NumericField mode="integer" min={1} max={5000} value={quotaLimit} onValueChange={setQuotaLimit} required /></label>
         <Button type="submit" variant="primary" disabled={savingQuota || quotaLimit === null}>{savingQuota ? t('common.saving') : t('channels.saveQuota')}</Button>
       </form>

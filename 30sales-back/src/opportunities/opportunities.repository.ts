@@ -278,7 +278,7 @@ export class OpportunitiesRepository {
     const conditions = this.conditions({ ...input, query: { ...input.query, opportunityId: undefined, limit: 1, offset: 0 } });
     const openConditions = [...conditions, notInArray(opportunities.stage, ['won', 'lost'])];
     const riskConditions = [...openConditions, or(isNull(opportunities.nextActionAt), lt(opportunities.nextActionAt, new Date()), lt(opportunities.stageChangedAt, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)))!];
-    const viewCountConditions = this.conditions({ ...input, query: { ...input.query, view: input.canManageAll ? 'all' : 'mine', opportunityId: undefined, limit: 1, offset: 0 } });
+    const viewCountConditions = this.conditions({ ...input, query: { ...input.query, view: 'all', opportunityId: undefined, limit: 1, offset: 0 } });
     const [openRows, riskRows, valueRows, stageRows, viewCountRows] = await Promise.all([
       database.select({ total: count() }).from(opportunities)
         .innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
@@ -313,21 +313,13 @@ export class OpportunitiesRepository {
         .innerJoin(leads, and(eq(leads.id, opportunities.leadId), eq(leads.organizationId, opportunities.organizationId)))
         .leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).where(and(...viewCountConditions)),
     ]);
-    const selfScopedCount = Number(viewCountRows[0]?.all ?? 0);
-    const viewCounts = input.canManageAll ? {
+    const viewCounts = {
       mine: Number(viewCountRows[0]?.mine ?? 0),
-      all: selfScopedCount,
+      all: Number(viewCountRows[0]?.all ?? 0),
       unassigned: Number(viewCountRows[0]?.unassigned ?? 0),
       no_next_action: Number(viewCountRows[0]?.noNextAction ?? 0),
       overdue: Number(viewCountRows[0]?.overdue ?? 0),
       stale: Number(viewCountRows[0]?.stale ?? 0),
-    } : {
-      mine: selfScopedCount,
-      all: selfScopedCount,
-      unassigned: selfScopedCount,
-      no_next_action: selfScopedCount,
-      overdue: selfScopedCount,
-      stale: selfScopedCount,
     };
     return new OpportunityPipelineSummaryDto(
       openRows[0]?.total ?? 0,

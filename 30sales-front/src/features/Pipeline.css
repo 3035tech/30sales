@@ -307,6 +307,9 @@
 .pipeline-quick-activities { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 10px; }
 .pipeline-quick-activities > .ui-button { min-height: 30px; padding: 5px 8px; font-size: var(--font-size-xs); }
 .pipeline-quick-activities > .ui-button svg { flex: 0 0 auto; }
+.pipeline-board-range { margin: 0 2px 7px; color: #64748b; font-size: var(--font-size-xs); }
+.pipeline-readonly-hint { margin: 6px 0 10px; padding: 9px 12px; border-left: 3px solid #64748b; border-radius: 5px; background: #f1f5f9; color: #475569; font-size: var(--font-size-xs); line-height: 1.45; }
+.pipeline-column-more { border-style: solid; border-color: #dbeafe; background: #f8fbff; color: #475569; }
 @media (max-width: 640px) {
   .opportunity-card-compact { height: 158px; min-height: 158px; max-height: 158px; }
   .pipeline-quick-activities { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 3px; }

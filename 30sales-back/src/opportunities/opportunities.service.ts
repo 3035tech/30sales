@@ -246,7 +246,7 @@ export class OpportunitiesService {
     const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
     const lineIds = canManageAll ? null : await this.pipelinesRepository.accessibleBusinessLineIds(context.organizationId, context.userId);
     if (query.businessLineId && lineIds && !lineIds.includes(query.businessLineId)) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'Business line was not found in the active organization.' });
-    return this.repository.list(new OpportunityRepositoryListDto(context.organizationId, context.userId, canManageAll, hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), this.scopeOpportunityQuery(context.role, query), lineIds));
+    return this.repository.list(new OpportunityRepositoryListDto(context.organizationId, context.userId, canManageAll, hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), query, lineIds));
   }
   async page(request: ApiRequestDto, query: ListOpportunitiesQueryDto): Promise<OpportunityPageDto> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
@@ -255,7 +255,7 @@ export class OpportunitiesService {
     const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
     const lineIds = canManageAll ? null : await this.pipelinesRepository.accessibleBusinessLineIds(context.organizationId, context.userId);
     if (query.businessLineId && lineIds && !lineIds.includes(query.businessLineId)) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'Business line was not found in the active organization.' });
-    return this.repository.page(new OpportunityRepositoryListDto(context.organizationId, context.userId, canManageAll, hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), this.scopeOpportunityQuery(context.role, query), lineIds));
+    return this.repository.page(new OpportunityRepositoryListDto(context.organizationId, context.userId, canManageAll, hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), query, lineIds));
   }
   async summary(request: ApiRequestDto, query: ListOpportunitiesQueryDto): Promise<OpportunityPipelineSummaryDto> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
@@ -264,10 +264,7 @@ export class OpportunitiesService {
     const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
     const lineIds = canManageAll ? null : await this.pipelinesRepository.accessibleBusinessLineIds(context.organizationId, context.userId);
     if (query.businessLineId && lineIds && !lineIds.includes(query.businessLineId)) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'Business line was not found in the active organization.' });
-    return this.repository.summary(new OpportunityRepositoryListDto(context.organizationId, context.userId, canManageAll, hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), this.scopeOpportunityQuery(context.role, query), lineIds));
-  }
-  private scopeOpportunityQuery(role: string, query: ListOpportunitiesQueryDto): ListOpportunitiesQueryDto {
-    return hasOrganizationRole(role, ORGANIZATION_CLOSER_ROLES) ? { ...query, view: 'mine', assignedToUserId: undefined } : query;
+    return this.repository.summary(new OpportunityRepositoryListDto(context.organizationId, context.userId, canManageAll, hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), query, lineIds));
   }
   private requireOpportunityRecordAccess(role: string): void {
     if (!hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'OPPORTUNITY_RECORD_ACCESS_FORBIDDEN', message: 'This role cannot access individual opportunity records.' });

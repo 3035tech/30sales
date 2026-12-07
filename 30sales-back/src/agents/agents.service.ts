@@ -7,7 +7,8 @@ import { AssistantProfileDto, AssistantProfileRepositoryDto, AssistantSettingsDt
 import { AgentsRepository } from './agents.repository';
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from './assistant-language-model.service';
 import { InboxRepository } from '../inbox/inbox.repository';
-import { ASSISTANT_CONVERSATION_ASSIST_MODE, ASSISTANT_MANUAL_CONVERSATION_MODES, ASSISTANT_MANUAL_CONVERSATION_STATUSES } from './agents.constants';
+import { ASSISTANT_CONVERSATION_ASSIST_MODE, ASSISTANT_MANUAL_CONVERSATION_MODES, ASSISTANT_MANUAL_CONVERSATION_STATUSES, ASSISTANT_SUMMARY_CHUNK_MAX_CHARS, ASSISTANT_SUMMARY_CHUNK_MAX_MESSAGES, ASSISTANT_SUMMARY_MESSAGE_SEGMENT_LENGTH } from './agents.constants';
+import type { AssistantConversationSummaryDto, AssistantRuntimeMessageDto } from './assistant-runtime.dto';
 
 @Injectable()
 export class AgentsService {
@@ -43,6 +44,98 @@ export class AgentsService {
     }
   }
 
+  private splitConversationIntoSummaryChunks(messages: Array<{ id: string; role: 'user' | 'assistant'; content: string }>): AssistantRuntimeMessageDto[][] {
+    const chunks: AssistantRuntimeMessageDto[][] = [];
+    let current: AssistantRuntimeMessageDto[] = [];
+    let currentChars = 0;
+    let currentRole: 'user' | 'assistant' | null = null;
+    let currentRoleChars = 0;
+    for (const message of messages) {
+      for (let offset = 0; offset < message.content.length; offset += ASSISTANT_SUMMARY_MESSAGE_SEGMENT_LENGTH) {
+        const content = `[message-id: ${message.id}]\n${message.content.slice(offset, offset + ASSISTANT_SUMMARY_MESSAGE_SEGMENT_LENGTH)}`;
+        if (current.length && (current.length >= ASSISTANT_SUMMARY_CHUNK_MAX_MESSAGES || currentChars + content.length > ASSISTANT_SUMMARY_CHUNK_MAX_CHARS || (currentRole === message.role && currentRoleChars + content.length > ASSISTANT_SUMMARY_MESSAGE_SEGMENT_LENGTH + 80))) {
+          chunks.push(current);
+          current = [];
+          currentChars = 0;
+          currentRole = null;
+          currentRoleChars = 0;
+        }
+        current.push({ role: message.role, content });
+        currentChars += content.length;
+        currentRoleChars = currentRole === message.role ? currentRoleChars + content.length : content.length;
+        currentRole = message.role;
+      }
+    }
+    if (current.length) chunks.push(current);
+    return chunks;
+  }
+
+  private groupSummaryResults(summaries: AssistantConversationSummaryDto[]): AssistantConversationSummaryDto[][] {
+    const groups: AssistantConversationSummaryDto[][] = [];
+    let current: AssistantConversationSummaryDto[] = [];
+    let currentChars = 0;
+    for (const summary of summaries) {
+      const compactSummary = {
+        ...summary,
+        confirmedFacts: summary.confirmedFacts.map((fact) => ({ ...fact, evidence: fact.evidence.slice(0, 1).map((citation) => ({ ...citation, quote: citation.quote.slice(0, 300) })) })),
+      };
+      const summaryChars = JSON.stringify(compactSummary).length;
+      if (current.length && currentChars + summaryChars > ASSISTANT_SUMMARY_CHUNK_MAX_CHARS) {
+        groups.push(current);
+        current = [];
+        currentChars = 0;
+      }
+      current.push(compactSummary);
+      currentChars += summaryChars;
+    }
+    if (current.length) groups.push(current);
+    return groups;
+  }
+
+  private async summarizeFullConversation(request: ApiRequestDto, input: { model: string; systemPrompt: string; messages: Array<{ id: string; role: 'user' | 'assistant'; content: string }> }): Promise<{ result: AssistantConversationSummaryDto; usageInputTokens: number | null; usageOutputTokens: number | null }> {
+    let summaries: AssistantConversationSummaryDto[] = [];
+    let usageInputTokens = 0;
+    let usageOutputTokens = 0;
+    let usageKnown = true;
+    const recordUsage = (inputTokens: number | null, outputTokens: number | null) => {
+      if (inputTokens === null || outputTokens === null) { usageKnown = false; return; }
+      usageInputTokens += inputTokens;
+      usageOutputTokens += outputTokens;
+    };
+    for (const chunk of this.splitConversationIntoSummaryChunks(input.messages)) {
+      const execution = await this.generateModelResult(request, 'conversation_summary', () => this.model.generateConversationSummary({ ...input, messages: chunk }));
+      summaries.push(execution.result);
+      recordUsage(execution.usageInputTokens, execution.usageOutputTokens);
+    }
+    while (summaries.length > 1) {
+      const consolidated: AssistantConversationSummaryDto[] = [];
+      for (const group of this.groupSummaryResults(summaries)) {
+        let messagePartIndex = 0;
+        const summaryMessages = group.flatMap((summary, summaryIndex) => {
+          const content = JSON.stringify(summary);
+          const parts: AssistantRuntimeMessageDto[] = [];
+          for (let offset = 0; offset < content.length; offset += ASSISTANT_SUMMARY_MESSAGE_SEGMENT_LENGTH) {
+            const partIndex = Math.floor(offset / ASSISTANT_SUMMARY_MESSAGE_SEGMENT_LENGTH);
+            parts.push({ role: messagePartIndex++ % 2 === 0 ? 'user' : 'assistant', content: `[summary-section:${summaryIndex + 1};part:${partIndex + 1}]\n${content.slice(offset, offset + ASSISTANT_SUMMARY_MESSAGE_SEGMENT_LENGTH)}` });
+          }
+          return parts;
+        });
+        const execution = await this.generateModelResult(request, 'conversation_summary', () => this.model.generateConversationSummary({
+          model: input.model,
+          systemPrompt: input.systemPrompt,
+          consolidating: true,
+          messages: summaryMessages,
+        }));
+        consolidated.push(execution.result);
+        recordUsage(execution.usageInputTokens, execution.usageOutputTokens);
+      }
+      summaries = consolidated;
+    }
+    const result = summaries[0];
+    if (!result) throw new ConflictException({ code: 'CONVERSATION_HISTORY_EMPTY', message: 'The conversation has no messages to review.' });
+    return { result, usageInputTokens: usageKnown ? usageInputTokens : null, usageOutputTokens: usageKnown ? usageOutputTokens : null };
+  }
+
   async draftConversationReply(request: ApiRequestDto, conversationId: string): Promise<{ draftText: string }> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     if (!await this.inboxRepository.canAccessConversationLine(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext)) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'The conversation was not found.' });
@@ -60,7 +153,7 @@ export class AgentsService {
   async assistConversation(request: ApiRequestDto, conversationId: string, input: AssistConversationInputDto): Promise<{ answerText: string; summary: string; confirmedFacts: string[]; factEvidence: Array<{ fact: string; evidence: Array<{ messageId: string; quote: string }> }>; unknowns: string[]; nextStep: string }> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     if (!await this.inboxRepository.canAccessConversationLine(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext)) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'The conversation was not found.' });
-    const assistant = await this.repository.loadManualReplyContext(context.organizationId, conversationId);
+    const assistant = await this.repository.loadManualReplyContext(context.organizationId, conversationId, { includeFullHistory: input.mode === ASSISTANT_CONVERSATION_ASSIST_MODE.summary });
     if (!assistant) throw new ConflictException({ code: 'ASSISTANT_NOT_AVAILABLE', message: 'The assistant is not enabled for this conversation.' });
     const unownedAssistantSummary = input.mode === ASSISTANT_CONVERSATION_ASSIST_MODE.summary && assistant.ownerUserId === null && assistant.automationMode === 'assistant';
     if (!context.isPlatformOrganizationContext && assistant.ownerUserId !== context.userId && !unownedAssistantSummary) throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can consult the assistant.' });
@@ -75,7 +168,7 @@ export class AgentsService {
     let usageInputTokens: number | null;
     let usageOutputTokens: number | null;
     if (input.mode === ASSISTANT_CONVERSATION_ASSIST_MODE.summary) {
-      const execution = await this.generateModelResult(request, 'conversation_summary', () => this.model.generateConversationSummary({ model: assistant.model, systemPrompt: assistant.systemPrompt, messages: assistant.messages.map((message) => ({ ...message, content: `[message-id: ${message.id}]\n${message.content}` })) }));
+      const execution = await this.summarizeFullConversation(request, assistant);
       const validFacts = execution.result.confirmedFacts.flatMap((item) => {
         const evidence = item.evidence.filter((citation) => assistant.messages.some((message) => message.id === citation.messageId && message.content.includes(citation.quote)));
         return evidence.length ? [{ fact: item.fact, evidence }] : [];

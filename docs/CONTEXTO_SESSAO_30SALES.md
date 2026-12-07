@@ -2,7 +2,8 @@
 
 ## Respostas rápidas manuais do SDR e espera por resposta — 07/12/2026
 
-- Em andamento: respostas rápidas gerenciadas por linha de negócio no Inbox manual. O gestor cria/edita/exclui título, categoria e texto; o SDR clica e o texto é inserido no rascunho para revisão e envio manual. Não há envio automático. Mudanças atuais estão no working tree, ainda sem migration aplicada, commit ou publicação.
+- Respostas rápidas gerenciadas por linha de negócio no Inbox manual. O gestor cria/edita/exclui título, categoria e texto; o SDR clica e o texto é inserido no rascunho para revisão e envio manual. Não há envio automático. Commit `3a83c44` enviado para `origin/main`; migration `0135` versionada, ainda depende de aplicação no ambiente.
+- Em andamento: resumo privado da conversa deve processar todo o histórico textual/transcrito, sem limite de 60 mensagens. A implementação local busca todas as mensagens inbound/outbound e faz resumos em blocos com consolidação hierárquica para respeitar os limites de contexto da IA. A captura de 07/12 mostra resposta 502 do Cloudflare na rota `assist`; validar disponibilidade e latência após publicar. Mensagens internas e anexos sem texto/transcrição não entram no resumo.
 - Requisito futuro separado: sinalizar no Inbox há quanto tempo a conversa aguarda resposta humana quando existe inbound sem outbound posterior. A contagem deve encerrar com resposta enviada e usar a última inbound ainda pendente. Definir com a operação os limites para alertas/escalonamentos; nenhuma duração de SLA foi decidida. Screenshots de 07/12 mostram leads respondendo em 3 e 5 minutos, exemplificando a urgência de acompanhamento.
 - Próximo passo deste slice: concluir migration Drizzle e revisar o diff. Verificar e rodar build/testes somente quando solicitados; não aplicar migration em ambiente nem enviar mensagens/deploy sem autorização.
 

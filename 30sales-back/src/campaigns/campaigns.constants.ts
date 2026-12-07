@@ -17,6 +17,7 @@ export const CAMPAIGN_PENDING_REPLY_CONVERSATION_STATUSES = ['open', 'pending'] 
 export const CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX = 'campaign-initial-outreach:' as const;
 export const CAMPAIGN_OUTBOX_STATUS = { pending: 'pending', processing: 'processing', published: 'published', failed: 'failed' } as const;
 export const CAMPAIGN_OUTREACH_LEASE_SECONDS = 120;
+export const CAMPAIGN_OUTREACH_PREFLIGHT_RETRY_DELAY_MS = 60_000;
 export const CAMPAIGN_OUTREACH_REVIEW_CODE = 'CAMPAIGN_OUTREACH_DELIVERY_REQUIRES_REVIEW' as const;
 export const DATABASE_FOREIGN_KEY_VIOLATION_CODE = '23503';
 export const CAMPAIGN_AUDIENCE_MAX_LEADS = 500;

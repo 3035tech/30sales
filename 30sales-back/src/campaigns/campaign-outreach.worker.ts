@@ -27,6 +27,7 @@ export class CampaignOutreachWorker implements OnModuleInit, OnModuleDestroy {
     if (this.processing) return;
     this.processing = true;
     let outreach: Awaited<ReturnType<CampaignsRepository['prepareNextOutreach']>> = null;
+    let providerCallStarted = false;
     try {
       outreach = await this.repository.prepareNextOutreach();
       if (!outreach) return;
@@ -37,11 +38,18 @@ export class CampaignOutreachWorker implements OnModuleInit, OnModuleDestroy {
         return;
       }
       const credentials = await this.credentialResolver.resolve(outreach.organizationId, outreach.channelId, outreach.credentials);
+      const authorization = await this.repository.revalidateOutreachBeforeSend({ organizationId: outreach.organizationId, actorUserId: outreach.actorUserId, channelId: outreach.channelId, leadId: outreach.leadId, campaignDraftId: outreach.campaignDraftId, recipientPhone: outreach.recipientPhone });
+      if (authorization === 'deferred') return;
+      if (authorization === 'blocked') {
+        await this.repository.finishOutreach({ ...outreach, deliveryState: 'failed', externalMessageId: null });
+        return;
+      }
+      providerCallStarted = true;
       const result = await this.messagingAdapters.sendText({ providerChannelId: outreach.providerChannelId, recipientPhone: outreach.recipientPhone, bodyText: outreach.bodyText, credentials, targetMessage: null, mode: 'reply' });
       await this.repository.finishOutreach({ ...outreach, deliveryState: result.deliveryState, externalMessageId: result.externalMessageId });
     } catch (error) {
       if (outreach) {
-        try { await this.repository.finishOutreach({ ...outreach, deliveryState: 'unknown', externalMessageId: null }); }
+        try { await this.repository.finishOutreach({ ...outreach, deliveryState: providerCallStarted ? 'unknown' : 'failed', externalMessageId: null }); }
         catch { this.logger.error('Campaign outreach could not be recorded after an ambiguous provider outcome.'); }
       }
       this.logger.error(`Campaign outreach stopped for manual review: ${error instanceof Error ? error.message : 'unknown error'}`);

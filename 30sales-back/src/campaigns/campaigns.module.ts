@@ -6,6 +6,8 @@ import { CampaignsService } from './campaigns.service';
 import { ChannelsModule } from '../channels/channels.module';
 import { InboxModule } from '../inbox/inbox.module';
 import { CampaignOutreachWorker } from './campaign-outreach.worker';
+import { AssistantLanguageModelService } from '../agents/assistant-language-model.service';
+import { CampaignCompanyNameService } from './campaign-company-name.service';
 
 @Module({
   imports: [ChannelsModule, InboxModule],
@@ -15,6 +17,8 @@ import { CampaignOutreachWorker } from './campaign-outreach.worker';
     CampaignsRepository,
     CampaignHolidaysRepository,
     CampaignOutreachWorker,
+    AssistantLanguageModelService,
+    CampaignCompanyNameService,
   ],
 })
 export class CampaignsModule {}

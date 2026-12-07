@@ -543,7 +543,7 @@ export const assistantProfiles = pgTable('assistant_profiles', {
   check('assistant_profiles_prompt_length_check', sql`length(${table.systemPrompt}) <= 100000`),
   check('assistant_profiles_outreach_window_check', sql`${table.outreachWindowStart} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${table.outreachWindowEnd} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${table.outreachWindowStart} < ${table.outreachWindowEnd}`),
   check('assistant_profiles_outreach_daily_limit_check', sql`${table.outreachDailyFirstContactLimit} >= 1`),
-  check('assistant_profiles_enabled_prompt_check', sql`not ${table.enabled} or length(trim(${table.systemPrompt})) >= 100`),
+  check('assistant_profiles_enabled_prompt_check', sql`not ${table.enabled} or (${table.direction} = 'outbound' and coalesce(${table.agentType}, 'first_contact') = 'first_contact') or length(trim(${table.systemPrompt})) >= 100`),
   unique('assistant_profiles_id_tenant_line_unique').on(table.id, table.organizationId, table.businessLineId),
   foreignKey({ name: 'assistant_profiles_business_line_tenant_fk', columns: [table.organizationId, table.businessLineId], foreignColumns: [businessLines.organizationId, businessLines.id] }).onDelete('cascade'),
   uniqueIndex('assistant_profiles_line_direction_name_unique').on(table.organizationId, table.businessLineId, table.direction, sql`lower(${table.name})`),

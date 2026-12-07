@@ -1,3 +1,13 @@
+# Continuidade da configuração inicial do SDR — 07/12/2026
+
+- O usuário está preparando a primeira operação autônoma do agente SDR. A tela do perfil (capturas de 06/12) mostrava o agente habilitado, modelo Claude Haiku 5.5 · Anthropic, uso de transcrição habilitado, agenda de primeiro contato 09:00–17:00, limite de 60 contatos/dia, sábado/domingo desabilitados e bloqueio de feriados habilitado. Fuso configurado era `America/Sao_Paulo`; o campo foi removido da UI, mantendo o valor persistido.
+- O perfil tinha zero variações da primeira mensagem. A própria interface informa que, sem variações no perfil, a campanha usa sua mensagem de abertura. Portanto, verificar a mensagem da campanha antes de adicionar variações; nenhuma mensagem foi cadastrada ou enviada nesta sessão.
+- O prompt carregado na captura tinha 67.847 caracteres, acima do limite de 16.000 para prévia/salvamento. A UI bloqueia essas ações e mostra o excesso. Não truncar nem reescrever automaticamente; é preciso recuperar/revisar o conteúdo completo e condensar preservando as regras importantes.
+- Recomendada operação piloto de 10–15 contatos/dia antes de aumentar o teto atual de 60. Esse valor é sugestão, não configuração aplicada; confirmar com o usuário/operador antes da alteração. Revisar também o texto de abertura, vínculo do número correto, descadastro/opt-out, pedido de humano e roteamento do handoff.
+- O usuário pediu continuar a revisão pelo Chrome. CUA falhou repetidamente em 06/12 e 07/12 com `The browser access host is unavailable` e inventário vazio. Nenhuma alteração de configuração foi feita no CRM. Após reiniciar o notebook, primeiro obter novo estado CUA, abrir a aba já autenticada e conferir os valores atuais antes de editar; não usar dados locais/de produção por outro meio.
+- Polimento da agenda realizado e publicado: commit `f52c653 style(agents): compact outreach schedule` enviado para `origin/main`. CSS reduz os campos de início/fim/limite e posiciona os três checkboxes na mesma linha em telas largas, quebrando responsivamente em telas menores; rótulos pt-BR/en atualizados para `Qtde contatos/dia` / `Contacts per day` e `Bloquear feriados` / `Block holidays`. Build Vite passou; permanece aviso do chunk principal acima de 500 kB. Este commit não alterou configurações de produção.
+- Próximo passo: após reinício, inspecionar no Chrome o perfil SDR, mensagem de abertura/campanha e número associado; trabalhar no prompt completo com revisão humana e configurar piloto somente depois de confirmar os parâmetros. Manter atendimento de opt-out/handoff verificado antes de liberar volume maior.
+
 # Revisão CRM, pipeline e indicadores — 06/12/2026
 
 ## Desafio de autenticação 2FA — 06/12/2026

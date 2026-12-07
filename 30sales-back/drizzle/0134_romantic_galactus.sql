@@ -1,0 +1,2 @@
+ALTER TABLE "assistant_profiles" DROP CONSTRAINT "assistant_profiles_enabled_prompt_check";--> statement-breakpoint
+ALTER TABLE "assistant_profiles" ADD CONSTRAINT "assistant_profiles_enabled_prompt_check" CHECK (not "assistant_profiles"."enabled" or ("assistant_profiles"."direction" = 'outbound' and coalesce("assistant_profiles"."agent_type", 'first_contact') = 'first_contact') or length(trim("assistant_profiles"."system_prompt")) >= 100);

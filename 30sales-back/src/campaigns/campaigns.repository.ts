@@ -1,12 +1,13 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { and, count, desc, eq, exists, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, count, desc, eq, exists, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, activities, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, campaignDraftAudiences, campaignDraftChannels, campaignDrafts, campaignNationalHolidays, campaignNoSendDates, channelBusinessHours, conversations, leadContacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, people, pipelineStages, outboxEvents, tasks } from '../db/schema';
+import { accountSegments, accounts, activities, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, campaignDraftAudiences, campaignDraftChannels, campaignDrafts, campaignNationalHolidays, campaignNoSendDates, channelBusinessHours, conversations, leadContacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, people, pipelineStages, outboxEvents, tasks } from '../db/schema';
 import { AUDIT_ACTOR_TYPE } from '../auth/authorization.constants';
 import { CONTACT_OUTREACH_DECISION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES, SDR_AGENT_KEY, SDR_READINESS_BLOCKER, SDR_READINESS_BLOCKERS } from '../leads/constants';
-import { CAMPAIGN_ATTRIBUTABLE_DELIVERY_STATES, CAMPAIGN_AUDIENCE_AUDIT_ACTION, CAMPAIGN_AUDIENCE_MAX_LEADS, CAMPAIGN_AUDIT, CAMPAIGN_DELIVERED_STATES, CAMPAIGN_DRAFT_LIMITS, CAMPAIGN_DRAFT_STATUS, CAMPAIGN_ERROR_CODE, CAMPAIGN_MEETING_ACTIVITY_TYPE, CAMPAIGN_OUTBOX_STATUS, CAMPAIGN_OUTREACH_EVENT, CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX, CAMPAIGN_OUTREACH_LEASE_SECONDS, CAMPAIGN_OUTREACH_REVIEW_CODE, CAMPAIGN_PENDING_REPLY_CONVERSATION_STATUSES, CAMPAIGN_REQUIRED_AGENT_TYPE, CAMPAIGN_WON_OPPORTUNITY_STAGE, DATABASE_FOREIGN_KEY_VIOLATION_CODE } from './campaigns.constants';
-import { CampaignAudienceLeadDto, CampaignAudiencePreviewDto, CampaignAudiencePreviewRepositoryDto, CampaignAudienceSaveDto, CampaignAudienceSaveRepositoryDto, CampaignChannelPerformanceDto, CampaignChannelQuotaSnapshotDto, CampaignDeliveryConfirmDto, CampaignDeliveryConfirmRepositoryDto, CampaignDeliveryRetryDto, CampaignDeliveryRetryRepositoryDto, CampaignDeliveryReviewItemDto, CampaignDeliveryReviewPageDto, CampaignDeliveryReviewRepositoryDto, CampaignDraftCreateRepositoryDto, CampaignDraftDto, CampaignDraftListRepositoryDto, CampaignDraftPageDto, CampaignLeadPerformanceItemDto, CampaignLeadPerformancePageDto, CampaignLeadPerformanceRepositoryDto, CampaignOperationalSnapshotDto, CampaignOperationalSnapshotRepositoryDto, CampaignPerformanceDto, CampaignPerformanceRepositoryDto, CampaignPendingReplyDto, CampaignPendingRepliesPageDto, CampaignPendingRepliesRepositoryDto, CampaignSelectedChannelDto, CampaignSelectedChannelsRepositoryDto, CampaignStartRepositoryDto, CampaignStartResultDto, CampaignStatusChangeDto, CampaignStatusChangeRepositoryDto } from './campaigns.dto';
+import { CAMPAIGN_ATTRIBUTABLE_DELIVERY_STATES, CAMPAIGN_AUDIENCE_AUDIT_ACTION, CAMPAIGN_AUDIENCE_MAX_LEADS, CAMPAIGN_AUDIT, CAMPAIGN_DELIVERED_STATES, CAMPAIGN_DRAFT_LIMITS, CAMPAIGN_DRAFT_STATUS, CAMPAIGN_ERROR_CODE, CAMPAIGN_MEETING_ACTIVITY_TYPE, CAMPAIGN_OUTBOX_STATUS, CAMPAIGN_OUTREACH_EVENT, CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX, CAMPAIGN_OUTREACH_LEASE_SECONDS, CAMPAIGN_OUTREACH_REVIEW_CODE, CAMPAIGN_PENDING_REPLY_CONVERSATION_STATUSES, CAMPAIGN_REQUIRED_AGENT_TYPE, CAMPAIGN_TIME_ZONE_DEFAULT, CAMPAIGN_WON_OPPORTUNITY_STAGE, DATABASE_FOREIGN_KEY_VIOLATION_CODE } from './campaigns.constants';
+import { CampaignAudienceLeadDto, CampaignAudiencePreviewDto, CampaignAudiencePreviewRepositoryDto, CampaignAudienceSaveDto, CampaignAudienceSaveRepositoryDto, CampaignChannelPerformanceDto, CampaignChannelQuotaSnapshotDto, CampaignDailyPerformanceDto, CampaignDeliveryConfirmDto, CampaignDeliveryConfirmRepositoryDto, CampaignDeliveryRetryDto, CampaignDeliveryRetryRepositoryDto, CampaignDeliveryReviewItemDto, CampaignDeliveryReviewPageDto, CampaignDeliveryReviewRepositoryDto, CampaignDraftCreateRepositoryDto, CampaignDraftDto, CampaignDraftListRepositoryDto, CampaignDraftPageDto, CampaignLeadPerformanceItemDto, CampaignLeadPerformancePageDto, CampaignLeadPerformanceRepositoryDto, CampaignOperationalSnapshotDto, CampaignOperationalSnapshotRepositoryDto, CampaignPerformanceDto, CampaignPerformanceRepositoryDto, CampaignPendingReplyDto, CampaignPendingRepliesPageDto, CampaignPendingRepliesRepositoryDto, CampaignSelectedChannelDto, CampaignSelectedChannelsRepositoryDto, CampaignStartCompanyNamesRepositoryDto, CampaignStartRepositoryDto, CampaignStartResultDto, CampaignStatusChangeDto, CampaignStatusChangeRepositoryDto, CampaignVariantPerformanceDto } from './campaigns.dto';
 import type { LeadRepositoryAccessDto } from '../leads/leads.dto';
 import type { SQL } from 'drizzle-orm';
 import { CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE } from '../channels/channels.constants';
@@ -19,7 +20,7 @@ import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-messag
 import { renderAssistantMessageTemplate } from '../agents/assistant-message-template';
 
 const campaignDeliveryConfirmationPayloadSchema = z.object({ campaignDraftId: z.string().min(1), leadId: z.string().min(1) });
-const campaignOutreachPayloadSchema = z.object({ organizationId: z.string().min(1), actorUserId: z.string().min(1), campaignDraftId: z.string().min(1), channelId: z.string().min(1), leadId: z.string().min(1), assistantProfileId: z.string().min(1).nullable().optional(), bodyText: z.string().min(1).max(4096).optional() });
+const campaignOutreachPayloadSchema = z.object({ organizationId: z.string().min(1), actorUserId: z.string().min(1), campaignDraftId: z.string().min(1), channelId: z.string().min(1), channelDisplayName: z.string().optional(), channelPhoneNumber: z.string().optional(), leadId: z.string().min(1), reservedDate: z.string().optional(), assistantProfileId: z.string().min(1).nullable().optional(), variantIndex: z.number().int().min(0).max(19).nullable().optional(), bodyText: z.string().min(1).max(4096).optional(), scheduleDate: z.string().optional(), scheduleStartedAt: z.string().datetime().optional(), scheduleProfileVersion: z.number().int().nullable().optional(), forceReschedule: z.boolean().optional(), sendStartedAt: z.string().datetime().optional(), attributionSnapshot: z.object({ segmentId: z.string().uuid().nullable(), segmentName: z.string().nullable(), marketSegment: z.string().nullable(), city: z.string().nullable(), state: z.string().nullable(), sentLocalDate: z.string().date() }).optional() });
 
 function campaignLeadAccessCondition(access: LeadRepositoryAccessDto): SQL | undefined {
   if (access.canManageAll) return undefined;
@@ -66,6 +67,46 @@ function isCampaignBusinessDay(date: Date, timeZone: string, allowSaturday: bool
   return weekday === 'Sat' ? allowSaturday : weekday === 'Sun' ? allowSunday : true;
 }
 
+function shiftCampaignDate(localDate: string, days: number): string {
+  const date = new Date(`${localDate}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function nextCampaignSendingDate(input: { date: string; timeZone: string; allowSaturday: boolean; allowSunday: boolean; respectHolidayCalendar: boolean; blockedDates: Set<string> }): string {
+  let date = input.date;
+  for (let attempt = 0; attempt < 370; attempt += 1) {
+    const midday = campaignLocalTimeAsUtc(date, '12:00', input.timeZone);
+    if (isCampaignBusinessDay(midday, input.timeZone, input.allowSaturday, input.allowSunday) && (!input.respectHolidayCalendar || !input.blockedDates.has(date))) return date;
+    date = shiftCampaignDate(date, 1);
+  }
+  return input.date;
+}
+
+function campaignLocalTimeAsUtc(localDate: string, localTime: string, timeZone: string): Date {
+  const [year, month, day] = localDate.split('-').map(Number);
+  const [hour, minute] = localTime.split(':').map(Number);
+  const localAsUtc = Date.UTC(year, month - 1, day, hour, minute);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(localAsUtc));
+  const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const observedAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  return new Date(localAsUtc - (observedAsUtc - localAsUtc));
+}
+
+function randomizedOutreachTimes(input: { campaignDraftId: string; profileId: string; localDate: string; startAt: Date; endAt: Date; count: number; minimumDelaySeconds: number }): Date[] {
+  if (input.count <= 0 || input.endAt <= input.startAt) return [];
+  const windowSeconds = (input.endAt.getTime() - input.startAt.getTime()) / 1000;
+  const count = Math.min(input.count, Math.max(1, Math.floor(windowSeconds / input.minimumDelaySeconds)));
+  const intervalSeconds = windowSeconds / count;
+  const jitterSeconds = Math.max(0, Math.min(intervalSeconds * 0.28, (intervalSeconds - input.minimumDelaySeconds) / 2));
+  return Array.from({ length: count }, (_, index) => {
+    const hash = createHash('sha256').update(`${input.campaignDraftId}:${input.profileId}:${input.localDate}:${index}`).digest();
+    const randomUnit = hash.readUInt32BE(0) / 0xffffffff;
+    const offsetSeconds = (index + 0.5) * intervalSeconds + (randomUnit * 2 - 1) * jitterSeconds;
+    return new Date(input.startAt.getTime() + offsetSeconds * 1000);
+  });
+}
+
 @Injectable()
 export class CampaignsRepository {
   private async hasReadyOutboundAssistant(organizationId: string, businessLineId: string, channelIds: string[], legacyAgentReady: boolean): Promise<boolean> {
@@ -74,7 +115,7 @@ export class CampaignsRepository {
       .where(and(eq(messagingChannels.organizationId, organizationId), eq(messagingChannels.businessLineId, businessLineId), inArray(messagingChannels.id, channelIds)));
     const profileIds = channels.flatMap((channel) => channel.profileId ? [channel.profileId] : []);
     const readyProfiles = profileIds.length ? await database.select({ id: assistantProfiles.id }).from(assistantProfiles)
-      .where(and(eq(assistantProfiles.organizationId, organizationId), eq(assistantProfiles.businessLineId, businessLineId), eq(assistantProfiles.direction, 'outbound'), or(eq(assistantProfiles.agentType, CAMPAIGN_REQUIRED_AGENT_TYPE), isNull(assistantProfiles.agentType)), eq(assistantProfiles.enabled, true), sql`length(trim(${assistantProfiles.systemPrompt})) >= 100`, inArray(assistantProfiles.id, profileIds))) : [];
+      .where(and(eq(assistantProfiles.organizationId, organizationId), eq(assistantProfiles.businessLineId, businessLineId), eq(assistantProfiles.direction, 'outbound'), or(eq(assistantProfiles.agentType, CAMPAIGN_REQUIRED_AGENT_TYPE), isNull(assistantProfiles.agentType)), eq(assistantProfiles.enabled, true), inArray(assistantProfiles.id, profileIds))) : [];
     const readyProfileIds = new Set(readyProfiles.map((profile) => profile.id));
     return channels.some((channel) => channel.isActive && channel.configured && channel.operationMode !== 'inbound' && (channel.profileId ? readyProfileIds.has(channel.profileId) : legacyAgentReady));
   }
@@ -139,7 +180,39 @@ export class CampaignsRepository {
       .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.aggregateId, input.campaignDraftId), eq(messagingChannels.businessLineId, draft.businessLineId), campaignLineAccessCondition(input.access)))
       .groupBy(messagingChannels.id, messagingChannels.displayName, messagingChannels.phoneNumber)
       .orderBy(messagingChannels.displayName, messagingChannels.phoneNumber);
-    return new CampaignPerformanceDto(input.campaignDraftId, rows.reduce((sum, row) => sum + row.total, 0), rows.map((row) => new CampaignChannelPerformanceDto(row.channelId, row.channelLabel, row.queued, row.processing, row.sent, row.delivered, row.replied, row.meetings, row.opportunitiesCreated, row.won, row.needsReview)));
+    const variantIndexExpression = sql<number>`(${outboxEvents.payload}->>'variantIndex')::int`;
+    const variantRows = await database.select({
+      variantIndex: variantIndexExpression,
+      assigned: sql<number>`count(*)::int`,
+      queued: sql<number>`count(*) filter (where ${outboxEvents.status} = ${CAMPAIGN_OUTBOX_STATUS.pending})::int`,
+      processing: sql<number>`count(*) filter (where ${outboxEvents.status} = ${CAMPAIGN_OUTBOX_STATUS.processing})::int`,
+      sent: sql<number>`count(*) filter (where ${messages.deliveryState} in (${attributableDeliveryStateSql}))::int`,
+      delivered: sql<number>`count(*) filter (where ${messages.deliveryState} in (${deliveredStateSql}))::int`,
+      replied: sql<number>`count(*) filter (where ${messages.deliveryState} in (${attributableDeliveryStateSql}) and exists (select 1 from ${messages} inbound where inbound.organization_id = ${outboxEvents.organizationId} and inbound.conversation_id = ${messages.conversationId} and inbound.direction = 'inbound' and inbound.occurred_at > ${messages.occurredAt}))::int`,
+    }).from(outboxEvents)
+      .innerJoin(messagingChannels, and(eq(messagingChannels.organizationId, outboxEvents.organizationId), sql`${messagingChannels.id}::text = ${outboxEvents.payload}->>'channelId'`))
+      .leftJoin(messages, and(eq(messages.organizationId, outboxEvents.organizationId), sql`${messages.idempotencyKey} = ${CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX} || ${input.campaignDraftId} || ':' || (${outboxEvents.payload}->>'leadId')`))
+      .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.aggregateId, input.campaignDraftId), eq(messagingChannels.businessLineId, draft.businessLineId), sql`${outboxEvents.payload}->>'variantIndex' is not null`, campaignLineAccessCondition(input.access)))
+      .groupBy(variantIndexExpression)
+      .orderBy(variantIndexExpression);
+    const sentDate = sql<string>`coalesce(${outboxEvents.payload}->'attributionSnapshot'->>'sentLocalDate', to_char(${outboxEvents.publishedAt} at time zone coalesce(${assistantProfiles.outreachTimeZone}, ${campaignDrafts.timeZone}), 'YYYY-MM-DD'))`;
+    const dailyRows = await database.select({
+      date: sentDate,
+      sent: sql<number>`count(*) filter (where ${messages.deliveryState} in (${attributableDeliveryStateSql}))::int`,
+      delivered: sql<number>`count(*) filter (where ${messages.deliveryState} in (${deliveredStateSql}))::int`,
+      replied: sql<number>`count(*) filter (where ${messages.deliveryState} in (${attributableDeliveryStateSql}) and exists (select 1 from ${messages} inbound where inbound.organization_id = ${outboxEvents.organizationId} and inbound.conversation_id = ${messages.conversationId} and inbound.direction = 'inbound' and inbound.occurred_at > ${messages.occurredAt}))::int`,
+      opportunitiesCreated: sql<number>`count(*) filter (where ${messages.deliveryState} in (${attributableDeliveryStateSql}) and ${opportunities.createdAt} > ${messages.occurredAt})::int`,
+      won: sql<number>`count(*) filter (where ${messages.deliveryState} in (${attributableDeliveryStateSql}) and ${opportunities.createdAt} > ${messages.occurredAt} and ${opportunities.stage} = ${CAMPAIGN_WON_OPPORTUNITY_STAGE})::int`,
+    }).from(outboxEvents)
+      .innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), eq(campaignDrafts.id, outboxEvents.aggregateId)))
+      .innerJoin(messagingChannels, and(eq(messagingChannels.organizationId, outboxEvents.organizationId), sql`${messagingChannels.id}::text = ${outboxEvents.payload}->>'channelId'`))
+      .leftJoin(assistantProfiles, and(eq(assistantProfiles.organizationId, outboxEvents.organizationId), sql`${assistantProfiles.id}::text = ${outboxEvents.payload}->>'assistantProfileId'`, eq(assistantProfiles.businessLineId, draft.businessLineId), eq(assistantProfiles.direction, 'outbound')))
+      .leftJoin(messages, and(eq(messages.organizationId, outboxEvents.organizationId), sql`${messages.idempotencyKey} = ${CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX} || ${input.campaignDraftId} || ':' || (${outboxEvents.payload}->>'leadId')`))
+      .leftJoin(opportunities, and(eq(opportunities.organizationId, outboxEvents.organizationId), sql`${opportunities.leadId}::text = ${outboxEvents.payload}->>'leadId'`))
+      .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.aggregateId, input.campaignDraftId), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.published), isNotNull(outboxEvents.publishedAt), eq(messagingChannels.businessLineId, draft.businessLineId), campaignLineAccessCondition(input.access)))
+      .groupBy(sentDate)
+      .orderBy(sentDate);
+    return new CampaignPerformanceDto(input.campaignDraftId, rows.reduce((sum, row) => sum + row.total, 0), rows.map((row) => new CampaignChannelPerformanceDto(row.channelId, row.channelLabel, row.queued, row.processing, row.sent, row.delivered, row.replied, row.meetings, row.opportunitiesCreated, row.won, row.needsReview)), variantRows.map((row) => new CampaignVariantPerformanceDto(row.variantIndex, row.assigned, row.queued, row.processing, row.sent, row.delivered, row.replied)), dailyRows.map((row) => new CampaignDailyPerformanceDto(row.date, row.sent, row.delivered, row.replied, row.opportunitiesCreated, row.won)));
   }
 
   async performanceLeads(input: CampaignLeadPerformanceRepositoryDto): Promise<CampaignLeadPerformancePageDto | null> {
@@ -152,10 +225,11 @@ export class CampaignsRepository {
       database.select({ total: count() }).from(outboxEvents)
         .innerJoin(messagingChannels, and(eq(messagingChannels.organizationId, outboxEvents.organizationId), sql`${messagingChannels.id}::text = ${outboxEvents.payload}->>'channelId'`))
         .innerJoin(leads, and(sql`${leads.id}::text = ${outboxEvents.payload}->>'leadId'`, eq(leads.organizationId, outboxEvents.organizationId))).where(where),
-      database.select({ leadId: leads.id, accountName: accounts.name, contactName: people.name, phone: people.phone, channelId: sql<string>`${outboxEvents.payload}->>'channelId'`, channelDisplayName: sql<string>`coalesce(${outboxEvents.payload}->>'channelDisplayName', ${messagingChannels.displayName})`, channelPhoneNumber: sql<string>`coalesce(${outboxEvents.payload}->>'channelPhoneNumber', ${messagingChannels.phoneNumber})`, outboxStatus: outboxEvents.status, deliveryState: messages.deliveryState, replied: sql<boolean>`${messages.deliveryState} in (${attributableDeliveryStateSql}) and exists (select 1 from ${messages} inbound where inbound.organization_id = ${outboxEvents.organizationId} and inbound.conversation_id = ${messages.conversationId} and inbound.direction = 'inbound' and inbound.occurred_at > ${messages.occurredAt})`, conversationId: conversations.id, opportunityStage: opportunities.stage, opportunityStageLabel: pipelineStages.name, opportunityCreatedAfterCampaign: sql<boolean>`${messages.deliveryState} in (${attributableDeliveryStateSql}) and coalesce(${opportunities.createdAt} > ${messages.occurredAt}, false)`, meetingAfterCampaign: sql<boolean>`${messages.deliveryState} in (${attributableDeliveryStateSql}) and coalesce(${opportunities.createdAt} > ${messages.occurredAt}, false) and exists (select 1 from ${activities} meeting where meeting.organization_id = ${opportunities.organizationId} and meeting.opportunity_id = ${opportunities.id} and meeting.type = ${CAMPAIGN_MEETING_ACTIVITY_TYPE} and meeting.occurred_at > ${messages.occurredAt})`, wonAfterCampaign: sql<boolean>`${messages.deliveryState} in (${attributableDeliveryStateSql}) and coalesce(${opportunities.createdAt} > ${messages.occurredAt}, false) and ${opportunities.stage} = ${CAMPAIGN_WON_OPPORTUNITY_STAGE}` })
+      database.select({ leadId: leads.id, accountName: accounts.name, contactName: people.name, phone: people.phone, segmentName: sql<string | null>`coalesce(${outboxEvents.payload}->'attributionSnapshot'->>'segmentName', ${accountSegments.name})`, marketSegment: sql<string | null>`coalesce(${outboxEvents.payload}->'attributionSnapshot'->>'marketSegment', ${accounts.marketSegment}::text)`, city: sql<string | null>`coalesce(${outboxEvents.payload}->'attributionSnapshot'->>'city', ${accounts.addressCity})`, state: sql<string | null>`coalesce(${outboxEvents.payload}->'attributionSnapshot'->>'state', ${accounts.addressState})`, variantIndex: sql<number | null>`nullif(${outboxEvents.payload}->>'variantIndex', '')::int`, firstMessageText: sql<string | null>`${outboxEvents.payload}->>'bodyText'`, sentAt: outboxEvents.publishedAt, channelId: sql<string>`${outboxEvents.payload}->>'channelId'`, channelDisplayName: sql<string>`coalesce(${outboxEvents.payload}->>'channelDisplayName', ${messagingChannels.displayName})`, channelPhoneNumber: sql<string>`coalesce(${outboxEvents.payload}->>'channelPhoneNumber', ${messagingChannels.phoneNumber})`, outboxStatus: outboxEvents.status, deliveryState: messages.deliveryState, replied: sql<boolean>`${messages.deliveryState} in (${attributableDeliveryStateSql}) and exists (select 1 from ${messages} inbound where inbound.organization_id = ${outboxEvents.organizationId} and inbound.conversation_id = ${messages.conversationId} and inbound.direction = 'inbound' and inbound.occurred_at > ${messages.occurredAt})`, conversationId: conversations.id, opportunityStage: opportunities.stage, opportunityStageLabel: pipelineStages.name, opportunityCreatedAfterCampaign: sql<boolean>`${messages.deliveryState} in (${attributableDeliveryStateSql}) and coalesce(${opportunities.createdAt} > ${messages.occurredAt}, false)`, meetingAfterCampaign: sql<boolean>`${messages.deliveryState} in (${attributableDeliveryStateSql}) and coalesce(${opportunities.createdAt} > ${messages.occurredAt}, false) and exists (select 1 from ${activities} meeting where meeting.organization_id = ${opportunities.organizationId} and meeting.opportunity_id = ${opportunities.id} and meeting.type = ${CAMPAIGN_MEETING_ACTIVITY_TYPE} and meeting.occurred_at > ${messages.occurredAt})`, wonAfterCampaign: sql<boolean>`${messages.deliveryState} in (${attributableDeliveryStateSql}) and coalesce(${opportunities.createdAt} > ${messages.occurredAt}, false) and ${opportunities.stage} = ${CAMPAIGN_WON_OPPORTUNITY_STAGE}` })
         .from(outboxEvents)
         .leftJoin(leads, and(sql`${leads.id}::text = ${outboxEvents.payload}->>'leadId'`, eq(leads.organizationId, outboxEvents.organizationId)))
         .leftJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
+        .leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId)))
         .leftJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.isPrimary, true)))
         .leftJoin(messages, and(eq(messages.organizationId, outboxEvents.organizationId), sql`${messages.idempotencyKey} = ${CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX} || ${input.campaignDraftId} || ':' || (${outboxEvents.payload}->>'leadId')`))
         .leftJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
@@ -166,7 +240,7 @@ export class CampaignsRepository {
         .where(where).orderBy(desc(outboxEvents.createdAt), desc(outboxEvents.id)).limit(input.query.limit).offset(input.query.offset),
     ]);
     const total = summary?.total ?? 0;
-    const data = rows.flatMap((row) => row.leadId && row.channelId ? [new CampaignLeadPerformanceItemDto(row.leadId, row.accountName ?? '', row.contactName, row.phone, row.channelId, `${row.channelDisplayName ?? ''} · ${row.channelPhoneNumber ?? ''}`.trim(), row.outboxStatus === CAMPAIGN_OUTBOX_STATUS.processing ? CAMPAIGN_OUTBOX_STATUS.pending : row.outboxStatus, row.outboxStatus === CAMPAIGN_OUTBOX_STATUS.processing, row.deliveryState, row.replied, row.conversationId, row.opportunityStage, row.opportunityStage === 'custom' ? row.opportunityStageLabel : null, row.opportunityCreatedAfterCampaign, row.meetingAfterCampaign, row.wonAfterCampaign)] : []);
+    const data = rows.flatMap((row) => row.leadId && row.channelId ? [new CampaignLeadPerformanceItemDto(row.leadId, row.accountName ?? '', row.contactName, row.phone, row.channelId, `${row.channelDisplayName ?? ''} · ${row.channelPhoneNumber ?? ''}`.trim(), row.outboxStatus === CAMPAIGN_OUTBOX_STATUS.processing ? CAMPAIGN_OUTBOX_STATUS.pending : row.outboxStatus, row.outboxStatus === CAMPAIGN_OUTBOX_STATUS.processing, row.deliveryState, row.replied, row.conversationId, row.opportunityStage, row.opportunityStage === 'custom' ? row.opportunityStageLabel : null, row.opportunityCreatedAfterCampaign, row.meetingAfterCampaign, row.wonAfterCampaign, row.sentAt?.toISOString() ?? null, row.variantIndex, row.firstMessageText, row.segmentName, row.marketSegment, row.city, row.state)] : []);
     return new CampaignLeadPerformancePageDto(input.campaignDraftId, data, { limit: input.query.limit, offset: input.query.offset, total, hasNextPage: input.query.offset + rows.length < total });
   }
 
@@ -189,7 +263,7 @@ export class CampaignsRepository {
     const conditions = and(
       eq(outboxEvents.organizationId, input.organizationId),
       eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT),
-      sql`${campaignDrafts.id}::text = ${outboxEvents.aggregateId}`,
+      eq(campaignDrafts.id, outboxEvents.aggregateId),
       eq(leads.organizationId, input.organizationId),
       eq(leads.businessLineId, messagingChannels.businessLineId),
       inArray(conversations.status, CAMPAIGN_PENDING_REPLY_CONVERSATION_STATUSES),
@@ -197,7 +271,7 @@ export class CampaignsRepository {
       campaignLineAccessCondition(input.access),
     );
     const [summary] = await database.select({ total: count() }).from(outboxEvents)
-      .innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), sql`${campaignDrafts.id}::text = ${outboxEvents.aggregateId}`))
+      .innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), eq(campaignDrafts.id, outboxEvents.aggregateId)))
       .innerJoin(messagingChannels, and(eq(messagingChannels.organizationId, outboxEvents.organizationId), sql`${messagingChannels.id}::text = ${outboxEvents.payload}->>'channelId'`))
       .innerJoin(leads, and(eq(leads.organizationId, outboxEvents.organizationId), sql`${leads.id}::text = ${outboxEvents.payload}->>'leadId'`))
       .innerJoin(messages, and(eq(messages.organizationId, outboxEvents.organizationId), sql`${messages.idempotencyKey} = ${CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX} || ${outboxEvents.aggregateId} || ':' || (${outboxEvents.payload}->>'leadId')`, eq(messages.direction, 'outbound')))
@@ -217,7 +291,7 @@ export class CampaignsRepository {
       replyPreview: sql<string | null>`(select nullif(left(coalesce(pending_inbound.body_text, pending_inbound.transcript_text, ''), 180), '') from ${messages} pending_inbound where pending_inbound.organization_id = ${outboxEvents.organizationId} and pending_inbound.conversation_id = ${conversations.id} and pending_inbound.direction = 'inbound' and pending_inbound.occurred_at > ${messages.occurredAt} and not exists (select 1 from ${messages} later_outbound where later_outbound.organization_id = pending_inbound.organization_id and later_outbound.conversation_id = pending_inbound.conversation_id and later_outbound.direction = 'outbound' and later_outbound.created_at > pending_inbound.created_at) order by pending_inbound.occurred_at desc, pending_inbound.created_at desc limit 1)`,
       repliedAt: sql<Date | null>`(select pending_inbound.occurred_at from ${messages} pending_inbound where pending_inbound.organization_id = ${outboxEvents.organizationId} and pending_inbound.conversation_id = ${conversations.id} and pending_inbound.direction = 'inbound' and pending_inbound.occurred_at > ${messages.occurredAt} and not exists (select 1 from ${messages} later_outbound where later_outbound.organization_id = pending_inbound.organization_id and later_outbound.conversation_id = pending_inbound.conversation_id and later_outbound.direction = 'outbound' and later_outbound.created_at > pending_inbound.created_at) order by pending_inbound.occurred_at desc, pending_inbound.created_at desc limit 1)`,
     }).from(outboxEvents)
-      .innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), sql`${campaignDrafts.id}::text = ${outboxEvents.aggregateId}`))
+      .innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), eq(campaignDrafts.id, outboxEvents.aggregateId)))
       .innerJoin(messagingChannels, and(eq(messagingChannels.organizationId, outboxEvents.organizationId), sql`${messagingChannels.id}::text = ${outboxEvents.payload}->>'channelId'`))
       .innerJoin(leads, and(eq(leads.organizationId, outboxEvents.organizationId), sql`${leads.id}::text = ${outboxEvents.payload}->>'leadId'`))
       .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
@@ -291,11 +365,24 @@ export class CampaignsRepository {
       const reservedDate = getLocalCampaignDateTime(now, assignedChannel.dailyLimitTimeZone).date;
       if (message) await transaction.update(messages).set({ deliveryState: 'failed', externalMessageId: null })
         .where(and(eq(messages.id, message.id), eq(messages.organizationId, input.organizationId)));
-      await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.pending, availableAt: now, publishedAt: null, lastErrorCode: null, payload: sql`jsonb_set(${outboxEvents.payload}, '{reservedDate}', to_jsonb(${reservedDate}::text), true)` })
+      await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.pending, availableAt: now, publishedAt: null, lastErrorCode: null, payload: sql`jsonb_set(jsonb_set(${outboxEvents.payload}, '{reservedDate}', to_jsonb(${reservedDate}::text), true), '{forceReschedule}', 'true'::jsonb, true)` })
         .where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.failed)));
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: CAMPAIGN_AUDIT.deliveryConfirmedNotSentRequeued, entityType: CAMPAIGN_AUDIT.entity, entityId: event.aggregateId, correlationId: input.correlationId, beforeState: { outboxEventId: event.id, deliveryState: message?.deliveryState ?? null }, afterState: { outboxEventId: event.id, leadId: payload.leadId, messageId: message?.id ?? null, status: CAMPAIGN_OUTBOX_STATUS.pending } });
       return new CampaignDeliveryRetryDto(event.id, CAMPAIGN_OUTBOX_STATUS.pending);
     });
+  }
+
+  async companyNamesForStart(input: CampaignStartCompanyNamesRepositoryDto): Promise<{ status: typeof campaignDrafts.$inferSelect.status; names: Array<{ leadId: string; accountName: string }> } | null> {
+    const [draft] = await database.select({ id: campaignDrafts.id, status: campaignDrafts.status, businessLineId: messagingChannels.businessLineId }).from(campaignDrafts)
+      .innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId)))
+      .where(and(eq(campaignDrafts.id, input.campaignDraftId), eq(campaignDrafts.organizationId, input.organizationId), campaignLineAccessCondition(input.access))).limit(1);
+    if (!draft?.businessLineId) return null;
+    const names = await database.select({ leadId: leads.id, accountName: accounts.name }).from(campaignDraftAudiences)
+      .innerJoin(leads, and(eq(leads.id, campaignDraftAudiences.leadId), eq(leads.organizationId, campaignDraftAudiences.organizationId)))
+      .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
+      .where(and(eq(campaignDraftAudiences.organizationId, input.organizationId), eq(campaignDraftAudiences.campaignDraftId, input.campaignDraftId), eq(leads.businessLineId, draft.businessLineId)))
+      .orderBy(leads.createdAt, leads.id);
+    return { status: draft.status, names };
   }
 
   async start(input: CampaignStartRepositoryDto): Promise<CampaignStartResultDto | 'not_found' | 'already_started' | 'not_ready' | 'ineligible' | 'quota_exceeded'> {
@@ -321,8 +408,8 @@ export class CampaignsRepository {
         .where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.agentKey, SDR_AGENT_KEY), draft.businessLineId ? or(eq(agentSettings.businessLineId, draft.businessLineId), isNull(agentSettings.businessLineId)) : isNull(agentSettings.businessLineId)))
         .orderBy(desc(sql`(${agentSettings.businessLineId} is not null)`)).limit(1);
       const profileIds = channels.flatMap((channel) => channel.outboundAssistantProfileId ? [channel.outboundAssistantProfileId] : []);
-      const readyProfiles = profileIds.length ? await transaction.select({ id: assistantProfiles.id, variants: assistantProfiles.firstContactMessageVariants }).from(assistantProfiles)
-        .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, draft.businessLineId), eq(assistantProfiles.direction, 'outbound'), or(eq(assistantProfiles.agentType, CAMPAIGN_REQUIRED_AGENT_TYPE), isNull(assistantProfiles.agentType)), eq(assistantProfiles.enabled, true), sql`length(trim(${assistantProfiles.systemPrompt})) >= 100`, inArray(assistantProfiles.id, profileIds))) : [];
+      const readyProfiles = profileIds.length ? await transaction.select({ id: assistantProfiles.id, variants: assistantProfiles.firstContactMessageVariants, updatedAt: assistantProfiles.updatedAt, windowStart: assistantProfiles.outreachWindowStart, windowEnd: assistantProfiles.outreachWindowEnd, timeZone: assistantProfiles.outreachTimeZone, dailyLimit: assistantProfiles.outreachDailyFirstContactLimit, allowSaturday: assistantProfiles.outreachAllowSaturday, allowSunday: assistantProfiles.outreachAllowSunday, respectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
+        .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, draft.businessLineId), eq(assistantProfiles.direction, 'outbound'), or(eq(assistantProfiles.agentType, CAMPAIGN_REQUIRED_AGENT_TYPE), isNull(assistantProfiles.agentType)), eq(assistantProfiles.enabled, true), inArray(assistantProfiles.id, profileIds))) : [];
       const readyProfileIds = new Set(readyProfiles.map((profile) => profile.id));
       const legacyAgentReady = Boolean(agent?.enabled && agent.systemPrompt.trim().length >= 100);
       channels = channels.filter((channel) => channel.outboundAssistantProfileId ? readyProfileIds.has(channel.outboundAssistantProfileId) : legacyAgentReady);
@@ -358,35 +445,133 @@ export class CampaignsRepository {
         const [reservedMessages] = await transaction.select({ total: count() }).from(outboxEvents)
           .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending), sql`${outboxEvents.payload}->>'channelId' = ${channel.id}`, sql`${outboxEvents.payload}->>'reservedDate' = ${reservedDate}`));
         const remaining = Math.max(0, channel.dailyMessageLimit - (usedMessages?.total ?? 0) - (reservedMessages?.total ?? 0));
-        if (remaining > 0) readyChannels.push({ id: channel.id, displayName: channel.displayName, phoneNumber: channel.phoneNumber, reservedDate, remaining });
+        readyChannels.push({ id: channel.id, displayName: channel.displayName, phoneNumber: channel.phoneNumber, reservedDate, remaining });
       }
-      if (readyChannels.length === 0) return 'quota_exceeded';
-      const assignments: Array<{ leadId: string; channelId: string; channelDisplayName: string; channelPhoneNumber: string; reservedDate: string; bodyText: string }> = [];
+      if (readyChannels.length === 0) return 'not_ready';
+      const assignments: Array<{ leadId: string; channelId: string; channelDisplayName: string; channelPhoneNumber: string; reservedDate: string; variantIndex: number | null; bodyText: string }> = [];
       const variantsByProfile = new Map(readyProfiles.map((profile) => [profile.id, profile.variants]));
-      const assignedCounts = new Map<string, number>();
+      const channelByLeadId = new Map<string, typeof readyChannels[number]>();
+      const leadsByChannel = new Map<string, typeof candidates>();
+      const channelAssignmentRemaining = new Map(readyChannels.map((channel) => [channel.id, channel.remaining]));
       let channelCursor = 0;
       for (const candidate of candidates) {
-        const channel = readyChannels[channelCursor % readyChannels.length];
+        let channel: typeof readyChannels[number] | undefined;
+        for (let offset = 0; offset < readyChannels.length; offset += 1) {
+          const index = (channelCursor + offset) % readyChannels.length;
+          const possible = readyChannels[index];
+          if ((channelAssignmentRemaining.get(possible.id) ?? 0) > 0) {
+            channel = possible;
+            channelCursor = (index + 1) % readyChannels.length;
+            channelAssignmentRemaining.set(possible.id, (channelAssignmentRemaining.get(possible.id) ?? 0) - 1);
+            break;
+          }
+        }
+        // Once today's capacity is assigned, keep the remaining audience queued on a channel for a later day.
+        if (!channel) {
+          const index = channelCursor % readyChannels.length;
+          channel = readyChannels[index];
+          channelCursor = (index + 1) % readyChannels.length;
+        }
+        channelByLeadId.set(candidate.leadId, channel);
+        leadsByChannel.set(channel.id, [...(leadsByChannel.get(channel.id) ?? []), candidate]);
+      }
+      const variantByLeadId = new Map<string, number | null>();
+      for (const [channelId, channelCandidates] of leadsByChannel) {
+        const profileId = lockedChannels.find((item) => item.id === channelId)?.outboundAssistantProfileId ?? null;
+        const variants = profileId ? variantsByProfile.get(profileId) ?? [] : [];
+        const randomizedCandidates = [...channelCandidates].sort((left, right) => {
+          const leftKey = createHash('sha256').update(`${draft.id}:${left.leadId}`).digest('hex');
+          const rightKey = createHash('sha256').update(`${draft.id}:${right.leadId}`).digest('hex');
+          return leftKey.localeCompare(rightKey) || left.leadId.localeCompare(right.leadId);
+        });
+        randomizedCandidates.forEach((candidate, index) => variantByLeadId.set(candidate.leadId, variants.length ? index % variants.length : null));
+      }
+      const preparedCompanyNameByLeadId = new Map(input.preparedCompanyNames.map((entry) => [entry.leadId, entry]));
+      for (const candidate of candidates) {
+        const channel = channelByLeadId.get(candidate.leadId);
+        if (!channel) return 'ineligible';
         const profileId = lockedChannels.find((item) => item.id === channel.id)?.outboundAssistantProfileId ?? null;
         const variants = profileId ? variantsByProfile.get(profileId) ?? [] : [];
-        const variantIndex = assignedCounts.get(channel.id) ?? 0;
-        assignedCounts.set(channel.id, variantIndex + 1);
-        const context = { firstName: candidate.personName, companyName: candidate.accountName, businessLine: draft.businessLineName ?? '' };
-        const selectedTemplate = variants.length ? variants[variantIndex % variants.length] : draft.openingMessage;
+        const variantIndex = variantByLeadId.get(candidate.leadId) ?? null;
+        const preparedCompanyName = preparedCompanyNameByLeadId.get(candidate.leadId);
+        const companyName = preparedCompanyName?.sourceName === candidate.accountName
+          && preparedCompanyName.shortName.length < candidate.accountName.length
+          && candidate.accountName.includes(preparedCompanyName.shortName)
+          ? preparedCompanyName.shortName
+          : candidate.accountName;
+        const context = { firstName: candidate.personName, companyName, businessLine: draft.businessLineName ?? '' };
+        const selectedTemplate = variantIndex !== null && variants[variantIndex] ? variants[variantIndex] : draft.openingMessage;
         const bodyText = renderAssistantMessageTemplate(selectedTemplate, context) || renderAssistantMessageTemplate(draft.openingMessage, context);
         if (!bodyText || bodyText.length > CAMPAIGN_DRAFT_LIMITS.openingMessage) return 'ineligible';
-        assignments.push({ leadId: candidate.leadId, channelId: channel.id, channelDisplayName: channel.displayName, channelPhoneNumber: channel.phoneNumber, reservedDate: channel.reservedDate, bodyText });
-        channelCursor += 1;
+        assignments.push({ leadId: candidate.leadId, channelId: channel.id, channelDisplayName: channel.displayName, channelPhoneNumber: channel.phoneNumber, reservedDate: channel.reservedDate, variantIndex, bodyText });
       }
-      const outboxRows = assignments.map((assignment, index) => ({
+      const profileById = new Map(readyProfiles.map((profile) => [profile.id, profile]));
+      const [nationalNoSendDates, organizationNoSendDates] = await Promise.all([
+        transaction.select({ date: campaignNationalHolidays.date }).from(campaignNationalHolidays).where(eq(campaignNationalHolidays.countryCode, 'BR')),
+        transaction.select({ date: campaignNoSendDates.date }).from(campaignNoSendDates).where(eq(campaignNoSendDates.organizationId, input.organizationId)),
+      ]);
+      const blockedCalendarDates = new Set([...nationalNoSendDates, ...organizationNoSendDates].map((date) => date.date));
+      const scheduledAtByLeadId = new Map<string, Date>();
+      const scheduleVersionByProfileId = new Map<string, number>();
+      const assignmentsByProfile = new Map<string, typeof assignments>();
+      let remainingCampaignDailyLimit = draft.dailyMessageLimit;
+      for (const assignment of assignments) {
+        const profileId = lockedChannels.find((channel) => channel.id === assignment.channelId)?.outboundAssistantProfileId ?? `legacy:${assignment.channelId}`;
+        assignmentsByProfile.set(profileId, [...(assignmentsByProfile.get(profileId) ?? []), assignment]);
+      }
+      for (const [profileId, profileAssignments] of assignmentsByProfile) {
+        const realProfileId = profileId.startsWith('legacy:') ? null : profileId;
+        const profile = realProfileId ? profileById.get(realProfileId) : undefined;
+        const scheduleTimeZone = profile?.timeZone ?? draft.timeZone;
+        const scheduleWindowStart = profile?.windowStart ?? draft.windowStart;
+        const scheduleWindowEnd = profile?.windowEnd ?? draft.windowEnd;
+        const scheduleDate = getLocalCampaignDateTime(now, scheduleTimeZone).date;
+        const respectHolidayCalendar = profile?.respectHolidayCalendar ?? draft.respectHolidayCalendar;
+        const firstAvailableDate = nextCampaignSendingDate({ date: scheduleDate, timeZone: scheduleTimeZone, allowSaturday: profile?.allowSaturday ?? draft.allowSaturday, allowSunday: profile?.allowSunday ?? draft.allowSunday, respectHolidayCalendar, blockedDates: blockedCalendarDates });
+        const windowStartAt = campaignLocalTimeAsUtc(firstAvailableDate, scheduleWindowStart, scheduleTimeZone);
+        const firstDayStartAt = firstAvailableDate === scheduleDate && now > windowStartAt ? now : windowStartAt;
+        const firstDayEndAt = campaignLocalTimeAsUtc(firstAvailableDate, scheduleWindowEnd, scheduleTimeZone);
+        const profileUsage = profile ? await transaction.select({ total: count() }).from(outboxEvents)
+          .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), sql`${outboxEvents.payload}->>'assistantProfileId' = ${profile.id}`, or(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.processing), and(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.published), sql`(${outboxEvents.publishedAt} at time zone ${profile.timeZone})::date = ${scheduleDate}`)))) : [];
+        const remainingForProfile = profile ? Math.max(0, profile.dailyLimit - (profileUsage[0]?.total ?? 0)) : draft.dailyMessageLimit;
+        const channelRemaining = new Map(readyChannels.map((channel) => [channel.id, channel.remaining]));
+        const randomizedAssignments = [...profileAssignments].sort((left, right) => {
+          const leftKey = createHash('sha256').update(`${draft.id}:${profileId}:${scheduleDate}:${left.leadId}`).digest('hex');
+          const rightKey = createHash('sha256').update(`${draft.id}:${profileId}:${scheduleDate}:${right.leadId}`).digest('hex');
+          return leftKey.localeCompare(rightKey) || left.leadId.localeCompare(right.leadId);
+        });
+        const availableToday = Math.min(remainingForProfile, remainingCampaignDailyLimit, [...channelRemaining.values()].reduce((sum, remaining) => sum + remaining, 0));
+        const todayAssignments: typeof assignments = [];
+        for (const assignment of randomizedAssignments) {
+          if (todayAssignments.length >= availableToday) break;
+          const remaining = channelRemaining.get(assignment.channelId) ?? 0;
+          if (remaining <= 0) continue;
+          todayAssignments.push(assignment);
+          channelRemaining.set(assignment.channelId, remaining - 1);
+        }
+        const times = randomizedOutreachTimes({ campaignDraftId: draft.id, profileId, localDate: scheduleDate, startAt: firstDayStartAt, endAt: firstDayEndAt, count: todayAssignments.length, minimumDelaySeconds: draft.minimumDelaySeconds });
+        todayAssignments.slice(0, times.length).forEach((assignment, index) => scheduledAtByLeadId.set(assignment.leadId, times[index]));
+        remainingCampaignDailyLimit = Math.max(0, remainingCampaignDailyLimit - Math.min(todayAssignments.length, times.length));
+        const nextAvailableDate = nextCampaignSendingDate({ date: shiftCampaignDate(firstAvailableDate, 1), timeZone: scheduleTimeZone, allowSaturday: profile?.allowSaturday ?? draft.allowSaturday, allowSunday: profile?.allowSunday ?? draft.allowSunday, respectHolidayCalendar, blockedDates: blockedCalendarDates });
+        const nextWindowStart = campaignLocalTimeAsUtc(nextAvailableDate, scheduleWindowStart, scheduleTimeZone);
+        randomizedAssignments.filter((assignment) => !scheduledAtByLeadId.has(assignment.leadId)).forEach((assignment) => scheduledAtByLeadId.set(assignment.leadId, nextWindowStart));
+        if (profile) scheduleVersionByProfileId.set(profile.id, profile.updatedAt.getTime());
+      }
+      const outboxRows = assignments.map((assignment) => {
+        const channel = lockedChannels.find((item) => item.id === assignment.channelId);
+        const profileId = channel?.outboundAssistantProfileId ?? null;
+        const availableAt = scheduledAtByLeadId.get(assignment.leadId) ?? now;
+        const scheduleTimeZone = profileId ? profileById.get(profileId)?.timeZone ?? draft.timeZone : draft.timeZone;
+        return {
         organizationId: input.organizationId,
         eventType: CAMPAIGN_OUTREACH_EVENT,
         aggregateType: CAMPAIGN_AUDIT.entity,
         aggregateId: draft.id,
         idempotencyKey: `${CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX}${draft.id}:${assignment.leadId}`,
-        payload: { organizationId: input.organizationId, actorUserId: input.actorUserId, campaignDraftId: draft.id, channelId: assignment.channelId, channelDisplayName: assignment.channelDisplayName, channelPhoneNumber: assignment.channelPhoneNumber, leadId: assignment.leadId, reservedDate: assignment.reservedDate, assistantProfileId: lockedChannels.find((channel) => channel.id === assignment.channelId)?.outboundAssistantProfileId ?? null, bodyText: assignment.bodyText },
-        availableAt: new Date(now.getTime() + index * draft.minimumDelaySeconds * 1000),
-      }));
+        payload: { organizationId: input.organizationId, actorUserId: input.actorUserId, campaignDraftId: draft.id, channelId: assignment.channelId, channelDisplayName: assignment.channelDisplayName, channelPhoneNumber: assignment.channelPhoneNumber, leadId: assignment.leadId, reservedDate: getLocalCampaignDateTime(availableAt, channel?.dailyLimitTimeZone ?? draft.timeZone).date, assistantProfileId: profileId, variantIndex: assignment.variantIndex, bodyText: assignment.bodyText, scheduleDate: getLocalCampaignDateTime(now, scheduleTimeZone).date, scheduleStartedAt: now.toISOString(), scheduleProfileVersion: profileId ? scheduleVersionByProfileId.get(profileId) ?? null : null },
+        availableAt,
+      };
+      });
       await transaction.update(leads).set({ status: LEAD_STATUS.queued, updatedAt: now })
         .where(and(eq(leads.organizationId, input.organizationId), inArray(leads.id, assignments.map((assignment) => assignment.leadId)), eq(leads.status, LEAD_STATUS.ready)));
       await transaction.insert(leadStatusHistory).values(assignments.map((assignment) => ({ organizationId: input.organizationId, leadId: assignment.leadId, fromStatus: LEAD_STATUS.ready, toStatus: LEAD_STATUS.queued, changedByUserId: input.actorUserId })));
@@ -411,7 +596,7 @@ export class CampaignsRepository {
       if (!updated) return 'invalid_state';
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: AUDIT_ACTOR_TYPE.user, action: input.toStatus === CAMPAIGN_DRAFT_STATUS.paused ? 'campaign.paused' : 'campaign.resumed', entityType: CAMPAIGN_AUDIT.entity, entityId: updated.id, correlationId: input.correlationId, beforeState: { status: input.fromStatus }, afterState: { status: updated.status } });
       if (input.toStatus === CAMPAIGN_DRAFT_STATUS.active) {
-        await transaction.update(outboxEvents).set({ availableAt: now }).where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.aggregateId, updated.id), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending)));
+        await transaction.update(outboxEvents).set({ payload: sql`jsonb_set(${outboxEvents.payload}, '{forceReschedule}', 'true'::jsonb, true)` }).where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.aggregateId, updated.id), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending)));
       }
       return new CampaignStatusChangeDto(updated.id, updated.status);
     });
@@ -421,9 +606,16 @@ export class CampaignsRepository {
     return database.transaction(async (transaction) => {
       await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.failed, lastErrorCode: CAMPAIGN_OUTREACH_REVIEW_CODE })
         .where(and(eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.processing), sql`${outboxEvents.availableAt} <= now()`));
+      const scheduleDateAtNow = sql`to_char(now() at time zone coalesce(${assistantProfiles.outreachTimeZone}, ${campaignDrafts.timeZone}), 'YYYY-MM-DD')`;
+      const profileVersionAtNow = sql`floor(extract(epoch from ${assistantProfiles.updatedAt}) * 1000)::bigint::text`;
+      const scheduleNeedsRefreshExpression = or(sql`${outboxEvents.payload}->>'forceReschedule' = 'true'`, sql`${outboxEvents.payload}->>'scheduleDate' is distinct from ${scheduleDateAtNow}`, sql`${assistantProfiles.id} is not null and ${outboxEvents.payload}->>'scheduleProfileVersion' is distinct from ${profileVersionAtNow}`);
       const [event] = await transaction.select({ id: outboxEvents.id, organizationId: outboxEvents.organizationId, payload: outboxEvents.payload })
-        .from(outboxEvents).where(and(eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending), sql`${outboxEvents.availableAt} <= now()`))
-        .orderBy(outboxEvents.availableAt, outboxEvents.createdAt).for('update', { skipLocked: true }).limit(1);
+        .from(outboxEvents)
+        .innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), eq(campaignDrafts.id, outboxEvents.aggregateId)))
+        .leftJoin(messagingChannels, and(eq(messagingChannels.organizationId, outboxEvents.organizationId), sql`${messagingChannels.id}::text = ${outboxEvents.payload}->>'channelId'`))
+        .leftJoin(assistantProfiles, and(eq(assistantProfiles.organizationId, outboxEvents.organizationId), eq(assistantProfiles.id, messagingChannels.outboundAssistantProfileId), eq(assistantProfiles.businessLineId, messagingChannels.businessLineId), eq(assistantProfiles.direction, 'outbound')))
+        .where(and(eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending), or(sql`${outboxEvents.availableAt} <= now()`, and(eq(campaignDrafts.status, CAMPAIGN_DRAFT_STATUS.active), scheduleNeedsRefreshExpression))))
+        .orderBy(outboxEvents.availableAt, outboxEvents.createdAt).for('update', { of: outboxEvents, skipLocked: true }).limit(1);
       if (!event) return null;
       const parsedPayload = campaignOutreachPayloadSchema.safeParse(event.payload);
       if (!parsedPayload.success || parsedPayload.data.organizationId !== event.organizationId) {
@@ -432,7 +624,7 @@ export class CampaignsRepository {
       }
       const { actorUserId, campaignDraftId, channelId, leadId } = parsedPayload.data;
       const bodyText = parsedPayload.data.bodyText ?? '';
-      const [draft] = await transaction.select({ openingMessage: campaignDrafts.openingMessage, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, allowSaturday: campaignDrafts.allowSaturday, allowSunday: campaignDrafts.allowSunday, respectHolidayCalendar: campaignDrafts.respectHolidayCalendar, status: campaignDrafts.status, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status })
+      const [draft] = await transaction.select({ openingMessage: campaignDrafts.openingMessage, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, dailyMessageLimit: campaignDrafts.dailyMessageLimit, minimumDelaySeconds: campaignDrafts.minimumDelaySeconds, allowSaturday: campaignDrafts.allowSaturday, allowSunday: campaignDrafts.allowSunday, respectHolidayCalendar: campaignDrafts.respectHolidayCalendar, status: campaignDrafts.status, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status })
         .from(campaignDrafts).innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId))).leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(campaignDrafts.id, campaignDraftId), eq(campaignDrafts.organizationId, event.organizationId))).for('update', { of: campaignDrafts }).limit(1);
       if (!draft) {
@@ -458,6 +650,10 @@ export class CampaignsRepository {
       }
       const [channel] = await transaction.select({ id: messagingChannels.id, businessLineId: messagingChannels.businessLineId, operationMode: messagingChannels.operationMode, campaignReplyAssistantProfileId: messagingChannels.campaignReplyAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, dailyMessageLimit: messagingChannels.dailyMessageLimit, dailyLimitTimeZone: messagingChannels.dailyLimitTimeZone, isActive: messagingChannels.isActive, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag })
         .from(messagingChannels).where(and(eq(messagingChannels.id, channelId), eq(messagingChannels.organizationId, event.organizationId))).for('update').limit(1);
+      if (channel && parsedPayload.data.assistantProfileId !== (channel.outboundAssistantProfileId ?? null)) {
+        await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.failed, lastErrorCode: CAMPAIGN_OUTREACH_REVIEW_CODE }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId)));
+        return null;
+      }
       const [actor] = await transaction.select({ role: authMember.role }).from(authMember)
         .where(and(eq(authMember.organizationId, event.organizationId), eq(authMember.userId, actorUserId))).limit(1);
       const actorCanManageAll = actor ? hasOrganizationRole(actor.role, ORGANIZATION_MANAGEMENT_ROLES) : false;
@@ -465,12 +661,12 @@ export class CampaignsRepository {
         .innerJoin(authMember, and(eq(authMember.id, businessLineMembers.memberId), eq(authMember.organizationId, businessLineMembers.organizationId)))
         .where(and(eq(businessLineMembers.organizationId, event.organizationId), eq(businessLineMembers.businessLineId, draft.businessLineId), eq(authMember.userId, actorUserId))).limit(1)).length > 0;
       const actorAuthorized = Boolean(actor && hasOrganizationRole(actor.role, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES) && actorHasLineMembership);
-      const [profile] = channel?.outboundAssistantProfileId ? await transaction.select({ id: assistantProfiles.id, agentType: assistantProfiles.agentType, enabled: assistantProfiles.enabled, systemPrompt: assistantProfiles.systemPrompt, windowStart: assistantProfiles.outreachWindowStart, windowEnd: assistantProfiles.outreachWindowEnd, timeZone: assistantProfiles.outreachTimeZone, dailyLimit: assistantProfiles.outreachDailyFirstContactLimit, allowSaturday: assistantProfiles.outreachAllowSaturday, allowSunday: assistantProfiles.outreachAllowSunday, respectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
+      const [profile] = channel?.outboundAssistantProfileId ? await transaction.select({ id: assistantProfiles.id, updatedAt: assistantProfiles.updatedAt, agentType: assistantProfiles.agentType, enabled: assistantProfiles.enabled, systemPrompt: assistantProfiles.systemPrompt, windowStart: assistantProfiles.outreachWindowStart, windowEnd: assistantProfiles.outreachWindowEnd, timeZone: assistantProfiles.outreachTimeZone, dailyLimit: assistantProfiles.outreachDailyFirstContactLimit, allowSaturday: assistantProfiles.outreachAllowSaturday, allowSunday: assistantProfiles.outreachAllowSunday, respectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
         .where(and(eq(assistantProfiles.id, channel.outboundAssistantProfileId), eq(assistantProfiles.organizationId, event.organizationId), eq(assistantProfiles.businessLineId, draft.businessLineId), eq(assistantProfiles.direction, 'outbound'))).for('update').limit(1) : [];
       const [agent] = !channel?.outboundAssistantProfileId ? await transaction.select({ enabled: agentSettings.enabled, systemPrompt: agentSettings.systemPrompt }).from(agentSettings)
         .where(and(eq(agentSettings.organizationId, event.organizationId), eq(agentSettings.agentKey, SDR_AGENT_KEY), or(eq(agentSettings.businessLineId, draft.businessLineId), isNull(agentSettings.businessLineId))))
         .orderBy(desc(sql`(${agentSettings.businessLineId} is not null)`)).limit(1) : [];
-      const assistantReady = channel?.outboundAssistantProfileId ? Boolean((profile?.agentType === CAMPAIGN_REQUIRED_AGENT_TYPE || profile?.agentType === null) && profile.enabled && profile.systemPrompt.trim().length >= 100) : Boolean(agent?.enabled && agent.systemPrompt.trim().length >= 100);
+      const assistantReady = channel?.outboundAssistantProfileId ? Boolean((profile?.agentType === CAMPAIGN_REQUIRED_AGENT_TYPE || profile?.agentType === null) && profile.enabled) : Boolean(agent?.enabled && agent.systemPrompt.trim().length >= 100);
       const externalConversationId = `campaign:${campaignDraftId}:${leadId}`;
       await transaction.select({ id: leads.id }).from(leads)
         .where(and(eq(leads.id, leadId), eq(leads.organizationId, event.organizationId), eq(leads.businessLineId, draft.businessLineId)))
@@ -504,9 +700,91 @@ export class CampaignsRepository {
         .where(and(eq(messages.organizationId, event.organizationId), eq(conversations.channelId, channelId), eq(messages.direction, CHANNEL_QUOTA_COUNTED_DIRECTION), sql`${messages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE}`, sql`(${messages.occurredAt} at time zone ${channel.dailyLimitTimeZone})::date = ${channelLocal.date}`));
       const [profileUsage] = profile ? await transaction.select({ total: count() }).from(outboxEvents)
         .where(and(eq(outboxEvents.organizationId, event.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), or(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.processing), and(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.published), sql`(${outboxEvents.publishedAt} at time zone ${profile.timeZone})::date = ${local.date}`)), sql`${outboxEvents.payload}->>'assistantProfileId' = ${profile.id}`)) : [];
-      if (!isCampaignBusinessDay(now, profile?.timeZone ?? draft.timeZone, profile?.allowSaturday ?? draft.allowSaturday, profile?.allowSunday ?? draft.allowSunday) || !channelIsOpen || local.time < (profile?.windowStart ?? draft.windowStart) || local.time >= (profile?.windowEnd ?? draft.windowEnd) || ((profile?.respectHolidayCalendar ?? draft.respectHolidayCalendar) && (nationalHoliday || organizationNoSendDate)) || (used?.total ?? 0) >= channel.dailyMessageLimit || (profile && (profileUsage?.total ?? 0) >= profile.dailyLimit)) {
+      const [campaignUsage] = await transaction.select({ total: count() }).from(outboxEvents)
+        .where(and(eq(outboxEvents.organizationId, event.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.aggregateId, campaignDraftId), or(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.processing), and(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.published), sql`(${outboxEvents.publishedAt} at time zone ${profile?.timeZone ?? draft.timeZone})::date = ${local.date}`))));
+      const profileVersion = profile?.updatedAt.getTime() ?? null;
+      const scheduleNeedsRefresh = parsedPayload.data.forceReschedule === true || parsedPayload.data.scheduleDate !== local.date || (profile && parsedPayload.data.scheduleProfileVersion !== profileVersion);
+      if (scheduleNeedsRefresh) {
+        const pendingRows = await transaction.select({ id: outboxEvents.id, payload: outboxEvents.payload, channelId: messagingChannels.id, channelDailyLimit: messagingChannels.dailyMessageLimit, channelTimeZone: messagingChannels.dailyLimitTimeZone })
+          .from(outboxEvents)
+          .innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), eq(campaignDrafts.id, outboxEvents.aggregateId), eq(campaignDrafts.status, CAMPAIGN_DRAFT_STATUS.active)))
+          .innerJoin(messagingChannels, and(eq(messagingChannels.organizationId, outboxEvents.organizationId), sql`${messagingChannels.id}::text = ${outboxEvents.payload}->>'channelId'`))
+          .where(and(eq(outboxEvents.organizationId, event.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.aggregateId, campaignDraftId), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending), profile ? sql`${outboxEvents.payload}->>'assistantProfileId' = ${profile.id}` : sql`${outboxEvents.payload}->>'assistantProfileId' is null and ${outboxEvents.payload}->>'channelId' = ${channelId}`));
+        const channelUsageById = new Map<string, number>();
+        const channelLimitById = new Map<string, number>();
+        for (const pendingRow of pendingRows) {
+          if (channelUsageById.has(pendingRow.channelId)) continue;
+          const channelLocalDate = getLocalCampaignDateTime(now, pendingRow.channelTimeZone).date;
+          const [channelUsage] = await transaction.select({ total: count() }).from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
+            .where(and(eq(messages.organizationId, event.organizationId), eq(conversations.channelId, pendingRow.channelId), eq(messages.direction, CHANNEL_QUOTA_COUNTED_DIRECTION), sql`${messages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE}`, sql`(${messages.occurredAt} at time zone ${pendingRow.channelTimeZone})::date = ${channelLocalDate}`));
+          channelUsageById.set(pendingRow.channelId, channelUsage?.total ?? 0);
+          channelLimitById.set(pendingRow.channelId, pendingRow.channelDailyLimit);
+        }
+        const pendingByRandomOrder = pendingRows.flatMap((pendingRow) => {
+          const parsed = campaignOutreachPayloadSchema.safeParse(pendingRow.payload);
+          return parsed.success ? [{ ...pendingRow, parsed: parsed.data }] : [];
+        }).sort((left, right) => {
+          const leftKey = createHash('sha256').update(`${campaignDraftId}:${profile?.id ?? channelId}:${local.date}:${left.parsed.leadId}`).digest('hex');
+          const rightKey = createHash('sha256').update(`${campaignDraftId}:${profile?.id ?? channelId}:${local.date}:${right.parsed.leadId}`).digest('hex');
+          return leftKey.localeCompare(rightKey) || left.parsed.leadId.localeCompare(right.parsed.leadId);
+        });
+        const profileRemaining = profile ? Math.max(0, profile.dailyLimit - (profileUsage?.total ?? 0)) : draft.dailyMessageLimit;
+        const campaignRemaining = Math.max(0, draft.dailyMessageLimit - (campaignUsage?.total ?? 0));
+        const channelRemaining = [...channelUsageById.entries()].reduce((sum, [id, usedCount]) => sum + Math.max(0, (channelLimitById.get(id) ?? 0) - usedCount), 0);
+        const todayCapacity = Math.min(pendingByRandomOrder.length, profileRemaining, campaignRemaining, channelRemaining);
+        const todayRows: typeof pendingByRandomOrder = [];
+        const channelRemainingById = new Map([...channelUsageById.entries()].map(([id, usedCount]) => [id, Math.max(0, (channelLimitById.get(id) ?? 0) - usedCount)]));
+        for (const pendingRow of pendingByRandomOrder) {
+          if (todayRows.length >= todayCapacity) break;
+          const remaining = channelRemainingById.get(pendingRow.channelId) ?? 0;
+          if (remaining <= 0) continue;
+          todayRows.push(pendingRow);
+          channelRemainingById.set(pendingRow.channelId, remaining - 1);
+        }
+        const scheduleTimeZone = profile?.timeZone ?? draft.timeZone;
+        const scheduleWindowStart = profile?.windowStart ?? draft.windowStart;
+        const scheduleWindowEnd = profile?.windowEnd ?? draft.windowEnd;
+        const [nationalDates, organizationDates] = await Promise.all([
+          transaction.select({ date: campaignNationalHolidays.date }).from(campaignNationalHolidays).where(eq(campaignNationalHolidays.countryCode, 'BR')),
+          transaction.select({ date: campaignNoSendDates.date }).from(campaignNoSendDates).where(eq(campaignNoSendDates.organizationId, event.organizationId)),
+        ]);
+        const blockedDates = new Set([...nationalDates, ...organizationDates].map((holiday) => holiday.date));
+        const respectHolidayCalendar = profile?.respectHolidayCalendar ?? draft.respectHolidayCalendar;
+        const scheduleStartDate = nextCampaignSendingDate({ date: local.date, timeZone: scheduleTimeZone, allowSaturday: profile?.allowSaturday ?? draft.allowSaturday, allowSunday: profile?.allowSunday ?? draft.allowSunday, respectHolidayCalendar, blockedDates });
+        const todayWindowStart = campaignLocalTimeAsUtc(scheduleStartDate, scheduleWindowStart, scheduleTimeZone);
+        const startAt = scheduleStartDate === local.date && now > todayWindowStart ? now : todayWindowStart;
+        const endAt = campaignLocalTimeAsUtc(scheduleStartDate, scheduleWindowEnd, scheduleTimeZone);
+        const times = randomizedOutreachTimes({ campaignDraftId, profileId: profile?.id ?? channelId, localDate: local.date, startAt, endAt, count: todayRows.length, minimumDelaySeconds: draft.minimumDelaySeconds });
+        const targetByEventId = new Map<string, Date>();
+        todayRows.slice(0, times.length).forEach((pendingRow, index) => targetByEventId.set(pendingRow.id, times[index]));
+        const nextScheduleDate = nextCampaignSendingDate({ date: shiftCampaignDate(scheduleStartDate, 1), timeZone: scheduleTimeZone, allowSaturday: profile?.allowSaturday ?? draft.allowSaturday, allowSunday: profile?.allowSunday ?? draft.allowSunday, respectHolidayCalendar, blockedDates });
+        const nextDayAt = campaignLocalTimeAsUtc(nextScheduleDate, scheduleWindowStart, scheduleTimeZone);
+        for (const pendingRow of pendingByRandomOrder) {
+          const targetAt = targetByEventId.get(pendingRow.id) ?? nextDayAt;
+          const { forceReschedule: _forceReschedule, sendStartedAt: _sendStartedAt, ...schedulePayload } = pendingRow.parsed;
+          const updatedPayload = { ...schedulePayload, reservedDate: getLocalCampaignDateTime(targetAt, pendingRow.channelTimeZone).date, scheduleDate: local.date, scheduleStartedAt: startAt.toISOString(), scheduleProfileVersion: profileVersion };
+          await transaction.update(outboxEvents).set({ availableAt: targetAt, payload: updatedPayload })
+            .where(and(eq(outboxEvents.id, pendingRow.id), eq(outboxEvents.organizationId, event.organizationId), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending)));
+        }
+        return null;
+      }
+      if (!isCampaignBusinessDay(now, profile?.timeZone ?? draft.timeZone, profile?.allowSaturday ?? draft.allowSaturday, profile?.allowSunday ?? draft.allowSunday) || !channelIsOpen || local.time < (profile?.windowStart ?? draft.windowStart) || local.time >= (profile?.windowEnd ?? draft.windowEnd) || ((profile?.respectHolidayCalendar ?? draft.respectHolidayCalendar) && (nationalHoliday || organizationNoSendDate)) || (used?.total ?? 0) >= channel.dailyMessageLimit || (profile && (profileUsage?.total ?? 0) >= profile.dailyLimit) || (campaignUsage?.total ?? 0) >= draft.dailyMessageLimit) {
         await transaction.update(outboxEvents).set({ availableAt: new Date(now.getTime() + 5 * 60_000) }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId)));
         return null;
+      }
+      const spacingScope = profile
+        ? sql`${outboxEvents.payload}->>'assistantProfileId' = ${profile.id}`
+        : sql`${outboxEvents.payload}->>'assistantProfileId' is null and ${outboxEvents.payload}->>'channelId' = ${channelId}`;
+      const [lastAttempt] = await transaction.select({ occurredAt: sql<Date | null>`coalesce(${outboxEvents.publishedAt}, nullif(${outboxEvents.payload}->>'sendStartedAt', '')::timestamptz)`, minimumDelaySeconds: campaignDrafts.minimumDelaySeconds })
+        .from(outboxEvents).innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), eq(campaignDrafts.id, outboxEvents.aggregateId)))
+        .where(and(eq(outboxEvents.organizationId, event.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), ne(outboxEvents.id, event.id), spacingScope, inArray(outboxEvents.status, [CAMPAIGN_OUTBOX_STATUS.processing, CAMPAIGN_OUTBOX_STATUS.published, CAMPAIGN_OUTBOX_STATUS.failed]), sql`coalesce(${outboxEvents.publishedAt}, nullif(${outboxEvents.payload}->>'sendStartedAt', '')::timestamptz) is not null`))
+        .orderBy(desc(sql`coalesce(${outboxEvents.publishedAt}, nullif(${outboxEvents.payload}->>'sendStartedAt', '')::timestamptz)`)).limit(1);
+      if (lastAttempt?.occurredAt) {
+        const nextAllowedAt = new Date(lastAttempt.occurredAt.getTime() + Math.max(draft.minimumDelaySeconds, lastAttempt.minimumDelaySeconds) * 1000);
+        if (nextAllowedAt > now) {
+          await transaction.update(outboxEvents).set({ availableAt: nextAllowedAt }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId)));
+          return null;
+        }
       }
       if (channel.provider !== 'evolution' && channel.provider !== 'whatsapp_cloud_api') {
         await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.failed, lastErrorCode: CAMPAIGN_OUTREACH_REVIEW_CODE }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId)));
@@ -546,13 +824,118 @@ export class CampaignsRepository {
     });
   }
 
+  async revalidateOutreachBeforeSend(input: { organizationId: string; actorUserId: string; channelId: string; leadId: string; campaignDraftId: string; recipientPhone: string }): Promise<'authorized' | 'deferred' | 'blocked'> {
+    return database.transaction(async (transaction) => {
+      const [draft] = await transaction.select({ status: campaignDrafts.status, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, minimumDelaySeconds: campaignDrafts.minimumDelaySeconds, dailyMessageLimit: campaignDrafts.dailyMessageLimit, windowStart: campaignDrafts.windowStart, windowEnd: campaignDrafts.windowEnd, timeZone: campaignDrafts.timeZone, allowSaturday: campaignDrafts.allowSaturday, allowSunday: campaignDrafts.allowSunday, respectHolidayCalendar: campaignDrafts.respectHolidayCalendar })
+        .from(campaignDrafts).innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId)))
+        .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
+        .where(and(eq(campaignDrafts.id, input.campaignDraftId), eq(campaignDrafts.organizationId, input.organizationId))).limit(1);
+      if (!draft?.businessLineId || draft.status !== CAMPAIGN_DRAFT_STATUS.active || draft.businessLineStatus !== 'active') return 'blocked';
+      const [channel] = await transaction.select({ id: messagingChannels.id, operationMode: messagingChannels.operationMode, isActive: messagingChannels.isActive, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, dailyMessageLimit: messagingChannels.dailyMessageLimit, dailyLimitTimeZone: messagingChannels.dailyLimitTimeZone })
+        .from(messagingChannels).where(and(eq(messagingChannels.id, input.channelId), eq(messagingChannels.organizationId, input.organizationId), eq(messagingChannels.businessLineId, draft.businessLineId))).for('update').limit(1);
+      if (!channel?.isActive || channel.operationMode === 'inbound') return 'blocked';
+      const [actor] = await transaction.select({ id: authMember.id, role: authMember.role }).from(authMember)
+        .where(and(eq(authMember.organizationId, input.organizationId), eq(authMember.userId, input.actorUserId))).limit(1);
+      if (!actor || !hasOrganizationRole(actor.role, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES)) return 'blocked';
+      const actorCanManageAll = hasOrganizationRole(actor.role, ORGANIZATION_MANAGEMENT_ROLES);
+      if (!actorCanManageAll && (await transaction.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers)
+        .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, draft.businessLineId), eq(businessLineMembers.memberId, actor.id))).limit(1)).length === 0) return 'blocked';
+      const [profile] = channel.outboundAssistantProfileId ? await transaction.select({ enabled: assistantProfiles.enabled, agentType: assistantProfiles.agentType, dailyLimit: assistantProfiles.outreachDailyFirstContactLimit, windowStart: assistantProfiles.outreachWindowStart, windowEnd: assistantProfiles.outreachWindowEnd, timeZone: assistantProfiles.outreachTimeZone, allowSaturday: assistantProfiles.outreachAllowSaturday, allowSunday: assistantProfiles.outreachAllowSunday, respectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
+        .where(and(eq(assistantProfiles.id, channel.outboundAssistantProfileId), eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, draft.businessLineId), eq(assistantProfiles.direction, 'outbound'))).for('update').limit(1) : [];
+      const [agent] = !channel.outboundAssistantProfileId ? await transaction.select({ enabled: agentSettings.enabled, systemPrompt: agentSettings.systemPrompt }).from(agentSettings)
+        .where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.agentKey, SDR_AGENT_KEY), or(eq(agentSettings.businessLineId, draft.businessLineId), isNull(agentSettings.businessLineId))))
+        .orderBy(desc(sql`(${agentSettings.businessLineId} is not null)`)).limit(1) : [];
+      const assistantReady = channel.outboundAssistantProfileId
+        ? Boolean(profile?.enabled && (profile.agentType === CAMPAIGN_REQUIRED_AGENT_TYPE || profile.agentType === null))
+        : Boolean(agent?.enabled && agent.systemPrompt.trim().length >= 100);
+      if (!assistantReady) return 'blocked';
+      const ownConversationId = `campaign:${input.campaignDraftId}:${input.leadId}`;
+      const [candidate] = await transaction.select({ status: leads.status, primaryContactId: leadContacts.personId, phone: people.phone, outreachDecision: leadContacts.outreachDecision,
+        hasConversation: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), inArray(conversations.status, SDR_ACTIVE_CONVERSATION_STATUSES), ne(conversations.externalConversationId, ownConversationId))))}`,
+        hasPriorCampaignOutreach: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), eq(conversations.origin, 'campaign'), ne(conversations.externalConversationId, ownConversationId))))}`,
+        hasInboundReply: sql<boolean>`${exists(transaction.select({ id: messages.id }).from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId))).where(and(eq(messages.organizationId, input.organizationId), eq(conversations.externalConversationId, ownConversationId), eq(messages.direction, 'inbound'))))}`,
+      }).from(leads).leftJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.isPrimary, true)))
+        .leftJoin(people, and(eq(people.organizationId, leadContacts.organizationId), eq(people.id, leadContacts.personId)))
+        .where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId), eq(leads.businessLineId, draft.businessLineId), eq(leads.status, LEAD_STATUS.queued), exists(transaction.select({ leadId: campaignDraftAudiences.leadId }).from(campaignDraftAudiences).where(and(eq(campaignDraftAudiences.organizationId, input.organizationId), eq(campaignDraftAudiences.campaignDraftId, input.campaignDraftId), eq(campaignDraftAudiences.leadId, leads.id)))))).limit(1);
+      if (!candidate || candidate.phone !== input.recipientPhone || candidate.hasInboundReply || audienceBlockers(candidate, true, true, LEAD_STATUS.queued).length > 0) return 'blocked';
+      const idempotencyKey = `${CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX}${input.campaignDraftId}:${input.leadId}`;
+      const now = new Date();
+      const deferUntil = async (availableAt: Date) => transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.pending, availableAt, attempts: sql`greatest(${outboxEvents.attempts}::int - 1, 0)`, payload: sql`(${outboxEvents.payload} - 'sendStartedAt')` })
+        .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.idempotencyKey, idempotencyKey), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.processing)));
+      const scheduleTimeZone = profile?.timeZone ?? draft.timeZone;
+      const local = getLocalCampaignDateTime(now, scheduleTimeZone);
+      const channelLocal = getLocalCampaignDateTime(now, channel.dailyLimitTimeZone);
+      const windowStart = profile?.windowStart ?? draft.windowStart;
+      const windowEnd = profile?.windowEnd ?? draft.windowEnd;
+      const channelHours = await transaction.select({ dayOfWeek: channelBusinessHours.dayOfWeek, startTime: channelBusinessHours.startTime, endTime: channelBusinessHours.endTime }).from(channelBusinessHours)
+        .where(and(eq(channelBusinessHours.organizationId, input.organizationId), eq(channelBusinessHours.channelId, input.channelId)));
+      const [channelUsage] = await transaction.select({ total: count() }).from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
+        .where(and(eq(messages.organizationId, input.organizationId), eq(conversations.channelId, input.channelId), eq(messages.direction, CHANNEL_QUOTA_COUNTED_DIRECTION), or(isNull(messages.idempotencyKey), ne(messages.idempotencyKey, idempotencyKey)), sql`${messages.deliveryState} <> ${CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE}`, sql`(${messages.occurredAt} at time zone ${channel.dailyLimitTimeZone})::date = ${channelLocal.date}`));
+      const [profileUsage] = profile ? await transaction.select({ total: count() }).from(outboxEvents)
+        .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), sql`${outboxEvents.payload}->>'assistantProfileId' = ${channel.outboundAssistantProfileId}`, or(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.processing), and(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.published), sql`(${outboxEvents.publishedAt} at time zone ${profile.timeZone})::date = ${local.date}`)))) : [];
+      const [campaignUsage] = await transaction.select({ total: count() }).from(outboxEvents)
+        .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.aggregateId, input.campaignDraftId), or(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.processing), and(eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.published), sql`(${outboxEvents.publishedAt} at time zone ${scheduleTimeZone})::date = ${local.date}`))));
+      const [nationalHoliday] = await transaction.select({ id: campaignNationalHolidays.id }).from(campaignNationalHolidays).where(and(eq(campaignNationalHolidays.countryCode, 'BR'), eq(campaignNationalHolidays.date, local.date))).limit(1);
+      const [organizationNoSendDate] = await transaction.select({ id: campaignNoSendDates.id }).from(campaignNoSendDates).where(and(eq(campaignNoSendDates.organizationId, input.organizationId), eq(campaignNoSendDates.date, local.date))).limit(1);
+      const campaignDailyLimit = Math.min(draft.dailyMessageLimit, profile?.dailyLimit ?? draft.dailyMessageLimit);
+      const hasDailyCapacity = (channelUsage?.total ?? 0) < channel.dailyMessageLimit
+        && Math.max(0, (profileUsage?.total ?? 0) - (profile ? 1 : 0)) < (profile?.dailyLimit ?? draft.dailyMessageLimit)
+        && Math.max(0, (campaignUsage?.total ?? 0) - 1) < campaignDailyLimit;
+      const isOpen = isCampaignBusinessDay(now, scheduleTimeZone, profile?.allowSaturday ?? draft.allowSaturday, profile?.allowSunday ?? draft.allowSunday)
+        && isWithinBusinessHours({ timeZone: channel.dailyLimitTimeZone, businessHours: channelHours, at: now })
+        && local.time >= windowStart && local.time < windowEnd
+        && !((profile?.respectHolidayCalendar ?? draft.respectHolidayCalendar) && (nationalHoliday || organizationNoSendDate));
+      if (!hasDailyCapacity || !isOpen) {
+        await deferUntil(new Date(now.getTime() + 5 * 60_000));
+        return 'deferred';
+      }
+      const spacingScope = channel.outboundAssistantProfileId
+        ? sql`${outboxEvents.payload}->>'assistantProfileId' = ${channel.outboundAssistantProfileId}`
+        : sql`${outboxEvents.payload}->>'assistantProfileId' is null and ${outboxEvents.payload}->>'channelId' = ${input.channelId}`;
+      const [lastAttempt] = await transaction.select({ occurredAt: sql<Date | null>`coalesce(${outboxEvents.publishedAt}, nullif(${outboxEvents.payload}->>'sendStartedAt', '')::timestamptz)`, minimumDelaySeconds: campaignDrafts.minimumDelaySeconds })
+        .from(outboxEvents).innerJoin(campaignDrafts, and(eq(campaignDrafts.organizationId, outboxEvents.organizationId), eq(campaignDrafts.id, outboxEvents.aggregateId)))
+        .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), ne(outboxEvents.idempotencyKey, idempotencyKey), spacingScope, inArray(outboxEvents.status, [CAMPAIGN_OUTBOX_STATUS.processing, CAMPAIGN_OUTBOX_STATUS.published, CAMPAIGN_OUTBOX_STATUS.failed]), sql`coalesce(${outboxEvents.publishedAt}, nullif(${outboxEvents.payload}->>'sendStartedAt', '')::timestamptz) is not null`))
+        .orderBy(desc(sql`coalesce(${outboxEvents.publishedAt}, nullif(${outboxEvents.payload}->>'sendStartedAt', '')::timestamptz)`)).limit(1);
+      if (lastAttempt?.occurredAt) {
+        const nextAllowedAt = new Date(lastAttempt.occurredAt.getTime() + Math.max(draft.minimumDelaySeconds, lastAttempt.minimumDelaySeconds) * 1000);
+        if (nextAllowedAt > now) {
+          await deferUntil(nextAllowedAt);
+          return 'deferred';
+        }
+      }
+      const [message] = await transaction.update(messages).set({ occurredAt: now })
+        .where(and(eq(messages.organizationId, input.organizationId), eq(messages.idempotencyKey, idempotencyKey), eq(messages.direction, 'outbound'), eq(messages.deliveryState, 'requested')))
+        .returning({ id: messages.id });
+      if (!message) return 'blocked';
+      await transaction.update(outboxEvents).set({ payload: sql`jsonb_set(${outboxEvents.payload} - 'sendStartedAt', '{sendStartedAt}', to_jsonb(${now.toISOString()}::text), true)` })
+        .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.idempotencyKey, idempotencyKey), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.processing)));
+      return 'authorized';
+    });
+  }
+
   async finishOutreach(input: { organizationId: string; actorUserId: string; channelId: string; messageId: string; conversationId: string; leadId: string; campaignDraftId: string; deliveryState: 'accepted' | 'failed' | 'unknown'; externalMessageId: string | null }): Promise<void> {
     await database.transaction(async (transaction) => {
       const delivered = input.deliveryState === 'accepted';
       const [finishedEvent] = await transaction.update(outboxEvents).set({ status: delivered ? CAMPAIGN_OUTBOX_STATUS.published : CAMPAIGN_OUTBOX_STATUS.failed, publishedAt: delivered ? new Date() : null, lastErrorCode: delivered ? null : CAMPAIGN_OUTREACH_REVIEW_CODE })
         .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.idempotencyKey, `${CAMPAIGN_OUTREACH_IDEMPOTENCY_PREFIX}${input.campaignDraftId}:${input.leadId}`), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.processing)))
-        .returning({ id: outboxEvents.id });
+        .returning({ id: outboxEvents.id, payload: outboxEvents.payload });
       if (!finishedEvent) return;
+      if (delivered) {
+        const [attribution] = await transaction.select({ segmentId: accounts.segmentId, segmentName: accountSegments.name, marketSegment: accounts.marketSegment, city: accounts.addressCity, state: accounts.addressState })
+          .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
+          .leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId)))
+          .where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId))).limit(1);
+        const parsedPayload = campaignOutreachPayloadSchema.safeParse(finishedEvent.payload);
+        if (attribution && parsedPayload.success) {
+          const [campaignTimeZone] = await transaction.select({ timeZone: campaignDrafts.timeZone }).from(campaignDrafts)
+            .where(and(eq(campaignDrafts.id, input.campaignDraftId), eq(campaignDrafts.organizationId, input.organizationId))).limit(1);
+          const [profileTimeZone] = parsedPayload.data.assistantProfileId ? await transaction.select({ timeZone: assistantProfiles.outreachTimeZone }).from(assistantProfiles)
+            .where(and(eq(assistantProfiles.id, parsedPayload.data.assistantProfileId), eq(assistantProfiles.organizationId, input.organizationId))).limit(1) : [];
+          const sentLocalDate = getLocalCampaignDateTime(new Date(), profileTimeZone?.timeZone ?? campaignTimeZone?.timeZone ?? CAMPAIGN_TIME_ZONE_DEFAULT).date;
+          await transaction.update(outboxEvents).set({ payload: { ...parsedPayload.data, attributionSnapshot: { segmentId: attribution.segmentId, segmentName: attribution.segmentName, marketSegment: attribution.marketSegment, city: attribution.city, state: attribution.state, sentLocalDate } } })
+            .where(and(eq(outboxEvents.id, finishedEvent.id), eq(outboxEvents.organizationId, input.organizationId)));
+        }
+      }
       const initialDeliveryState = delivered ? 'accepted' : input.deliveryState;
       const [message] = await transaction.update(messages).set({ deliveryState: initialDeliveryState, externalMessageId: input.externalMessageId })
         .where(and(eq(messages.id, input.messageId), eq(messages.organizationId, input.organizationId)))
@@ -705,7 +1088,7 @@ export class CampaignsRepository {
       const [agent] = await transaction.select({ enabled: agentSettings.enabled, hasPrompt: sql<boolean>`length(trim(${agentSettings.systemPrompt})) >= 100` }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.agentKey, SDR_AGENT_KEY), or(eq(agentSettings.businessLineId, draft.businessLineId), isNull(agentSettings.businessLineId)))).orderBy(desc(sql`(${agentSettings.businessLineId} is not null)`)).limit(1);
       const profileIds = eligibleChannels.flatMap((channel) => channel.outboundAssistantProfileId ? [channel.outboundAssistantProfileId] : []);
       const readyProfiles = profileIds.length ? await transaction.select({ id: assistantProfiles.id }).from(assistantProfiles)
-        .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, draft.businessLineId), eq(assistantProfiles.direction, 'outbound'), eq(assistantProfiles.enabled, true), sql`length(trim(${assistantProfiles.systemPrompt})) >= 100`, inArray(assistantProfiles.id, profileIds))) : [];
+        .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, draft.businessLineId), eq(assistantProfiles.direction, 'outbound'), eq(assistantProfiles.enabled, true), inArray(assistantProfiles.id, profileIds))) : [];
       const readyProfileIds = new Set(readyProfiles.map((profile) => profile.id));
       const legacyAgentReady = Boolean(agent?.enabled && agent.hasPrompt);
       const agentReady = eligibleChannels.some((channel) => channel.operationMode !== 'inbound' && (channel.outboundAssistantProfileId ? readyProfileIds.has(channel.outboundAssistantProfileId) : legacyAgentReady));

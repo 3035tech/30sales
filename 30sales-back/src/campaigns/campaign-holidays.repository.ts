@@ -1,16 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 import { database } from '../db';
 import {
   auditEvents,
   campaignNationalHolidays,
   campaignNoSendDates,
+  outboxEvents,
 } from '../db/schema';
 import { organization as authOrganization } from '../db/auth-schema';
 import { AUDIT_ACTOR_TYPE } from '../auth/authorization.constants';
 import {
   CAMPAIGN_NO_SEND_DATE_AUDIT,
   CAMPAIGN_NO_SEND_DATE_LIMITS,
+  CAMPAIGN_OUTBOX_STATUS,
+  CAMPAIGN_OUTREACH_EVENT,
 } from './campaigns.constants';
 import {
   CampaignNoSendDateDeleteRepositoryDto,
@@ -125,6 +128,9 @@ export class CampaignHolidaysRepository {
           correlationId: input.correlationId,
           afterState: { date: row.date, name: row.name },
         });
+      await transaction.update(outboxEvents)
+        .set({ payload: sql`jsonb_set(${outboxEvents.payload}, '{forceReschedule}', 'true'::jsonb, true)` })
+        .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending)));
       return new CampaignNoSendDateDto(row.id, row.date, row.name);
     });
   }
@@ -181,6 +187,9 @@ export class CampaignHolidaysRepository {
           correlationId: input.correlationId,
           beforeState: { date: row.date, name: row.name },
         });
+      await transaction.update(outboxEvents)
+        .set({ payload: sql`jsonb_set(${outboxEvents.payload}, '{forceReschedule}', 'true'::jsonb, true)` })
+        .where(and(eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending)));
       return true;
     });
   }

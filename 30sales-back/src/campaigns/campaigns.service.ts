@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../leads/tenant-access.service';
 import { ORGANIZATION_CLOSER_ROLES, ORGANIZATION_MANAGEMENT_ROLES, hasOrganizationRole } from '../auth/authorization.constants';
@@ -32,6 +32,7 @@ import {
   CampaignPendingRepliesRepositoryDto,
   CampaignSelectedChannelsRepositoryDto,
   CampaignStartRepositoryDto,
+  CampaignStartCompanyNamesRepositoryDto,
   CampaignStatusChangeRepositoryDto,
   CreateCampaignNoSendDateDto,
   CreateCampaignDraftDto,
@@ -43,6 +44,7 @@ import { CampaignHolidaysRepository } from './campaign-holidays.repository';
 import { CAMPAIGN_ERROR_CODE, CAMPAIGN_NO_SEND_DATE_ERROR } from './campaigns.constants';
 import { ChannelsService } from '../channels/channels.service';
 import { CHANNEL_HEALTH_STATUS } from '../channels/channels.dto';
+import { CampaignCompanyNameService } from './campaign-company-name.service';
 
 function localDateAt(date: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
@@ -56,6 +58,7 @@ export class CampaignsService {
     private readonly repository: CampaignsRepository,
     private readonly holidaysRepository: CampaignHolidaysRepository,
     private readonly channelsService: ChannelsService,
+    private readonly companyNameService: CampaignCompanyNameService,
   ) {}
   private access(organizationId: string, userId: string, role: string): LeadRepositoryAccessDto {
     return new LeadRepositoryAccessDto(organizationId, userId, hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(role, ORGANIZATION_CLOSER_ROLES));
@@ -130,7 +133,7 @@ export class CampaignsService {
     const channelReserved = readyQuotas.reduce((total, channel) => total + channel.reserved, 0);
     const channelRemaining = readyQuotas.reduce((total, channel) => total + Math.max(0, channel.limit - channel.used - channel.reserved), 0);
     const providerReady = readyQuotas.length > 0;
-    const canQueue = snapshot.channelActive && snapshot.channelConfigured && snapshot.agentReady && providerReady && channelRemaining > 0 && snapshot.audienceCount > 0;
+    const canQueue = snapshot.agentReady && providerReady && snapshot.audienceCount > 0;
     return new CampaignOperationalReadinessDto(campaignDraftId, checkedAt.toISOString(), snapshot.audienceCount,
       { active: snapshot.channelActive, configured: snapshot.channelConfigured, health: health?.status ?? null },
       firstContactPolicies,
@@ -142,7 +145,6 @@ export class CampaignsService {
     const context = await this.tenantAccess.require(request, 'manage', 'integrations');
     const snapshot = await this.repository.operationalSnapshot(new CampaignOperationalSnapshotRepositoryDto(context.organizationId, campaignDraftId, this.access(context.organizationId, context.userId, context.role)));
     if (!snapshot) throw new NotFoundException({ code: CAMPAIGN_ERROR_CODE.draftNotFound, message: 'The campaign draft was not found in the active organization.' });
-    if (!snapshot.channelActive || !snapshot.channelConfigured) throw new ConflictException({ code: CAMPAIGN_ERROR_CODE.notReady, message: 'The campaign channel is inactive or missing credentials.' });
     const selectedChannels = await this.repository.selectedChannels(new CampaignSelectedChannelsRepositoryDto(context.organizationId, campaignDraftId));
     if (!selectedChannels?.length) throw new NotFoundException({ code: CAMPAIGN_ERROR_CODE.draftNotFound });
     const availableChannelIds: string[] = [];
@@ -152,7 +154,18 @@ export class CampaignsService {
       if (providerReady) availableChannelIds.push(channel.id);
     }
     if (!availableChannelIds.length) throw new ConflictException({ code: CAMPAIGN_ERROR_CODE.notReady, message: 'No selected messaging provider is connected and ready.' });
-    const result = await this.repository.start(new CampaignStartRepositoryDto(context.organizationId, context.userId, this.access(context.organizationId, context.userId, context.role), campaignDraftId, request.correlationId, availableChannelIds));
+    const access = this.access(context.organizationId, context.userId, context.role);
+    const companyNames = await this.repository.companyNamesForStart(new CampaignStartCompanyNamesRepositoryDto(context.organizationId, campaignDraftId, access));
+    if (!companyNames) throw new NotFoundException({ code: CAMPAIGN_ERROR_CODE.draftNotFound, message: 'The campaign draft was not found in the active organization.' });
+    if (companyNames.status !== 'draft') throw new ConflictException({ code: CAMPAIGN_ERROR_CODE.alreadyStarted, message: 'This campaign has already started.' });
+    let preparedCompanyNames: Array<{ leadId: string; sourceName: string; shortName: string }>;
+    try {
+      const shortenedNames = await this.companyNameService.prepare(companyNames.names.map((candidate) => candidate.accountName));
+      preparedCompanyNames = companyNames.names.map((candidate) => ({ leadId: candidate.leadId, sourceName: candidate.accountName, shortName: shortenedNames.get(candidate.accountName) ?? candidate.accountName }));
+    } catch {
+      throw new ServiceUnavailableException({ code: 'CAMPAIGN_COMPANY_NAME_PREPARATION_FAILED', message: 'Company names could not be prepared. No campaign messages were queued.' });
+    }
+    const result = await this.repository.start(new CampaignStartRepositoryDto(context.organizationId, context.userId, access, campaignDraftId, request.correlationId, availableChannelIds, preparedCompanyNames));
     if (result === 'not_found') throw new NotFoundException({ code: CAMPAIGN_ERROR_CODE.draftNotFound, message: 'The campaign draft was not found in the active organization.' });
     if (result === 'already_started') throw new ConflictException({ code: CAMPAIGN_ERROR_CODE.alreadyStarted, message: 'This campaign has already started.' });
     if (result === 'ineligible') throw new ConflictException({ code: CAMPAIGN_ERROR_CODE.audienceIneligible, message: 'One or more selected leads are no longer eligible. Refresh the audience preview.' });

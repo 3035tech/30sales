@@ -354,6 +354,7 @@
 .inbox-conversation-topline strong { min-width:0; }
 .inbox-conversation-topline time { flex:0 0 auto; color:var(--muted,#6f7785); font-size:var(--font-size-xs); font-weight:400; }
 .inbox-conversation-preview { display:flex; align-items:center; gap:4px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted,#6f7785); font-size:var(--font-size-xs); }
+.inbox-conversation-preview-text { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .inbox-waiting-indicator { display:inline-flex; align-items:center; gap:4px; color:#9a5b00 !important; font-size:var(--font-size-xs); font-weight:650; }
 .inbox-waiting-indicator svg { flex:0 0 auto; }
 .inbox-assessment-pending { color:#475569 !important; }

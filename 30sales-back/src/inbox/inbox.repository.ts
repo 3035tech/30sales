@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, lte, notExists, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { env } from '../config/env';
-import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, inboxReplyAssessments, inboxReplySnippets, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
+import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, inboxReplyAssessments, inboxReplySnippets, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
-import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto } from '../channels/channels.dto';
+import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto, ChannelScheduleExceptionDto } from '../channels/channels.dto';
 import { MessageAttachmentDto } from '../attachments/attachments.dto';
 import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactReconcileResultDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationControlResultDto, ConversationFollowUpCreateDto, ConversationLeadSummaryDto, ConversationListItemDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationReadResultDto, ConversationRepositoryListDto, ConversationStatusUpdateDto, ConversationTagDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, InboxReplySnippetDto, type InboxReplySnippetCreateCommandDto, type InboxReplySnippetUpdateCommandDto, type InboxReplySnippetDeleteCommandDto, conversationAutomationModeSchema, conversationStatusUpdateSchema, MessageRecordDto, AssistantQualificationDto, type OutboundMediaInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { AUDIT_ACTOR_TYPE, hasOrganizationRole, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
@@ -884,7 +884,29 @@ export class InboxRepository {
       .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
       .where(and(eq(messagingChannels.organizationId, organizationId), eq(messagingChannels.isActive, true), accessibleBusinessLineIds ? inArray(messagingChannels.businessLineId, accessibleBusinessLineIds) : undefined))
       .orderBy(messagingChannels.displayName, messagingChannels.id);
-    return rows.map(({ channel, businessLineName }) => new ChannelRecordDto(channel.id, channelProviderSchema.parse(channel.provider), channel.displayName, channel.phoneNumber, channel.providerChannelId, channel.providerAccountId, channel.isActive, channel.dailyMessageLimit, channel.dailyLimitTimeZone, 0, channel.createdAt.toISOString(), channel.updatedAt.toISOString(), Boolean(channel.credentialsCiphertext && channel.credentialsIv && channel.credentialsAuthTag), null, null, channelOperationModeSchema.parse(channel.operationMode), channelAssistantScheduleModeSchema.parse(channel.assistantScheduleMode), [], channel.businessLineId, businessLineName));
+    const channelIds = rows.map(({ channel }) => channel.id);
+    if (!channelIds.length) return [];
+    const [hours, exceptions] = await Promise.all([
+      database.select().from(channelBusinessHours).where(and(eq(channelBusinessHours.organizationId, organizationId), inArray(channelBusinessHours.channelId, channelIds))),
+      database.select().from(channelAssistantScheduleExceptions).where(and(eq(channelAssistantScheduleExceptions.organizationId, organizationId), inArray(channelAssistantScheduleExceptions.channelId, channelIds))).orderBy(asc(channelAssistantScheduleExceptions.localDate)),
+    ]);
+    const hoursByChannel = new Map<string, typeof hours>();
+    const exceptionsByChannel = new Map<string, typeof exceptions>();
+    for (const row of hours) hoursByChannel.set(row.channelId, [...(hoursByChannel.get(row.channelId) ?? []), row]);
+    for (const row of exceptions) exceptionsByChannel.set(row.channelId, [...(exceptionsByChannel.get(row.channelId) ?? []), row]);
+    return rows.map(({ channel, businessLineName }) => new ChannelRecordDto(
+      channel.id, channelProviderSchema.parse(channel.provider), channel.displayName, channel.phoneNumber, channel.providerChannelId, channel.providerAccountId,
+      channel.isActive, channel.dailyMessageLimit, channel.dailyLimitTimeZone, 0, channel.createdAt.toISOString(), channel.updatedAt.toISOString(),
+      Boolean(channel.credentialsCiphertext && channel.credentialsIv && channel.credentialsAuthTag), null, null,
+      channelOperationModeSchema.parse(channel.operationMode), channelAssistantScheduleModeSchema.parse(channel.assistantScheduleMode),
+      (hoursByChannel.get(channel.id) ?? []).map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime })),
+      channel.businessLineId, businessLineName,
+      (exceptionsByChannel.get(channel.id) ?? []).map((row) => new ChannelScheduleExceptionDto(row.id, String(row.localDate), row.assistantEnabled, row.startTime, row.endTime, row.endDayOffset)),
+      channel.inboundAssistantProfileId, channel.outboundAssistantProfileId, channel.pairedAt !== null, channel.activityOwnerUserId,
+      channel.dailyNewContactGoal, channel.dailyContinuationGoal, channel.dailyContactGoal, channel.monthlyContactGoal,
+      channel.campaignReplyAssistantProfileId, channel.outboundReplyAssistantProfileId, 0,
+      channel.responseSlaAttentionMinutes, channel.responseSlaOverdueMinutes,
+    ));
   }
 
   async listMessages(input: ConversationMessagesQueryDto): Promise<MessageRecordDto[] | null> {

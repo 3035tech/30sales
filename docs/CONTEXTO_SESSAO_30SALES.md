@@ -1497,3 +1497,4 @@ Depois: worker/outbox/retry e reconciliação de timeout/callback sem correspond
 - Os sete atalhos de visualização da fila foram consolidados em um seletor compacto de uma linha (“Fila”), liberando altura para a lista de conversas sem remover filtros ou alterar sua lógica.
 - “Dados do lead” recebeu destaque azul suave; pausa e resolução mantêm as cores âmbar e verde aplicadas anteriormente.
 - Build Vite/TypeScript passou; permanece o aviso preexistente de chunk principal acima de 500 kB. `git diff --check` passou. Sem testes automatizados ou deploy.
+- Os horários em cada balão agora exibem apenas a hora; o separador continua identificando o dia, evitando repetição da data completa em cada mensagem. Build Vite/TypeScript passou; aviso de chunk principal acima de 500 kB permanece. Sem testes automatizados ou deploy.

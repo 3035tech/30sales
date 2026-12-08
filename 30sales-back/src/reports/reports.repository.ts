@@ -12,6 +12,7 @@ import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivity
 const terminalStages = ['won', 'lost'] as const;
 const [wonStage, lostStage] = terminalStages;
 const operationTimeZone = 'America/Sao_Paulo';
+const reportQueryBatchSize = 3;
 
 function operationDateBoundary(value: string): Date {
   const [year, month, day] = value.split('-').map(Number);
@@ -45,7 +46,7 @@ export class ReportsRepository {
     const rangeStart = operationDateBoundary(input.query.from);
     const now = new Date();
     const conversationOwner = alias(authUser, 'response_wait_conversation_owner');
-    const [events, schedules, exceptions, channelRows] = await Promise.all([
+    const [events, schedules, exceptions, channelRows] = await runQueriesInBatches([
       database.select({ conversationId: conversations.id, ownerUserId: conversations.ownerUserId, ownerName: conversationOwner.name, conversationStatus: conversations.status, channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber, timeZone: messagingChannels.dailyLimitTimeZone, direction: messages.direction, actorUserId: messages.actorUserId, actorName: authUser.name, occurredAt: messages.occurredAt, replyAssessmentOutcome: inboxReplyAssessments.outcome })
         .from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
@@ -60,7 +61,7 @@ export class ReportsRepository {
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, channelAssistantScheduleExceptions.channelId), eq(messagingChannels.organizationId, channelAssistantScheduleExceptions.organizationId)))
         .where(and(eq(channelAssistantScheduleExceptions.organizationId, input.organizationId), gte(channelAssistantScheduleExceptions.localDate, addCalendarDays(input.query.from, -8)), lte(channelAssistantScheduleExceptions.localDate, addCalendarDays(now.toISOString().slice(0, 10), 2)), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]))),
       database.select({ channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber, responseSlaAttentionMinutes: messagingChannels.responseSlaAttentionMinutes, responseSlaOverdueMinutes: messagingChannels.responseSlaOverdueMinutes }).from(messagingChannels).where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]))),
-    ]);
+    ] as const, reportQueryBatchSize);
     type Row = { attendantUserId: string | null; attendantName: string | null; channelId: string; channelName: string; phoneNumber: string; attentionThresholdMinutes: number; overdueThresholdMinutes: number; answered: number[]; current: number[]; noBusinessHours: boolean };
     const channelById = new Map(channelRows.map((channel) => [channel.channelId, channel]));
     const hoursByChannel = new Map<string, Array<{ dayOfWeek: number; startTime: string; endTime: string }>>();
@@ -366,7 +367,7 @@ export class ReportsRepository {
         .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo')`),
       database.select({ ownerUserId: opportunities.ownerUserId, ownerName: seller.name, openCount: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost'))::int`, openWithoutNextActionCount: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.nextActionAt} is null)::int`, overdueNextActionCount: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.nextActionAt} < now())::int`, wonInPeriodCount: sql<number>`count(*) filter (where ${opportunities.stage} = 'won' and ${opportunities.closedAt} >= ${from} and ${opportunities.closedAt} < ${toExclusive})::int`, lostInPeriodCount: sql<number>`count(*) filter (where ${opportunities.stage} = 'lost' and ${opportunities.closedAt} >= ${from} and ${opportunities.closedAt} < ${toExclusive})::int` }).from(opportunities)
         .leftJoin(seller, eq(seller.id, opportunities.ownerUserId)).where(tenant).groupBy(opportunities.ownerUserId, seller.name),
-    ] as const, 6, input.query.section === undefined ? undefined : new Set(
+    ] as const, reportQueryBatchSize, input.query.section === undefined ? undefined : new Set(
       input.query.section === 'overview' ? [3, 4, 5, 6, 7, 8, 10, 14, 15, 20]
         : input.query.section === 'leads' ? [11, 12, 13, 16, 17, 18, 19]
           : [0, 1, 2, 9],

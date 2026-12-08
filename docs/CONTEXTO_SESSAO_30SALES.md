@@ -1491,3 +1491,9 @@ Depois: worker/outbox/retry e reconciliação de timeout/callback sem correspond
 - A fatia original foi commitada e enviada em `e9c9bb5`. O ajuste do limite de 120 segundos está local. Builds Nest e Vite passaram; Vite mantém aviso de chunk principal acima de 500 kB. `git diff --check` passou. Sem testes automatizados, migration ou deploy.
 - Os logs de produção mostraram `RangeError` recorrente no polling das notificações de SLA. O timestamp SQL foi normalizado para `Date`, a avaliação agora isola erros por conversa para não interromper outros canais e registra diagnóstico técnico sem conteúdo de mensagens. Build Nest passou; causa exata depende da próxima mensagem de erro com detalhe no ambiente. Sem testes automatizados, commit, push ou deploy desta correção.
 - A deduplicação de notificação SLA agora é por mensagem inbound que ainda aguarda retorno, então um alerta antigo não suprime o aviso de uma nova mensagem na mesma conversa. Build Nest passou após a inclusão dos diagnósticos detalhados.
+
+### Organização compacta da fila do Inbox — 07/12/2026
+
+- Os sete atalhos de visualização da fila foram consolidados em um seletor compacto de uma linha (“Fila”), liberando altura para a lista de conversas sem remover filtros ou alterar sua lógica.
+- “Dados do lead” recebeu destaque azul suave; pausa e resolução mantêm as cores âmbar e verde aplicadas anteriormente.
+- Build Vite/TypeScript passou; permanece o aviso preexistente de chunk principal acima de 500 kB. `git diff --check` passou. Sem testes automatizados ou deploy.

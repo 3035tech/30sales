@@ -163,32 +163,22 @@
 .inbox-conversation-list-heading h3 { margin: 0; color: #26384d; font-size: var(--font-size-base); }
 .inbox-conversation-list-heading span { color: #64748b; font-size: var(--font-size-xs); }
 .inbox-quick-views {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: center;
   flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 8px;
+  min-height: 46px;
+  padding: 6px 10px;
   overflow: visible;
   border-bottom: 1px solid var(--line,#e7e9ed);
 }
-.inbox-quick-views .ui-button {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 5px 10px;
-  border: 1px solid transparent;
-  border-radius: 16px;
-  background: #f1f5f9;
-  color: #475569;
-  font-size: var(--font-size-xs);
-  line-height: 1.2;
-  white-space: nowrap;
-}
-.inbox-quick-views .ui-button:hover:not(:disabled) { background: #e8eef5; color: #334155; }
-.inbox-quick-views .ui-button.selected { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; font-weight: 650; }
-.inbox-quick-views .ui-button.selected:hover:not(:disabled) { background: #dbeafe; }
-.inbox-quick-views .ui-button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.inbox-quick-views>span { color:#64748b; font-size:var(--font-size-xs); font-weight:650; white-space:nowrap; }
+.inbox-quick-views .ui-select { width:100%; min-width:0; min-height:34px; padding-top:6px; padding-bottom:6px; font-size:var(--font-size-xs); }
+.inbox-quick-views .ui-select:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+.inbox-control-actions .inbox-lead-details-action { border-color:#bfdbfe; background:#eff6ff; color:#1d4ed8; }
+.inbox-control-actions .inbox-lead-details-action:hover:not(:disabled) { border-color:#93c5fd; background:#dbeafe; color:#1e40af; }
 .inbox-contact-identity { display: flex; align-items: center; gap: 11px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; }
 .inbox-contact-identity>span { display: grid; place-items: center; flex: 0 0 42px; height: 42px; border-radius: 50%; background: #e5eef9; color: #315782; }
 .inbox-contact-identity h3 { margin: 0; color: var(--brand-dark); font-size: var(--font-size-base); overflow-wrap: anywhere; }

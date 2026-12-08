@@ -52,7 +52,7 @@ import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/auth
 import { CHANNEL_CONNECTION_ERROR, CHANNEL_MESSAGE_QUOTA_ERROR } from '../channels/channels.constants';
 import { INBOX_CONTACT_RECONCILIATION_ERROR_CODE, INBOX_CONTACT_RECONCILIATION_RESULT, INBOX_REPLY_SNIPPET_ERROR_CODE, INBOX_REPLY_SNIPPET_ERROR_CODES } from './inbox.constants';
 import { ConversationGroupParticipantsResultDto, ConversationTagDto, InboxReplySnippetCreateCommandDto, InboxReplySnippetDeleteCommandDto, InboxReplySnippetDeletedDto, InboxReplySnippetDto, InboxReplySnippetsResultDto, InboxReplySnippetUpdateCommandDto, type CreateInboxReplySnippetInputDto, type UpdateInboxReplySnippetInputDto } from './inbox.dto';
-import { EvolutionProfilePictureAdapter } from './evolution-profile-picture.adapter';
+import { EvolutionProfilePictureAdapter, ProfilePictureUnavailableError } from './evolution-profile-picture.adapter';
 import { EvolutionLabelsAdapter } from './evolution-labels.adapter';
 
 const PROFILE_PICTURE_CACHE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -64,17 +64,17 @@ export class InboxService {
   private readonly logger = new Logger(InboxService.name);
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: InboxRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly realtime: InboxRealtimeService, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage, private readonly profilePictures: EvolutionProfilePictureAdapter, private readonly evolutionLabels: EvolutionLabelsAdapter) {}
 
-  async profilePicture(request: ApiRequestDto, conversationId: string): Promise<{ stream: Awaited<ReturnType<MediaStorage['read']>>; mimeType: string }> {
+  async profilePicture(request: ApiRequestDto, conversationId: string): Promise<{ stream: Awaited<ReturnType<MediaStorage['read']>>; mimeType: string } | null> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     const target = await this.repository.getProfilePictureTarget(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);
-    if (!target) throw new NotFoundException({ code: 'CONVERSATION_PROFILE_PICTURE_NOT_FOUND', message: 'The profile picture was not found for this conversation.' });
+    if (!target) return null;
     const now = Date.now();
     const checkedAt = target.fetchedAt?.getTime() ?? 0;
     const cacheWindow = target.storageKey ? PROFILE_PICTURE_CACHE_MS : PROFILE_PICTURE_MISS_CACHE_MS;
     if (target.storageKey && target.mimeType && now - checkedAt < cacheWindow) {
       try { if (await this.storage.exists(target.storageKey)) return { stream: await this.storage.read(target.storageKey), mimeType: target.mimeType }; } catch { /* Refresh below and retain a stable service error if unavailable. */ }
     } else if (!target.storageKey && target.fetchedAt && now - checkedAt < cacheWindow) {
-      throw new NotFoundException({ code: 'CONVERSATION_PROFILE_PICTURE_NOT_FOUND', message: 'The profile picture was not found for this conversation.' });
+      return null;
     }
 
     const requestKey = `${context.organizationId}:${target.personId}`;
@@ -82,7 +82,7 @@ export class InboxService {
     if (!pending) {
       pending = (async () => {
         const credentials = await this.credentialResolver.resolve(context.organizationId, target.channelId, target.credentials);
-        if (credentials.provider !== CHANNEL_PROVIDER.evolution) throw new NotFoundException({ code: 'CONVERSATION_PROFILE_PICTURE_NOT_FOUND', message: 'The profile picture was not found for this conversation.' });
+        if (credentials.provider !== CHANNEL_PROVIDER.evolution) return;
         const photo = await this.profilePictures.fetch(target.instanceName, target.recipientId, credentials);
         if (!photo) {
           await this.repository.saveProfilePicture(context.organizationId, target.personId, null, null, new Date());
@@ -94,16 +94,20 @@ export class InboxService {
       profilePictureRequests.set(requestKey, pending);
     }
     try { await pending; }
-    catch {
+    catch (error: unknown) {
+      this.logger.warn(JSON.stringify({ event: 'inbox_profile_picture', outcome: 'unavailable', organizationId: context.organizationId, conversationId, stage: error instanceof ProfilePictureUnavailableError ? error.stage : 'provider_or_storage', reason: error instanceof ProfilePictureUnavailableError ? error.reason : error instanceof Error ? error.name.slice(0, 80) : 'unknown_error' }));
       if (target.storageKey && target.mimeType) {
         try { return { stream: await this.storage.read(target.storageKey), mimeType: target.mimeType }; } catch { /* Return the stable unavailable response below. */ }
       }
       throw new ServiceUnavailableException({ code: 'PROFILE_PICTURE_UNAVAILABLE', message: 'The profile picture is temporarily unavailable.' });
     }
     const refreshed = await this.repository.getProfilePictureTarget(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);
-    if (!refreshed?.storageKey || !refreshed.mimeType) throw new NotFoundException({ code: 'CONVERSATION_PROFILE_PICTURE_NOT_FOUND', message: 'The profile picture was not found for this conversation.' });
+    if (!refreshed?.storageKey || !refreshed.mimeType) return null;
     try { return { stream: await this.storage.read(refreshed.storageKey), mimeType: refreshed.mimeType }; }
-    catch { throw new NotFoundException({ code: 'CONVERSATION_PROFILE_PICTURE_NOT_FOUND', message: 'The profile picture was not found for this conversation.' }); }
+    catch (error: unknown) {
+      this.logger.warn(JSON.stringify({ event: 'inbox_profile_picture', outcome: 'unavailable', organizationId: context.organizationId, conversationId, stage: 'storage_read', reason: error instanceof Error ? error.name.slice(0, 80) : 'unknown_error' }));
+      throw new ServiceUnavailableException({ code: 'PROFILE_PICTURE_UNAVAILABLE', message: 'The profile picture is temporarily unavailable.' });
+    }
   }
   async events(request: ApiRequestDto): Promise<Observable<MessageEvent>> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');

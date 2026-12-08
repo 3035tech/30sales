@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Sse, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Res, Sse, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { MessageEvent } from '@nestjs/common';
 import { Observable } from 'rxjs';
@@ -49,8 +50,9 @@ export class InboxController {
   getLinkPreview(@ApiRequest() request: ApiRequestDto, @Query('url') rawUrl: string) { return this.inboxService.getLinkPreview(request, rawUrl ?? ''); }
   @Get(':id/avatar')
   @Header('Cache-Control', 'private, no-store')
-  async profilePicture(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string): Promise<StreamableFile> {
+  async profilePicture(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Res({ passthrough: true }) response: Response): Promise<StreamableFile | undefined> {
     const picture = await this.inboxService.profilePicture(request, conversationId);
+    if (!picture) { response.status(204); return undefined; }
     return new StreamableFile(picture.stream, { type: picture.mimeType, disposition: 'inline' });
   }
   @Get(':id/messages')

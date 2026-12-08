@@ -26,6 +26,10 @@
 .inbox-control-actions .inbox-icon-action { display:grid; flex:0 0 34px; width:34px; min-height:34px; place-items:center; padding:0; border-color:#dbe4ec; border-radius:8px; background:#fff; color:#526176; }
 .inbox-control-actions .inbox-icon-action:hover:not(:disabled) { border-color:#b9c9d9; background:#f5f8fb; color:#26384d; }
 .inbox-control-actions .inbox-icon-action:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+.inbox-control-actions .inbox-icon-action-pause { border-color:#f1d29a; background:#fffbeb; color:#a16207; }
+.inbox-control-actions .inbox-icon-action-pause:hover:not(:disabled) { border-color:#d9a441; background:#fef3c7; color:#854d0e; }
+.inbox-control-actions .inbox-icon-action-resolve { border-color:#bbdfc7; background:#f0fdf4; color:#15803d; }
+.inbox-control-actions .inbox-icon-action-resolve:hover:not(:disabled) { border-color:#74c18c; background:#dcfce7; color:#166534; }
 .inbox-assignee-select { display:flex; align-items:center; gap:8px; color:var(--muted,#64748b); font-size:var(--font-size-xs); white-space:nowrap; }
 .inbox-assignee-select select { min-height:32px; max-width:180px; border:1px solid var(--line,#dbe2ea); border-radius:7px; padding:5px 8px; background:#fff; color:#334155; font-size:var(--font-size-sm); }
 .inbox-thread-heading>div:first-child { display: grid; gap: 4px; }

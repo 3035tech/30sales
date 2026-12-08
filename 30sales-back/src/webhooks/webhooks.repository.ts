@@ -13,7 +13,7 @@ import { EVOLUTION_STATUS_RECONCILIATION, META_EXTERNAL_RECORD_TYPE, PROVIDER_EV
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import { applyPendingEvolutionMessageStatuses } from './pending-message-statuses';
-import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OUTCOME } from '../inbox/inbox-reply-assessment.constants';
+import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
 type WebhooksTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0];
 type OutboundMessageStatusTarget = { id: string; conversationId: string; deliveryState: string; ownerUserId: string | null; businessLineId: string | null };
@@ -716,7 +716,7 @@ export class WebhooksRepository {
           if (priorHumanReply) {
             await transaction.insert(inboxReplyAssessments).values({ organizationId: input.organizationId, conversationId, inboundMessageId: message.id, outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.pending })
               .onConflictDoNothing({ target: [inboxReplyAssessments.organizationId, inboxReplyAssessments.inboundMessageId] });
-            await transaction.insert(outboxEvents).values({ organizationId: input.organizationId, eventType: INBOX_REPLY_ASSESSMENT_EVENT, aggregateType: 'conversation', aggregateId: conversationId, idempotencyKey: `inbox-reply-assessment:${message.id}`, availableAt: new Date(Date.now() + 3000), payload: { conversationId, inboundMessageId: message.id } })
+            await transaction.insert(outboxEvents).values({ organizationId: input.organizationId, eventType: INBOX_REPLY_ASSESSMENT_EVENT, aggregateType: 'conversation', aggregateId: conversationId, idempotencyKey: `inbox-reply-assessment:${INBOX_REPLY_ASSESSMENT_RULESET_VERSION}:${message.id}`, availableAt: new Date(Date.now() + 3000), payload: { conversationId, inboundMessageId: message.id } })
               .onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
           }
         }

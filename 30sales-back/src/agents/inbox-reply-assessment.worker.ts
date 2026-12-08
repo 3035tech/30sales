@@ -8,11 +8,12 @@ import { AssistantLanguageModelService, AssistantRuntimeModelError } from './ass
 import type { AssistantRuntimeMessageDto } from './assistant-runtime.dto';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from './assistant-runtime.constants';
 import { NotificationsRepository } from '../notifications/notifications.repository';
-import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_MODEL, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_QUOTA_ERROR, INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES } from '../inbox/inbox-reply-assessment.constants';
+import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_MODEL, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_QUOTA_ERROR, INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
 const maximumHistoryMessages = 30;
 const maximumHistoryCharacters = 9000;
 const backfillBatchSize = 25;
+const replyAssessmentModelKey = `${INBOX_REPLY_ASSESSMENT_MODEL}:${INBOX_REPLY_ASSESSMENT_RULESET_VERSION}`;
 const replyAssessmentPayloadSchema = z.object({ conversationId: z.string().uuid(), inboundMessageId: z.string().uuid() }).strict();
 
 type ReplyAssessmentEvent = { id: string; organizationId: string; aggregateId: string; payload: unknown; attempts: number };
@@ -129,14 +130,14 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
           )
         order by inbound.occurred_at desc, inbound.id desc limit 1
       )`;
-      const candidates = await database.select({ organizationId: conversations.organizationId, conversationId: conversations.id, inboundMessageId: latestWaitingMessageId, assessmentOutcome: inboxReplyAssessments.outcome, assessmentErrorCode: inboxReplyAssessments.errorCode, assessmentUpdatedAt: inboxReplyAssessments.updatedAt })
+      const candidates = await database.select({ organizationId: conversations.organizationId, conversationId: conversations.id, inboundMessageId: latestWaitingMessageId, assessmentOutcome: inboxReplyAssessments.outcome, assessmentModelKey: inboxReplyAssessments.modelKey, assessmentErrorCode: inboxReplyAssessments.errorCode, assessmentUpdatedAt: inboxReplyAssessments.updatedAt })
         .from(conversations)
         .leftJoin(inboxReplyAssessments, and(eq(inboxReplyAssessments.organizationId, conversations.organizationId), eq(inboxReplyAssessments.conversationId, conversations.id), eq(inboxReplyAssessments.inboundMessageId, latestWaitingMessageId)))
         .where(and(
           eq(conversations.automationMode, 'human'),
           inArray(conversations.status, ['open', 'pending']),
           sql`${latestWaitingMessageId} is not null`,
-          sql`(${inboxReplyAssessments.inboundMessageId} is null or (${inboxReplyAssessments.outcome} = 'failed' and ${inboxReplyAssessments.errorCode} = ${INBOX_REPLY_ASSESSMENT_QUOTA_ERROR} and ${inboxReplyAssessments.updatedAt} <= now() - (${INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES} * interval '1 minute')))`,
+          sql`(${inboxReplyAssessments.inboundMessageId} is null or (${inboxReplyAssessments.outcome} = 'failed' and ${inboxReplyAssessments.errorCode} = ${INBOX_REPLY_ASSESSMENT_QUOTA_ERROR} and ${inboxReplyAssessments.updatedAt} <= now() - (${INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES} * interval '1 minute')) or (${inboxReplyAssessments.outcome} in ('needs_reply', 'uncertain') and ${inboxReplyAssessments.modelKey} is distinct from ${replyAssessmentModelKey}))`,
         ))
         .orderBy(asc(conversations.updatedAt), asc(conversations.id)).limit(backfillBatchSize);
       for (const candidate of candidates) {
@@ -149,16 +150,25 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
               .for('update', { skipLocked: true }).limit(1);
             if (!lockedAssessment) return;
             const [resetEvent] = await transaction.update(outboxEvents).set({ status: 'pending', attempts: '0', availableAt: new Date(), publishedAt: null, lastErrorCode: null })
-              .where(and(eq(outboxEvents.organizationId, candidate.organizationId), eq(outboxEvents.eventType, INBOX_REPLY_ASSESSMENT_EVENT), eq(outboxEvents.idempotencyKey, `inbox-reply-assessment:${inboundMessageId}`), eq(outboxEvents.status, 'failed')))
+              .where(and(eq(outboxEvents.organizationId, candidate.organizationId), eq(outboxEvents.eventType, INBOX_REPLY_ASSESSMENT_EVENT), inArray(outboxEvents.idempotencyKey, [`inbox-reply-assessment:${inboundMessageId}`, `inbox-reply-assessment:${INBOX_REPLY_ASSESSMENT_RULESET_VERSION}:${inboundMessageId}`]), eq(outboxEvents.status, 'failed')))
               .returning({ id: outboxEvents.id });
             if (!resetEvent) return;
             await transaction.update(inboxReplyAssessments).set({ outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.pending, errorCode: null, confidence: null, modelKey: null, updatedAt: new Date() })
               .where(and(eq(inboxReplyAssessments.organizationId, candidate.organizationId), eq(inboxReplyAssessments.inboundMessageId, inboundMessageId), eq(inboxReplyAssessments.outcome, INBOX_REPLY_ASSESSMENT_OUTCOME.failed)));
             return;
           }
-          await transaction.insert(inboxReplyAssessments).values({ organizationId: candidate.organizationId, conversationId: candidate.conversationId, inboundMessageId, outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.pending })
-            .onConflictDoNothing({ target: [inboxReplyAssessments.organizationId, inboxReplyAssessments.inboundMessageId] });
-          await transaction.insert(outboxEvents).values({ organizationId: candidate.organizationId, eventType: INBOX_REPLY_ASSESSMENT_EVENT, aggregateType: 'conversation', aggregateId: candidate.conversationId, idempotencyKey: `inbox-reply-assessment:${inboundMessageId}`, availableAt: new Date(), payload: { conversationId: candidate.conversationId, inboundMessageId } })
+          if (candidate.assessmentOutcome === INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply || candidate.assessmentOutcome === INBOX_REPLY_ASSESSMENT_OUTCOME.uncertain) {
+            const [lockedAssessment] = await transaction.select({ inboundMessageId: inboxReplyAssessments.inboundMessageId }).from(inboxReplyAssessments)
+              .where(and(eq(inboxReplyAssessments.organizationId, candidate.organizationId), eq(inboxReplyAssessments.conversationId, candidate.conversationId), eq(inboxReplyAssessments.inboundMessageId, inboundMessageId), inArray(inboxReplyAssessments.outcome, [INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply, INBOX_REPLY_ASSESSMENT_OUTCOME.uncertain]), sql`${inboxReplyAssessments.modelKey} is distinct from ${replyAssessmentModelKey}`))
+              .for('update', { skipLocked: true }).limit(1);
+            if (!lockedAssessment) return;
+            await transaction.update(inboxReplyAssessments).set({ outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.pending, errorCode: null, confidence: null, modelKey: null, updatedAt: new Date() })
+              .where(and(eq(inboxReplyAssessments.organizationId, candidate.organizationId), eq(inboxReplyAssessments.inboundMessageId, inboundMessageId), inArray(inboxReplyAssessments.outcome, [INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply, INBOX_REPLY_ASSESSMENT_OUTCOME.uncertain])));
+          } else {
+            await transaction.insert(inboxReplyAssessments).values({ organizationId: candidate.organizationId, conversationId: candidate.conversationId, inboundMessageId, outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.pending })
+              .onConflictDoNothing({ target: [inboxReplyAssessments.organizationId, inboxReplyAssessments.inboundMessageId] });
+          }
+          await transaction.insert(outboxEvents).values({ organizationId: candidate.organizationId, eventType: INBOX_REPLY_ASSESSMENT_EVENT, aggregateType: 'conversation', aggregateId: candidate.conversationId, idempotencyKey: `inbox-reply-assessment:${INBOX_REPLY_ASSESSMENT_RULESET_VERSION}:${inboundMessageId}`, availableAt: new Date(), payload: { conversationId: candidate.conversationId, inboundMessageId } })
             .onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
         });
       }
@@ -211,7 +221,7 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
   }
 
   private async saveOutcome(input: { event: ReplyAssessmentEvent; inboundMessageId: string; outcome: string; confidence: string }): Promise<void> {
-    const [saved] = await database.update(inboxReplyAssessments).set({ outcome: input.outcome, confidence: input.confidence, modelKey: INBOX_REPLY_ASSESSMENT_MODEL, errorCode: null, updatedAt: new Date() })
+    const [saved] = await database.update(inboxReplyAssessments).set({ outcome: input.outcome, confidence: input.confidence, modelKey: replyAssessmentModelKey, errorCode: null, updatedAt: new Date() })
       .where(and(
         eq(inboxReplyAssessments.organizationId, input.event.organizationId),
         eq(inboxReplyAssessments.conversationId, input.event.aggregateId),

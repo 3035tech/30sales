@@ -1,5 +1,9 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Reavaliação versionada da espera no Inbox — 07/12/2026
+
+- Avaliações `needs_reply`/`uncertain` feitas por regras anteriores em conversas humanas abertas são reenfileiradas uma vez por versão, em lotes de até 25. Eventos usam chave idempotente versionada; o resultado persiste o modelo e a versão das regras. Avaliações resolvidas e conversas sem espera não são reprocessadas. Build Nest e `git diff --check` passaram; sem testes ou deploy. Ao implantar, os casos elegíveis consumirão chamadas Anthropic.
+
 ## Acesso de relatórios para closer — 07/12/2026
 
 - A role closer agora vê Relatórios na navegação e passa pela autorização de leitura de relatórios da API. O escopo de dados continua limitado às linhas de negócio acessíveis ao usuário; sem acesso administrativo global. Alteração local, ainda sem build/testes, commit ou publicação.

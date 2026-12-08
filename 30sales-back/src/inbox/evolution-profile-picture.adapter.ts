@@ -6,6 +6,21 @@ const PROFILE_PICTURE_TIMEOUT_MS = 8_000;
 const MAX_PROFILE_PICTURE_BYTES = 3 * 1024 * 1024;
 const MAX_PROVIDER_RESPONSE_BYTES = 32 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const TRANSPORT_REASONS: Readonly<Record<string, string>> = {
+  EAI_AGAIN: 'dns_temporary_failure', ENOTFOUND: 'dns_not_found', ETIMEDOUT: 'connection_timeout',
+  ECONNRESET: 'connection_reset', ECONNREFUSED: 'connection_refused', EHOSTUNREACH: 'host_unreachable',
+  ENETUNREACH: 'network_unreachable', CERT_HAS_EXPIRED: 'tls_certificate_expired',
+  ERR_TLS_CERT_ALTNAME_INVALID: 'tls_certificate_invalid', ECONNABORTED: 'connection_aborted',
+};
+
+function transportFailureReason(error: unknown): string {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth += 1) {
+    if ('code' in current && typeof current.code === 'string' && TRANSPORT_REASONS[current.code]) return TRANSPORT_REASONS[current.code];
+    current = 'cause' in current ? current.cause : undefined;
+  }
+  return error instanceof Error && error.name === 'TimeoutError' ? 'connection_timeout' : 'network_error';
+}
 
 export class ProfilePictureUnavailableError extends ServiceUnavailableException {
   constructor(readonly stage: string, readonly reason: string) {
@@ -24,7 +39,7 @@ export class EvolutionProfilePictureAdapter {
     try { url = this.validatePictureUrl(profileUrl); } catch { throw this.unavailable('url_validation', 'rejected_url'); }
     let response: Response;
     try { response = await evolutionFetch(url, { headers: { accept: 'image/jpeg,image/png,image/webp' }, signal: AbortSignal.timeout(PROFILE_PICTURE_TIMEOUT_MS), redirect: 'error' }); }
-    catch { throw this.unavailable('image_download', 'network_error'); }
+    catch (error: unknown) { throw this.unavailable('image_download', transportFailureReason(error)); }
     // WhatsApp CDN links can expire or deny access while the conversation remains valid.
     // Avatars are optional, so an inaccessible image is a cacheable miss, not a service outage.
     if ([401, 403, 404].includes(response.status)) return null;

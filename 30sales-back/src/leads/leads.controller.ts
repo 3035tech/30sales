@@ -35,6 +35,10 @@ export class LeadsController {
   sdrReadiness(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(leadIdSchema)) leadId: string) {
     return this.leadsService.sdrReadiness(request, leadId);
   }
+  @Get(':id/outreach-company-name')
+  prepareOutreachCompanyName(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(leadIdSchema)) leadId: string) {
+    return this.leadsService.prepareOutreachCompanyName(request, leadId);
+  }
   @Post('duplicate-check')
   checkDuplicates(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(leadDuplicateCheckSchema)) dto: LeadDuplicateCheckDto) {
     return this.leadsService.findPossibleDuplicates(request, dto);

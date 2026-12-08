@@ -29,6 +29,7 @@ export const leadsApi = {
     listPage: listLeadPage,
     delete: (id: string) => request(`/api/v1/leads/${encodeURIComponent(id)}`, z.object({ deleted: z.literal(true) }), { method: 'DELETE' }),
     sdrReadiness: (id: string) => request(`/api/v1/leads/${encodeURIComponent(id)}/sdr-readiness`, sdrReadinessSchema),
+    prepareOutreachCompanyName: (id: string) => request(`/api/v1/leads/${encodeURIComponent(id)}/outreach-company-name`, z.object({ shortName: z.string() })),
     sdrPreviewChannels: () => request('/api/v1/leads/sdr-preview/channels', z.array(sdrPreviewChannelSchema)),
     sdrPreview: (params: { channelId?: string; businessLineId?: string; limit?: number; offset?: number } = {}) => { const query = new URLSearchParams(); if (params.channelId) query.set('channelId', params.channelId); if (params.businessLineId) query.set('businessLineId', params.businessLineId); if (params.limit !== undefined) query.set('limit', String(params.limit)); if (params.offset !== undefined) query.set('offset', String(params.offset)); return request(`/api/v1/leads/sdr-preview?${query.toString()}`, sdrPreviewSchema) },
     checkDuplicates: (input: Pick<CreateLeadInput, 'businessLineId' | 'accountName' | 'email' | 'phone'>) => request('/api/v1/leads/duplicate-check', leadDuplicateCheckSchema, { method: 'POST', body: JSON.stringify({ businessLineId: input.businessLineId, accountName: input.accountName, email: input.email, phone: input.phone }) }),

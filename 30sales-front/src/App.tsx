@@ -213,8 +213,8 @@ export default function App() {
     let active = true
     const refreshUnreadConversations = () => {
       const revision = ++unreadConversationRefreshRevision.current
-      api.inbox.conversations({ unreadOnly: true, limit: 1 }).then((page) => {
-        if (active && revision === unreadConversationRefreshRevision.current) setUnreadConversationCount(page.pagination.total)
+      api.inbox.unreadCount().then(({ count }) => {
+        if (active && revision === unreadConversationRefreshRevision.current) setUnreadConversationCount(count)
       }).catch(() => {})
     }
     requestUnreadConversationRefreshRef.current = refreshUnreadConversations

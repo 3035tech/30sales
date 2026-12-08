@@ -127,6 +127,11 @@ export class InboxService {
     const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
     return this.repository.list(new ConversationRepositoryListDto(context.organizationId, context.userId, canManageAll, query));
   }
+  async unreadCount(request: ApiRequestDto): Promise<{ count: number }> {
+    const context = await this.tenantAccess.require(request, 'read', 'inbox');
+    const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    return { count: await this.repository.countUnread(context.organizationId, context.userId, canManageAll) };
+  }
   async startFromLead(request: ApiRequestDto, input: StartLeadConversationInputDto): Promise<StartedLeadConversationDto> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
@@ -139,8 +144,8 @@ export class InboxService {
     return result;
   }
   async sendLeadFirstMessage(request: ApiRequestDto, input: SendLeadFirstMessageInputDto): Promise<{ conversationId: string; existing: boolean; message: MessageRecordDto }> {
-    const started = await this.startFromLead(request, { leadId: input.leadId, leadContactId: input.leadContactId, channelId: input.channelId });
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    const started = await this.startFromLead(request, { leadId: input.leadId, leadContactId: input.leadContactId, channelId: input.channelId });
     const message = await this.sendHumanMessage(context.organizationId, context.userId, started.conversationId, input.bodyText, input.idempotencyKey, request.correlationId, null, null, context.isPlatformOrganizationContext, null, 'reply', true, input.leadId, input.leadContactId);
     return { conversationId: started.conversationId, existing: started.existing, message };
   }

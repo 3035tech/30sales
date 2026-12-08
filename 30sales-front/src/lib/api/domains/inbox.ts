@@ -6,6 +6,7 @@ import { type ConversationDto, type InboxReplySnippetDto, channelSchema, convers
 
 export const inboxApi = {
     subscribe: async () => apiEventSource('/api/v1/conversations/events'),
+    unreadCount: () => request('/api/v1/conversations/unread-count', z.object({ count: z.number().int().nonnegative() })),
     conversations: (params: { conversationId?: string; businessLineId?: string; status?: ConversationDto['status']; channelId?: string; tagId?: string; ownerUserId?: string; mineOnly?: boolean; search?: string; unreadOnly?: boolean; awaitingHumanReplyOnly?: boolean; limit?: number; offset?: number } = {}) => {
       const search = new URLSearchParams();
       if (params.conversationId) search.set('conversationId', params.conversationId);

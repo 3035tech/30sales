@@ -7,10 +7,10 @@ import { ChannelsModule } from '../channels/channels.module';
 import { InboxModule } from '../inbox/inbox.module';
 import { CampaignOutreachWorker } from './campaign-outreach.worker';
 import { AssistantLanguageModelService } from '../agents/assistant-language-model.service';
-import { CampaignCompanyNameService } from './campaign-company-name.service';
+import { LeadsModule } from '../leads/leads.module';
 
 @Module({
-  imports: [ChannelsModule, InboxModule],
+  imports: [ChannelsModule, InboxModule, LeadsModule],
   controllers: [CampaignsController],
   providers: [
     CampaignsService,
@@ -18,7 +18,6 @@ import { CampaignCompanyNameService } from './campaign-company-name.service';
     CampaignHolidaysRepository,
     CampaignOutreachWorker,
     AssistantLanguageModelService,
-    CampaignCompanyNameService,
   ],
 })
 export class CampaignsModule {}

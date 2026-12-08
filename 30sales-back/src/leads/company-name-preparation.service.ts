@@ -41,7 +41,7 @@ const companyNameSystemPrompt = [
 ].join(' ');
 
 @Injectable()
-export class CampaignCompanyNameService {
+export class CompanyNamePreparationService {
   constructor(private readonly model: AssistantLanguageModelService) {}
 
   async prepare(names: readonly string[]): Promise<Map<string, string>> {

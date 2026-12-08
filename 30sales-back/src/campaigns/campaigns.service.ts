@@ -44,7 +44,7 @@ import { CampaignHolidaysRepository } from './campaign-holidays.repository';
 import { CAMPAIGN_ERROR_CODE, CAMPAIGN_NO_SEND_DATE_ERROR } from './campaigns.constants';
 import { ChannelsService } from '../channels/channels.service';
 import { CHANNEL_HEALTH_STATUS } from '../channels/channels.dto';
-import { CampaignCompanyNameService } from './campaign-company-name.service';
+import { CompanyNamePreparationService } from '../leads/company-name-preparation.service';
 
 function localDateAt(date: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
@@ -58,7 +58,7 @@ export class CampaignsService {
     private readonly repository: CampaignsRepository,
     private readonly holidaysRepository: CampaignHolidaysRepository,
     private readonly channelsService: ChannelsService,
-    private readonly companyNameService: CampaignCompanyNameService,
+    private readonly companyNameService: CompanyNamePreparationService,
   ) {}
   private access(organizationId: string, userId: string, role: string): LeadRepositoryAccessDto {
     return new LeadRepositoryAccessDto(organizationId, userId, hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(role, ORGANIZATION_CLOSER_ROLES));

@@ -7,6 +7,7 @@ import { AccountContactPageDto, AccountContactRepositoryDto, AssignLeadDto, Comp
 import { LeadsRepository } from './leads.repository';
 import { TenantAccessService } from './tenant-access.service';
 import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
+import { CompanyNamePreparationService } from './company-name-preparation.service';
 
 const qualificationSuggestionResultSchema = z.object({ suggestions: z.array(qualificationSuggestionSchema).max(LEAD_QUALIFICATION_SUGGESTION.maxResults) }).strict();
 const qualificationSuggestionTool = {
@@ -28,7 +29,7 @@ const qualificationSuggestionTool = {
 
 @Injectable()
 export class LeadsService {
-  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: LeadsRepository, private readonly assistantModel: AssistantLanguageModelService) {}
+  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: LeadsRepository, private readonly assistantModel: AssistantLanguageModelService, private readonly companyNameService: CompanyNamePreparationService) {}
   private access(organizationId: string, userId: string, role: string): LeadRepositoryAccessDto {
     return new LeadRepositoryAccessDto(organizationId, userId, hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(role, ORGANIZATION_CLOSER_ROLES));
   }
@@ -90,6 +91,17 @@ export class LeadsService {
     const readiness = await this.repository.getSdrReadiness(new SdrReadinessRepositoryInputDto(context.organizationId, leadId, this.access(context.organizationId, context.userId, context.role)));
     if (!readiness) throw new NotFoundException({ code: 'LEAD_NOT_FOUND', message: 'Lead was not found in the active organization.' });
     return readiness;
+  }
+  async prepareOutreachCompanyName(request: ApiRequestDto, leadId: string): Promise<{ shortName: string }> {
+    const context = await this.tenantAccess.require(request, 'read');
+    const lead = await this.repository.findById(new LeadRepositoryFindDto(context.organizationId, leadId, this.access(context.organizationId, context.userId, context.role)));
+    if (!lead) throw new NotFoundException({ code: 'LEAD_NOT_FOUND', message: 'Lead was not found in the active organization.' });
+    try {
+      const prepared = await this.companyNameService.prepare([lead.accountName]);
+      return { shortName: prepared.get(lead.accountName) ?? lead.accountName };
+    } catch {
+      throw new ServiceUnavailableException({ code: 'LEAD_COMPANY_NAME_PREPARATION_FAILED', message: 'The company name could not be prepared for outreach.' });
+    }
   }
   async sdrPreview(request: ApiRequestDto, query: ListSdrPreviewQueryDto): Promise<SdrPreviewDto> {
     const context = await this.tenantAccess.require(request, 'read');

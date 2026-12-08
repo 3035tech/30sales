@@ -21,6 +21,8 @@ export class InboxController {
   constructor(private readonly inboxService: InboxService) {}
   @Get()
   list(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(listConversationsSchema)) query: ListConversationsQueryDto) { return this.inboxService.list(request, query); }
+  @Get('unread-count')
+  unreadCount(@ApiRequest() request: ApiRequestDto) { return this.inboxService.unreadCount(request); }
   @Post('start-from-lead')
   startFromLead(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(startLeadConversationSchema)) input: StartLeadConversationInputDto) { return this.inboxService.startFromLead(request, input); }
   @Post('send-lead-first-message')

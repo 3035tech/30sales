@@ -503,7 +503,7 @@ export class InboxRepository {
       if (!channel || channel.provider !== CHANNEL_PROVIDER.evolution || !channel.isActive || channel.lineStatus !== BUSINESS_LINE_STATUS.active || !['outbound', 'hybrid'].includes(channel.operationMode) || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return 'channel_unavailable';
       const phoneDigits = target.phone?.replace(/\D/g, '') ?? '';
       if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
-      if (target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
+      if (target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.queued && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
       if (target.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'outreach_permission_required';
       const externalConversationId = `${channel.id}:${phoneDigits}`;
       const [existing] = await transaction.select({ id: conversations.id }).from(conversations)
@@ -701,6 +701,42 @@ export class InboxRepository {
     const globalAssistantEnabled = assistantSettings.find((setting) => setting.businessLineId === null)?.enabled ?? false;
     const data = rows.map((row) => { const lead = row.personId ? leadByContact.get(`${row.accountId}:${row.personId}`) : undefined; const canReply = row.conversationType === 'group' ? row.provider === 'evolution' : Boolean(row.personPhone); const latestMessage = latestMessageByConversation.get(row.id); const encryptedReaction = Boolean(latestMessage?.providerMetadata?.evolution?.encryptedReaction); const latestPreview = latestMessage?.bodyText ?? (encryptedReaction ? null : latestMessage ? latestAttachmentByMessage.get(latestMessage.id) ?? latestMessage.providerMetadata?.evolution?.reaction?.emoji ?? null : null); const previewKind = encryptedReaction ? 'encrypted_reaction' : latestPreview ? 'text' : latestMessage ? 'non_text' : null; const assistantResumeAvailable = (!row.businessLineId || row.businessLineStatus === BUSINESS_LINE_STATUS.active) && (row.businessLineId ? lineAssistantSettings.get(row.businessLineId) ?? globalAssistantEnabled : globalAssistantEnabled); const groupAuthor = latestMessage?.providerMetadata?.evolution?.author; return new ConversationListItemDto(row.id, row.provider, row.status, row.accountName, row.personName, row.personEmail, row.personPhone, lead ? new ConversationLeadSummaryDto(lead.status, lead.source, lead.nextActionAt?.toISOString() ?? null) : null, row.lastMessageAt?.toISOString() ?? null, row.createdAt.toISOString(), row.channelId, row.channelName, row.channelPhoneNumber, row.channelProvider, row.ownerUserId, row.ownerName, conversationAutomationModeSchema.parse(row.automationMode), Boolean(canReply && row.channelActive && row.channelConfigured), row.unread, tagsByConversation.get(row.id) ?? [], row.qualificationIntent && row.qualificationSummary && row.qualificationUpdatedAt ? new AssistantQualificationDto(row.qualificationIntent, row.qualificationSummary, row.confirmedFacts, row.unknowns, row.nextStep ?? '', row.qualificationUpdatedAt.toISOString()) : null, row.businessLineId, row.businessLineName, row.providerArchived, row.providerPinned, row.providerUnreadCount, row.providerDeleted, row.conversationType === 'group' ? 'group' : 'direct', row.displayName, latestPreview, latestMessage?.direction ?? null, latestMessage?.deliveryState ?? null, row.firstUnreadMessageId, previewKind, assistantResumeAvailable, groupAuthor?.name ?? null, groupAuthor?.phone ?? null, row.awaitingHumanReplySince?.toISOString() ?? null, row.replyAssessmentPending, row.replyAssessmentDelayed, row.replyAssessmentUncertain, row.replyAssessmentCanRestore); });
     return new ConversationPageDto(data, { limit: input.query.limit, offset: input.query.offset, total, hasNextPage: input.query.offset + data.length < total });
+  }
+
+  async countUnread(organizationId: string, userId: string, canManageAll: boolean): Promise<number> {
+    const accessibleBusinessLineIds = canManageAll ? null : await this.accessibleBusinessLineIds(organizationId, userId);
+    if (accessibleBusinessLineIds?.length === 0) return 0;
+    const [result] = await database.select({ total: count() }).from(conversations)
+      .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+      .where(and(
+        eq(conversations.organizationId, organizationId),
+        accessibleBusinessLineIds ? inArray(messagingChannels.businessLineId, accessibleBusinessLineIds) : undefined,
+        sql`exists (
+          select 1 from messages unread_message
+          left join conversation_reads conversation_read
+            on conversation_read.organization_id = unread_message.organization_id
+            and conversation_read.conversation_id = unread_message.conversation_id
+            and conversation_read.user_id = ${userId}
+          left join messages read_cursor_message
+            on read_cursor_message.id = conversation_read.last_read_message_id
+            and read_cursor_message.organization_id = conversation_read.organization_id
+            and read_cursor_message.conversation_id = conversation_read.conversation_id
+            and read_cursor_message.direction = 'inbound'
+          where unread_message.organization_id = ${organizationId}
+            and unread_message.conversation_id = ${conversations.id}
+            and unread_message.direction = 'inbound'
+            and (
+              (conversation_read.last_read_message_id is not null and (
+                unread_message.occurred_at > coalesce(read_cursor_message.occurred_at, conversation_read.last_read_at)
+                or (unread_message.occurred_at = coalesce(read_cursor_message.occurred_at, conversation_read.last_read_at)
+                  and unread_message.id > conversation_read.last_read_message_id)
+              ))
+              or (conversation_read.last_read_message_id is null
+                and unread_message.created_at > coalesce(conversation_read.last_read_at, 'epoch'::timestamptz))
+            )
+        )`,
+      ));
+    return result?.total ?? 0;
   }
 
   private async accessibleBusinessLineIds(organizationId: string, userId: string): Promise<string[]> {
@@ -1179,9 +1215,9 @@ export class InboxRepository {
         if (matchingLeads.length > 1) return 'lead_outreach_permission_required';
         const lead = matchingLeads[0];
         if (input.allowLeadQueueSend && (!lead || lead.id !== input.leadId || lead.leadContactId !== input.leadContactId)) return 'lead_outreach_reserved';
-        if (lead && lead.status !== LEAD_STATUS.ready && lead.status !== LEAD_STATUS.contacting) return 'lead_outreach_reserved';
-        if (lead?.status === LEAD_STATUS.contacting && lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
-        if (lead?.status === LEAD_STATUS.contacting) firstOutreachLeadId = lead.id;
+        if (lead && lead.status !== LEAD_STATUS.ready && lead.status !== LEAD_STATUS.queued && lead.status !== LEAD_STATUS.contacting) return 'lead_outreach_reserved';
+        if ((lead?.status === LEAD_STATUS.queued || lead?.status === LEAD_STATUS.contacting) && lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
+        if (lead?.status === LEAD_STATUS.queued || lead?.status === LEAD_STATUS.contacting) firstOutreachLeadId = lead.id;
         if (lead?.status === LEAD_STATUS.ready) {
           if (lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
           const [claimedLead] = await transaction.update(leads).set({ status: LEAD_STATUS.queued, updatedAt: new Date() })

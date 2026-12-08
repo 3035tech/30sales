@@ -164,6 +164,7 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
             responseBytesRemaining: responseContentLengthBytes === null ? null : Math.max(0, responseContentLengthBytes - responseBytesRead),
           } : {}),
           ...(error instanceof Error ? { responseErrorName: /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(error.name) ? error.name : 'Error' } : {}),
+          ...(error instanceof Error && error.stack ? { responseErrorStack: error.stack.split('\n').slice(1, 7).map((frame) => frame.trim().replace(/[\r\n\t]/g, ' ').slice(0, 240)) } : {}),
           ...(transportCode ? { transportCode } : {}),
         });
         // The provider accepted this request. Repeating the full download with an alternate payload
@@ -211,13 +212,22 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
     return /^[a-z0-9.+-]+\/[a-z0-9.+-]+(?:\s*;\s*charset=[a-z0-9-]+)?$/i.test(value) ? value.slice(0, 100) : 'other';
   }
 
-  private safeResponseErrorType(error: unknown, transportCode: string | null): 'timeout' | 'stream_terminated' | 'socket_error' | 'other' {
+  private safeResponseErrorType(error: unknown, transportCode: string | null): 'timeout' | 'stream_terminated' | 'socket_error' | 'invalid_typed_array_length' | 'invalid_array_length' | 'invalid_string_length' | 'buffer_size_limit' | 'offset_out_of_bounds' | 'other_range_error' | 'other' {
     if (!(error instanceof Error)) return 'other';
     if (error.name === 'TimeoutError' || error.name === 'AbortError' || transportCode?.includes('TIMEOUT') || transportCode === 'ETIMEDOUT') return 'timeout';
     let current: unknown = error;
     for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth += 1) {
       const detail = current as { message?: unknown; cause?: unknown };
       if (detail.message === 'terminated') return 'stream_terminated';
+      if (current instanceof RangeError) {
+        const message = current.message.toLowerCase();
+        if (message.includes('invalid typed array length')) return 'invalid_typed_array_length';
+        if (message.includes('invalid array length')) return 'invalid_array_length';
+        if (message.includes('invalid string length')) return 'invalid_string_length';
+        if (message.includes('buffer') && (message.includes('too large') || message.includes('larger than'))) return 'buffer_size_limit';
+        if (message.includes('offset') && message.includes('out of bounds')) return 'offset_out_of_bounds';
+        return 'other_range_error';
+      }
       current = detail.cause;
     }
     if (transportCode === 'UND_ERR_SOCKET' || transportCode === 'ECONNRESET') return 'socket_error';

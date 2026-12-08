@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { and, eq, exists, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNull, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { member as authMember } from '../db/auth-schema';
 import { accounts, auditEvents, businessLineMembers, businessLines, externalRecords, leadContacts, leadStatusHistory, leads, opportunities, people } from '../db/schema';
@@ -134,6 +134,11 @@ export class ImportsRepository {
         if (!personId) {
           const [person] = await transaction.insert(people).values({ organizationId: input.organizationId, name: record.contactName, email: record.email ?? null, phone: record.phone ?? null }).returning({ id: people.id });
           personId = person.id;
+        } else if (record.phone || record.email) {
+          const [existingPerson] = await transaction.select({ email: people.email, phone: people.phone }).from(people)
+            .where(and(eq(people.id, personId), eq(people.organizationId, input.organizationId))).limit(1);
+          if (existingPerson && !existingPerson.phone && record.phone) await transaction.update(people).set({ phone: record.phone, updatedAt: new Date() }).where(and(eq(people.id, personId), eq(people.organizationId, input.organizationId), isNull(people.phone)));
+          if (existingPerson && !existingPerson.email && record.email) await transaction.update(people).set({ email: record.email, updatedAt: new Date() }).where(and(eq(people.id, personId), eq(people.organizationId, input.organizationId), isNull(people.email)));
         }
         for (const key of contactKeys) personCache.set(key, personId);
 

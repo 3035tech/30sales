@@ -484,10 +484,10 @@ export class InboxRepository {
 
   async startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'channel_unavailable' | 'forbidden'> {
     return database.transaction(async (transaction) => {
-      const [target] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, personId: people.id, personName: people.name, phone: people.phone, businessLineId: leads.businessLineId, leadStatus: leads.status, outreachDecision: leadContacts.outreachDecision })
+      const [target] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, personId: people.id, personName: people.name, phone: people.phone, leadContactId: leadContacts.id, businessLineId: leads.businessLineId, leadStatus: leads.status, outreachDecision: leadContacts.outreachDecision })
         .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
-        .innerJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
-        .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, people.id), eq(leadContacts.isPrimary, true)))
+        .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), input.input.leadContactId ? eq(leadContacts.id, input.input.leadContactId) : eq(leadContacts.isPrimary, true)))
+        .innerJoin(people, and(eq(people.id, leadContacts.personId), eq(people.organizationId, leads.organizationId)))
         .where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, input.input.leadId))).for('update', { of: leads }).limit(1);
       if (!target) return 'not_found';
       if (!target.businessLineId) return 'channel_unavailable';
@@ -503,12 +503,12 @@ export class InboxRepository {
       if (!channel || channel.provider !== CHANNEL_PROVIDER.evolution || !channel.isActive || channel.lineStatus !== BUSINESS_LINE_STATUS.active || !['outbound', 'hybrid'].includes(channel.operationMode) || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return 'channel_unavailable';
       const phoneDigits = target.phone?.replace(/\D/g, '') ?? '';
       if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
+      if (target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
+      if (target.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'outreach_permission_required';
       const externalConversationId = `${channel.id}:${phoneDigits}`;
       const [existing] = await transaction.select({ id: conversations.id }).from(conversations)
         .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, CHANNEL_PROVIDER.evolution), eq(conversations.externalConversationId, externalConversationId))).limit(1);
       if (existing) return new StartedLeadConversationDto(existing.id, true);
-      if (target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
-      if (target.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'outreach_permission_required';
       const [pendingOutreach] = await transaction.select({ id: outboxEvents.id }).from(outboxEvents)
         .innerJoin(leads, and(eq(leads.organizationId, outboxEvents.organizationId), sql`${outboxEvents.payload}->>'leadId' = ${leads.id}::text`))
         .where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, target.leadId), eq(outboxEvents.eventType, 'campaign.initial_outreach_requested'), inArray(outboxEvents.status, ['pending', 'processing']))).limit(1);
@@ -1172,13 +1172,13 @@ export class InboxRepository {
           .innerJoin(outboxEvents, and(eq(outboxEvents.organizationId, leads.organizationId), sql`${outboxEvents.payload}->>'leadId' = ${leads.id}::text`))
           .where(and(eq(leads.organizationId, input.organizationId), eq(leads.accountId, conversation.accountId), eq(leads.businessLineId, channel.businessLineId), eq(outboxEvents.eventType, 'campaign.initial_outreach_requested'), inArray(outboxEvents.status, ['pending', 'processing']))).limit(1);
         if (campaignReservation.length) return 'lead_outreach_reserved';
-        const matchingLeads = await transaction.select({ id: leads.id, status: leads.status, outreachDecision: leadContacts.outreachDecision }).from(leads)
+        const matchingLeads = await transaction.select({ id: leads.id, status: leads.status, outreachDecision: leadContacts.outreachDecision, leadContactId: leadContacts.id }).from(leads)
           .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, conversation.personId)))
           .where(and(eq(leads.organizationId, input.organizationId), eq(leads.accountId, conversation.accountId), eq(leads.businessLineId, channel.businessLineId ?? '')))
           .orderBy(desc(leadContacts.isPrimary), leads.createdAt, leads.id).for('update', { of: leads }).limit(2);
         if (matchingLeads.length > 1) return 'lead_outreach_permission_required';
         const lead = matchingLeads[0];
-        if (input.allowLeadQueueSend && (!lead || lead.id !== input.leadId)) return 'lead_outreach_reserved';
+        if (input.allowLeadQueueSend && (!lead || lead.id !== input.leadId || lead.leadContactId !== input.leadContactId)) return 'lead_outreach_reserved';
         if (lead && lead.status !== LEAD_STATUS.ready && lead.status !== LEAD_STATUS.contacting) return 'lead_outreach_reserved';
         if (lead?.status === LEAD_STATUS.contacting && lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
         if (lead?.status === LEAD_STATUS.contacting) firstOutreachLeadId = lead.id;

@@ -28,7 +28,7 @@
 .leads-page .lead-contact-column{min-width:150px}
 .leads-page .lead-contact-name{margin:0;color:#475569;font-size:var(--font-size-xs)}
 .leads-page .lead-status-value,.leads-page .lead-assignee-value{min-height:0}
-.leads-page .lead-actions-column{width:1%;white-space:nowrap;text-align:right}
+.leads-page .lead-actions-column{width:1%;white-space:nowrap;text-align:center}
 .lead-row-actions{display:flex;justify-content:flex-end;gap:5px}
 .lead-row-actions .ui-icon-button{width:32px;min-width:32px;height:32px;min-height:32px;padding:6px}
 .lead-whatsapp-link{display:inline-flex;align-items:center;gap:7px;color:#117b54;font-weight:600;text-decoration:none;white-space:nowrap}

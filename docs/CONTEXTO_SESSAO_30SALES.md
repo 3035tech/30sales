@@ -3,6 +3,7 @@
 ## Reavaliação versionada da espera no Inbox — 07/12/2026
 
 - Avaliações `needs_reply`/`uncertain` feitas por regras anteriores em conversas humanas abertas são reenfileiradas uma vez por versão, em lotes de até 25. Eventos usam chave idempotente versionada; o resultado persiste o modelo e a versão das regras. Avaliações resolvidas e conversas sem espera não são reprocessadas. Build Nest e `git diff --check` passaram; sem testes ou deploy. Ao implantar, os casos elegíveis consumirão chamadas Anthropic.
+- A fila e o cabeçalho do Inbox agora distinguem avaliações `uncertain` com o rótulo localizado “Revise se o contato aguarda retorno” / “Review reply status”. A espera continua ativa até a resposta humana ou uma avaliação resolvida; build Nest e Vite passaram. Sem testes ou deploy.
 
 ## Acesso de relatórios para closer — 07/12/2026
 

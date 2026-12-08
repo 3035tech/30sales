@@ -1,4 +1,5 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { UnsafeExternalTargetError } from '../common/assert-public-evolution-target';
 import { evolutionFetch } from '../common/evolution-http-client';
 import type { ChannelCredentialsDto } from '../channels/channels.dto';
 
@@ -16,6 +17,7 @@ const TRANSPORT_REASONS: Readonly<Record<string, string>> = {
 function transportFailureReason(error: unknown): string {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth += 1) {
+    if (current instanceof UnsafeExternalTargetError || ('name' in current && current.name === 'UnsafeExternalTargetError')) return 'target_rejected_by_public_ip_policy';
     if ('code' in current && typeof current.code === 'string' && TRANSPORT_REASONS[current.code]) return TRANSPORT_REASONS[current.code];
     current = 'cause' in current ? current.cause : undefined;
   }

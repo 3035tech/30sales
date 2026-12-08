@@ -30,6 +30,7 @@ Todas as leituras e gravações devem permanecer dentro da organização ativa e
 - Visões: minha carteira, todos, sem responsável, sem próxima ação, vencidas e paradas há mais de sete dias.
 - Quadro e lista; busca, filtro por etapa/responsável/prazo/previsão/moeda/perda, ordenação e paginação no servidor.
 - Mudança de etapa com validação das transições e registro de histórico. Oportunidade aberta exige próxima ação, prazo e data estimada de fechamento. Ganho exige valor, moeda e data real; perda exige motivo e categoria. Etapas terminais não reabrem pelo fluxo normal.
+- No quadro, os cabeçalhos mostram a soma do valor das oportunidades por etapa e moeda, incluindo ganhos e perdas na visão “Todos”. Moedas diferentes não são convertidas nem somadas entre si; oportunidades sem valor ou moeda ficam fora do total.
 - Detalhe de oportunidade com histórico, conversas/contexto, compromissos, atividades e propostas. A transferência de responsável é limitada a oportunidades abertas e auditada.
 
 ### Inbox ligado ao CRM
@@ -58,6 +59,7 @@ Se qualquer limite for alterado, atualizar simultaneamente o schema Zod/backend,
 | --- | --- | --- |
 | Oportunidades abertas | Contagem de oportunidades fora de `won` e `lost` | Retrato atual no escopo de organização/linha; não é o total histórico do período. |
 | Valor aberto | Soma de `amount` por moeda, apenas para oportunidades abertas com valor e moeda | Sem câmbio/conversão e sem probabilidade ponderada. Sem valor/moeda é reportado à parte. |
+| Valor por etapa no quadro | Soma de `amount` agrupada por etapa e moeda, seguindo a visão e os filtros ativos | Retrato do quadro; sem conversão cambial. Valores de ganhos/perdas aparecem na visão “Todos”; oportunidades sem valor/moeda não entram na soma. |
 | Previsão | Soma do valor aberto por categoria (`pipeline`, `best_case`, `commit`, `omitted`) e moeda, quando a data estimada cai no período | Não ponderada por probabilidade; valores permanecem separados por moeda. |
 | Ganhos/perdas e taxa de ganho | Fechamentos com data real no período; taxa = ganhos / (ganhos + perdas) | Só decisões fechadas entram no denominador. Mostra o resultado da janela, não conversão de uma coorte. |
 | Aging da etapa | Hoje menos `stage_changed_at`, agrupado em 0–7, 8–14, 15–30 e >30 dias | Só oportunidades abertas; retrato atual, independente do período de fechamento selecionado. |

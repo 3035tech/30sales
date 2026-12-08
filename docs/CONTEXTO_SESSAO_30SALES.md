@@ -1498,3 +1498,9 @@ Depois: worker/outbox/retry e reconciliação de timeout/callback sem correspond
 - “Dados do lead” recebeu destaque azul suave; pausa e resolução mantêm as cores âmbar e verde aplicadas anteriormente.
 - Build Vite/TypeScript passou; permanece o aviso preexistente de chunk principal acima de 500 kB. `git diff --check` passou. Sem testes automatizados ou deploy.
 - Os horários em cada balão agora exibem apenas a hora; o separador continua identificando o dia, evitando repetição da data completa em cada mensagem. Build Vite/TypeScript passou; aviso de chunk principal acima de 500 kB permanece. Sem testes automatizados ou deploy.
+
+### Valor total por etapa no quadro do Pipeline — 08/12/2026
+
+- O resumo de oportunidades agrega no backend a soma dos valores por etapa e moeda, usando o mesmo escopo, visão e filtros do quadro. O cabeçalho de cada etapa mostra essa soma abaixo do nome e mantém a contagem atual.
+- Moedas não são convertidas nem somadas entre si; oportunidades sem valor/moeda ficam fora da soma, com indicação quando a etapa tem cards mas nenhum valor registrado. Ganhos e perdas ficam visíveis na visão “Todas”; cores verde/vermelha distinguem os totais terminais.
+- Builds frontend e backend passaram; `git diff --check` passou. O Vite mantém o aviso de chunk principal acima de 500 kB. Sem testes automatizados, migration ou deploy.

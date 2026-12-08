@@ -149,6 +149,11 @@ export function PipelineWorkspace() {
   }
   const visiblePipelines = (pipelines?.pipelines ?? []).filter((pipeline) => selectedBusinessLineId === 'all' || pipeline.businessLineId === selectedBusinessLineId)
   const stageCounts = useMemo(() => Object.fromEntries(stageSettings.stages.map((stage) => [stage.key, summary?.stageCounts.filter((item) => stage.isSystem ? item.stage === stage.stage : item.pipelineStageKey === stage.key).reduce((totalCount, item) => totalCount + item.count, 0) ?? 0])), [stageSettings.stages, summary])
+  const stageValueSummaries = useMemo(() => Object.fromEntries(stageSettings.stages.map((stage) => {
+    const values = (summary?.stageValuesByCurrency ?? []).filter((item) => stage.isSystem ? item.stage === stage.stage : item.pipelineStageKey === stage.key).sort((first, second) => first.currency.localeCompare(second.currency))
+    const label = values.map((item) => new Intl.NumberFormat(i18n.language, { style: 'currency', currency: item.currency, maximumFractionDigits: 2 }).format(Number(item.amount))).join(' · ')
+    return [stage.key, label]
+  })), [i18n.language, stageSettings.stages, summary])
   const activeStages = stageSettings.stages.filter((stage) => stage.isActive)
   const hasAdvancedFilters = Boolean(forecastCategory || lossReasonCategory || closedAfter || closedBefore)
   const hasActiveFilters = Boolean(search || stageFilter || ownerFilter || deadlineFilter !== 'any' || hasAdvancedFilters)
@@ -195,11 +200,17 @@ export function PipelineWorkspace() {
     {loading && opportunities.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
     {hasReadOnlyOpportunities && <p className="pipeline-readonly-hint" role="status">{t('pipelineWorklist.readOnlyHint')}</p>}
     {loading && opportunities.length === 0 ? <WorkspaceState kind="loading" message={t('common.loading')} /> : opportunities.length === 0 ? <WorkspaceState kind={error ? 'error' : 'empty'} message={error || (hasActiveFilters ? t('pipeline.emptySearch') : t('pipeline.empty'))} detail={error || hasActiveFilters ? undefined : t('pipeline.emptyHint')}>{error && <Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button>}</WorkspaceState> : mode === 'list' ? <CompactOpportunityTable opportunities={opportunities} stages={stageSettings.stages} pipelines={pipelines?.pipelines ?? []} canManagePipeline={pipelines?.canManage ?? false} assignableClosers={assignableClosers} onUpdated={() => void refresh()} sortBy={sortBy} sortDirection={sortDirection} onSort={(key) => { if (key === sortBy) setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'); else { setSortBy(key); setSortDirection('asc') } }} /> : <>
-      <p className="pipeline-board-range" role="status">{t('pipelineWorklist.boardRange', { shown: opportunities.length, total })}</p>
+      <p className="pipeline-board-range" role="status"><span>{t('pipelineWorklist.boardRange', { shown: opportunities.length, total })}</span><span className="pipeline-stage-value-hint">{t('pipelineWorklist.stageValueHint')}</span></p>
       <p className="pipeline-drag-hint">{t('pipeline.dragHint')}</p>
       <div className="pipeline-stage-header-sticky">
         <div className="pipeline-stage-header-track" ref={pipelineStageHeaderTrackRef}>
-          {activeStages.map((stage) => <div className="pipeline-stage-header" key={stage.key}><h3 id={`pipeline-stage-${stage.key}`}>{stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name ?? t('pipelineWorklist.untitledStage')}</h3><span>{stageCounts[stage.key] ?? 0}</span></div>)}
+          {activeStages.map((stage) => {
+            const count = stageCounts[stage.key] ?? 0
+            const value = stageValueSummaries[stage.key]
+            const stageName = stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name ?? t('pipelineWorklist.untitledStage')
+            const valueLabel = value || (count > 0 ? t('pipelineWorklist.stageValueUnpriced') : '')
+            return <div className="pipeline-stage-header" key={stage.key}><div className="pipeline-stage-header-content"><div className="pipeline-stage-header-title-row"><h3 id={`pipeline-stage-${stage.key}`}>{stageName}</h3><span className="pipeline-stage-header-count">{count}</span></div>{count > 0 && <div className={`pipeline-stage-value${stage.stage === 'lost' ? ' is-lost' : stage.stage === 'won' ? ' is-won' : ''}`} title={t('pipelineWorklist.stageValueTooltip', { value: valueLabel })} aria-label={t('pipelineWorklist.stageValueAria', { stage: stageName, value: valueLabel })}><CircleDollarSign size={14} aria-hidden="true" /><span>{valueLabel}</span></div>}</div></div>
+          })}
         </div>
       </div>
       <div className="pipeline-board" ref={pipelineBoardRef} onScroll={syncPipelineStageHeaderScroll}>

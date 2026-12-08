@@ -165,6 +165,7 @@ export class OpportunityPipelineSummaryDto {
     readonly atRiskCount: number,
     readonly openValueByCurrency: Array<{ currency: string; amount: string }>,
     readonly stageCounts: Array<{ stage: OpportunityStage; pipelineStageKey: string | null; count: number }>,
+    readonly stageValuesByCurrency: Array<{ stage: OpportunityStage; pipelineStageKey: string | null; currency: string; amount: string }>,
     readonly viewCounts: Record<'mine' | 'all' | 'unassigned' | 'no_next_action' | 'overdue' | 'stale', number>,
   ) {}
 }

@@ -203,8 +203,7 @@
 .pipeline-stage-header {
   display: flex;
   min-width: 0;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid #e2e8f0;
@@ -212,6 +211,8 @@
   border-radius: 10px 10px 0 0;
   background: #fff;
 }
+.pipeline-stage-header-content { display:grid; min-width:0; flex:1; gap:7px; }
+.pipeline-stage-header-title-row { display:flex; min-width:0; align-items:center; justify-content:space-between; gap:8px; }
 .pipeline-stage-header h3 {
   min-width: 0;
   margin: 0;
@@ -221,7 +222,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pipeline-stage-header span {
+.pipeline-stage-header-count {
   display: grid;
   min-width: 24px;
   height: 24px;
@@ -234,6 +235,11 @@
   font-size: var(--font-size-xs);
   font-weight: 700;
 }
+.pipeline-stage-value { display:flex; min-width:0; align-items:flex-start; gap:5px; color:#315782; font-size:var(--font-size-xs); font-weight:650; line-height:1.35; }
+.pipeline-stage-value>svg { flex:0 0 auto; margin-top:1px; }
+.pipeline-stage-value>span { min-width:0; overflow-wrap:anywhere; }
+.pipeline-stage-value.is-won { color:#15803d; }
+.pipeline-stage-value.is-lost { color:#b91c1c; }
 .pipeline-column {
   align-self: start;
   border-top: 0;
@@ -307,7 +313,8 @@
 .pipeline-quick-activities { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 10px; }
 .pipeline-quick-activities > .ui-button { min-height: 30px; padding: 5px 8px; font-size: var(--font-size-xs); }
 .pipeline-quick-activities > .ui-button svg { flex: 0 0 auto; }
-.pipeline-board-range { margin: 0 2px 7px; color: #64748b; font-size: var(--font-size-xs); }
+.pipeline-board-range { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 12px; margin:0 2px 7px; color:#64748b; font-size:var(--font-size-xs); }
+.pipeline-stage-value-hint { color:#94a3b8; }
 .pipeline-readonly-hint { margin: 6px 0 10px; padding: 9px 12px; border-left: 3px solid #64748b; border-radius: 5px; background: #f1f5f9; color: #475569; font-size: var(--font-size-xs); line-height: 1.45; }
 .pipeline-column-more { border-style: solid; border-color: #dbeafe; background: #f8fbff; color: #475569; }
 @media (max-width: 640px) {

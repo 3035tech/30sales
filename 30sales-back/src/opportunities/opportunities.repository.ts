@@ -279,7 +279,7 @@ export class OpportunitiesRepository {
     const openConditions = [...conditions, notInArray(opportunities.stage, ['won', 'lost'])];
     const riskConditions = [...openConditions, or(isNull(opportunities.nextActionAt), lt(opportunities.nextActionAt, new Date()), lt(opportunities.stageChangedAt, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)))!];
     const viewCountConditions = this.conditions({ ...input, query: { ...input.query, view: 'all', opportunityId: undefined, limit: 1, offset: 0 } });
-    const [openRows, riskRows, valueRows, stageRows, viewCountRows] = await Promise.all([
+    const [openRows, riskRows, valueRows, stageRows, stageValueRows, viewCountRows] = await Promise.all([
       database.select({ total: count() }).from(opportunities)
         .innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
         .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
@@ -300,6 +300,11 @@ export class OpportunitiesRepository {
         .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
         .innerJoin(leads, and(eq(leads.id, opportunities.leadId), eq(leads.organizationId, opportunities.organizationId)))
         .leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).where(and(...conditions)).groupBy(opportunities.stage, opportunities.pipelineStageKey),
+      database.select({ stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, currency: opportunities.currency, amount: sum(opportunities.amount) }).from(opportunities)
+        .innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
+        .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
+        .innerJoin(leads, and(eq(leads.id, opportunities.leadId), eq(leads.organizationId, opportunities.organizationId)))
+        .leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).where(and(...conditions, isNotNull(opportunities.currency), isNotNull(opportunities.amount))).groupBy(opportunities.stage, opportunities.pipelineStageKey, opportunities.currency),
       database.select({
         mine: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.ownerUserId} = ${input.userId})::int`,
         all: sql<number>`count(*)::int`,
@@ -326,6 +331,7 @@ export class OpportunitiesRepository {
       riskRows[0]?.total ?? 0,
       valueRows.flatMap((row) => row.currency && row.amount ? [{ currency: row.currency, amount: row.amount }] : []),
       stageRows.map((row) => ({ stage: row.stage, pipelineStageKey: row.pipelineStageKey, count: row.total })),
+      stageValueRows.flatMap((row) => row.currency && row.amount ? [{ stage: row.stage, pipelineStageKey: row.pipelineStageKey, currency: row.currency, amount: row.amount }] : []),
       viewCounts,
     );
   }

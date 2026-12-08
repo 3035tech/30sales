@@ -28,10 +28,13 @@ function addCalendarDays(value: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-async function runQueriesInBatches<const Queries extends readonly PromiseLike<unknown>[]>(queries: Queries, batchSize: number): Promise<{ [Index in keyof Queries]: Awaited<Queries[Index]> }> {
-  const results: unknown[] = [];
-  for (let offset = 0; offset < queries.length; offset += batchSize) {
-    results.push(...await Promise.all(queries.slice(offset, offset + batchSize)));
+async function runQueriesInBatches<const Queries extends readonly PromiseLike<unknown>[]>(queries: Queries, batchSize: number, enabledIndexes?: ReadonlySet<number>): Promise<{ [Index in keyof Queries]: Awaited<Queries[Index]> }> {
+  const results: unknown[] = queries.map(() => []);
+  const selectedQueries = queries.flatMap((query, index) => enabledIndexes && !enabledIndexes.has(index) ? [] : [{ index, query }]);
+  for (let offset = 0; offset < selectedQueries.length; offset += batchSize) {
+    const batch = selectedQueries.slice(offset, offset + batchSize);
+    const batchResults = await Promise.all(batch.map(({ query }) => query));
+    batch.forEach(({ index }, batchIndex) => { results[index] = batchResults[batchIndex]; });
   }
   return results as { [Index in keyof Queries]: Awaited<Queries[Index]> };
 }
@@ -363,7 +366,11 @@ export class ReportsRepository {
         .groupBy(sql`date_trunc('day', ${leads.createdAt} at time zone 'America/Sao_Paulo')`),
       database.select({ ownerUserId: opportunities.ownerUserId, ownerName: seller.name, openCount: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost'))::int`, openWithoutNextActionCount: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.nextActionAt} is null)::int`, overdueNextActionCount: sql<number>`count(*) filter (where ${opportunities.stage} not in ('won', 'lost') and ${opportunities.nextActionAt} < now())::int`, wonInPeriodCount: sql<number>`count(*) filter (where ${opportunities.stage} = 'won' and ${opportunities.closedAt} >= ${from} and ${opportunities.closedAt} < ${toExclusive})::int`, lostInPeriodCount: sql<number>`count(*) filter (where ${opportunities.stage} = 'lost' and ${opportunities.closedAt} >= ${from} and ${opportunities.closedAt} < ${toExclusive})::int` }).from(opportunities)
         .leftJoin(seller, eq(seller.id, opportunities.ownerUserId)).where(tenant).groupBy(opportunities.ownerUserId, seller.name),
-    ] as const, 6);
+    ] as const, 6, input.query.section === undefined ? undefined : new Set(
+      input.query.section === 'overview' ? [3, 4, 5, 6, 7, 8, 10, 14, 15, 20]
+        : input.query.section === 'leads' ? [11, 12, 13, 16, 17, 18, 19]
+          : [0, 1, 2, 9],
+    ));
     const closedCount = (stage: 'won' | 'lost') => Number(closedRows.find((row) => row.stage === stage)?.count ?? 0);
     const trends = new Map<string, { leads: number; opportunities: number; won: number; lost: number }>();
     const trendFor = (date: string) => {

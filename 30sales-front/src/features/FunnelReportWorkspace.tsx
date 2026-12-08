@@ -29,6 +29,20 @@ type LossReportFilter = { lossReasonCategory: 'timing' | 'competitor' | 'price' 
 const reportTabs: ReportTab[] = Object.values(REPORT_TAB)
 
 const leadStatuses: LeadStatus[] = ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']
+type FunnelSection = 'overview' | 'leads' | 'pipeline'
+function reportSectionForTab(tab: ReportTab): FunnelSection | null {
+  if (tab === REPORT_TAB.overview || tab === REPORT_TAB.leads || tab === REPORT_TAB.pipeline) return tab
+  return null
+}
+function mergeFunnelSection(previous: FunnelReportDto | null, incoming: FunnelReportDto, section: FunnelSection): FunnelReportDto {
+  const base = previous ?? incoming
+  if (section === 'overview') return { ...base, from: incoming.from, to: incoming.to, currentOpenCount: incoming.currentOpenCount, openWithoutValueCount: incoming.openWithoutValueCount, openWithoutNextActionCount: incoming.openWithoutNextActionCount, overdueNextActionCount: incoming.overdueNextActionCount, createdInPeriodCount: incoming.createdInPeriodCount, wonInPeriodCount: incoming.wonInPeriodCount, lostInPeriodCount: incoming.lostInPeriodCount, wonAmountByCurrency: incoming.wonAmountByCurrency, acceptedHandoffsInPeriodCount: incoming.acceptedHandoffsInPeriodCount, firstActivityCount: incoming.firstActivityCount, pendingFirstActivityCount: incoming.pendingFirstActivityCount, averageMinutesToFirstActivity: incoming.averageMinutesToFirstActivity, salesTrend: incoming.salesTrend, sellerPerformance: incoming.sellerPerformance, generatedAt: incoming.generatedAt }
+  if (section === 'leads') return { ...base, from: incoming.from, to: incoming.to, leadCountsByStatus: incoming.leadCountsByStatus, leadsCreatedInPeriodCount: incoming.leadsCreatedInPeriodCount, leadCohorts: incoming.leadCohorts, generatedAt: incoming.generatedAt }
+  return { ...base, from: incoming.from, to: incoming.to, currentStages: incoming.currentStages, stageAging: incoming.stageAging, pipelineValues: incoming.pipelineValues, forecastValues: incoming.forecastValues, lossReasons: incoming.lossReasons, generatedAt: incoming.generatedAt }
+}
+function emptyFunnelReport(from: string, to: string): FunnelReportDto {
+  return { from, to, currentOpenCount: 0, openWithoutValueCount: 0, openWithoutNextActionCount: 0, overdueNextActionCount: 0, currentStages: [], stageAging: [], pipelineValues: [], forecastValues: [], createdInPeriodCount: 0, wonInPeriodCount: 0, lostInPeriodCount: 0, wonAmountByCurrency: [], lossReasons: [], acceptedHandoffsInPeriodCount: 0, firstActivityCount: 0, pendingFirstActivityCount: 0, averageMinutesToFirstActivity: null, leadCountsByStatus: [], leadsCreatedInPeriodCount: 0, salesTrend: [], leadCohorts: [], sellerPerformance: [], generatedAt: '' }
+}
 function durationLabel(minutes: number, locale: string) {
   const totalMinutes = Math.max(0, Math.round(minutes))
   const hours = Math.floor(totalMinutes / 60)
@@ -54,7 +68,9 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
   const [from, setFrom] = useState(initialFrom)
   const [to, setTo] = useState(initialTo)
   const [reportData, setReportData] = useState<FunnelReportDto | null>(null)
-  const [reportBusinessLineId, setReportBusinessLineId] = useState<string | undefined>()
+  const [reportDataKey, setReportDataKey] = useState<string | null>(null)
+  const [loadedReportSections, setLoadedReportSections] = useState<Set<FunnelSection>>(() => new Set())
+  const [childRefreshKey, setChildRefreshKey] = useState(0)
   const [aiUsageData, setAiUsageData] = useState<AiUsageReportDto | null>(null)
   const [aiUsageQueryKey, setAiUsageQueryKey] = useState<string | null>(null)
   const [aiUsageUnavailable, setAiUsageUnavailable] = useState(false)
@@ -64,7 +80,7 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const requestVersion = useRef(0)
-  const reportQueryKey = JSON.stringify([businessLineId ?? null, from, to])
+  const reportQueryKey = JSON.stringify([organizationId, businessLineId ?? null, from, to])
 
   useEffect(() => {
     const nextTab = reportTabs.includes(reportTabParam as ReportTab) ? reportTabParam as ReportTab : REPORT_TAB.overview
@@ -89,33 +105,59 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
       return next
     }, { replace: true })
     const version = ++requestVersion.current
+    const queryKey = JSON.stringify([organizationId, businessLineId ?? null, from, to])
+    if (activeTab === REPORT_TAB.activity || activeTab === REPORT_TAB.responseWait) {
+      setLoading(false); setError('')
+      return
+    }
     setLoading(true); setError('')
-    const queryKey = JSON.stringify([businessLineId ?? null, from, to])
-    const [reportResult, aiUsageResult] = await Promise.allSettled([
-      api.reports.funnel(from, to, businessLineId),
-      api.reports.aiUsage(from, to, businessLineId),
-    ])
+    if (activeTab === REPORT_TAB.ai) {
+      try {
+        const result = await api.reports.aiUsage(from, to, businessLineId)
+        if (version !== requestVersion.current) return
+        setAiUsageData(result); setAiUsageQueryKey(queryKey); setAiUsageUnavailable(false)
+      } catch {
+        if (version !== requestVersion.current) return
+        setAiUsageData(null); setAiUsageQueryKey(queryKey); setAiUsageUnavailable(true)
+      }
+      setLoading(false)
+      return
+    }
+    const section = reportSectionForTab(activeTab)
+    if (!section) return
     if (version !== requestVersion.current) return
-    if (reportResult.status === 'fulfilled') {
-      setReportData(reportResult.value); setReportBusinessLineId(businessLineId)
-    } else {
-      setError(t('funnelReport.loadFailed'))
+    try {
+      const result = await api.reports.funnel(from, to, businessLineId, section)
+      if (version !== requestVersion.current) return
+      const sameQuery = reportDataKey === queryKey
+      setReportData((current) => mergeFunnelSection(sameQuery ? current : null, result, section))
+      setReportDataKey(queryKey)
+      setLoadedReportSections((current) => new Set([...(sameQuery ? current : []), section]))
     }
-    if (aiUsageResult.status === 'fulfilled') {
-      setAiUsageData(aiUsageResult.value); setAiUsageQueryKey(queryKey); setAiUsageUnavailable(false)
-    } else {
-      setAiUsageData(null); setAiUsageQueryKey(queryKey); setAiUsageUnavailable(true)
-    }
+    catch { setError(t('funnelReport.loadFailed')) }
     setLoading(false)
   }
   const refreshRef = useRef(refresh)
   useEffect(() => { refreshRef.current = refresh })
   useEffect(() => {
-    let active = true
-    queueMicrotask(() => { if (active) void refreshRef.current() })
-    return () => { active = false; requestVersion.current += 1 }
-  }, [businessLineId])
-  const report = reportBusinessLineId === businessLineId ? reportData : null
+    const section = reportSectionForTab(activeTab)
+    const queryKey = JSON.stringify([organizationId, businessLineId ?? null, from, to])
+    if (activeTab === REPORT_TAB.ai && aiUsageQueryKey === queryKey) {
+      setLoading(false)
+      setError('')
+      return
+    }
+    if (section && reportDataKey === queryKey && loadedReportSections.has(section)) {
+      setLoading(false)
+      setError('')
+      return
+    }
+    void refreshRef.current()
+    return () => { requestVersion.current += 1 }
+  }, [activeTab, businessLineId, organizationId])
+  const report = reportDataKey === reportQueryKey ? reportData : activeTab === REPORT_TAB.ai ? emptyFunnelReport(from, to) : null
+  const reportSection = reportSectionForTab(activeTab)
+  const currentReportSectionLoaded = reportSection !== null && reportDataKey === reportQueryKey && loadedReportSections.has(reportSection)
   const aiUsage = aiUsageQueryKey === reportQueryKey ? aiUsageData : null
   const aiUsageUnavailableForQuery = aiUsageQueryKey === reportQueryKey && aiUsageUnavailable
   const closedCount = (report?.wonInPeriodCount ?? 0) + (report?.lostInPeriodCount ?? 0)
@@ -176,10 +218,17 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
     selectReportTab(nextTab)
     document.getElementById(`funnel-report-tab-${nextTab}`)?.focus()
   }
+  const handleRefresh = () => {
+    if (activeTab === REPORT_TAB.activity || activeTab === REPORT_TAB.responseWait) {
+      setChildRefreshKey((current) => current + 1)
+      return
+    }
+    void refresh()
+  }
 
   return <section className="leads-page funnel-report-page">
-    <header className="leads-heading"><div><p className="eyebrow">{t('funnelReport.eyebrow')}</p><h2>{t('funnelReport.title')}</h2><p className="muted">{t('funnelReport.description')}</p></div><Button className="refresh" onClick={() => void refresh()} aria-label={t('funnelReport.refresh')}><RefreshCw size={16} /></Button></header>
-    {activeTab !== REPORT_TAB.activity && <form className="funnel-report-filter" onSubmit={(event) => { event.preventDefault(); void refresh() }}><label>{t('funnelReport.from')}<CalendarField mode="date" value={from} max={to} onValueChange={(value) => setFrom(value)} required /></label><label>{t('funnelReport.to')}<CalendarField mode="date" value={to} min={from} max={today} onValueChange={(value) => setTo(value)} required /></label><Button className="primary">{t('funnelReport.apply')}</Button></form>}
+    <header className="leads-heading"><div><p className="eyebrow">{t('funnelReport.eyebrow')}</p><h2>{t('funnelReport.title')}</h2><p className="muted">{t('funnelReport.description')}</p></div><Button className="refresh" onClick={handleRefresh} aria-label={t('funnelReport.refresh')}><RefreshCw size={16} /></Button></header>
+    {activeTab !== REPORT_TAB.activity && <form className="funnel-report-filter" onSubmit={(event) => { event.preventDefault(); if (activeTab === REPORT_TAB.responseWait) setChildRefreshKey((current) => current + 1); else void refresh() }}><label>{t('funnelReport.from')}<CalendarField mode="date" value={from} max={to} onValueChange={(value) => setFrom(value)} required /></label><label>{t('funnelReport.to')}<CalendarField mode="date" value={to} min={from} max={today} onValueChange={(value) => setTo(value)} required /></label><Button className="primary">{t('funnelReport.apply')}</Button></form>}
     <p className="funnel-report-scope" role="note">{t(businessLineId ? 'funnelReport.lineScope' : 'funnelReport.portfolioScope')}</p>
     <Tabs className="funnel-report-tabs" role="tablist" aria-label={t('funnelReport.sections')} aria-orientation="horizontal">
       {reportTabs.map((tab) => <Button key={tab} id={`funnel-report-tab-${tab}`} type="button" role="tab" aria-controls={`funnel-report-panel-${tab}`} aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1} onKeyDown={(event) => handleReportTabKeyDown(event, tab)} onClick={() => selectReportTab(tab)}>{t(`funnelReport.tabs.${tab}`)}</Button>)}
@@ -187,13 +236,13 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
     {error && report && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
     {loading && report && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
     <div id={`funnel-report-panel-${REPORT_TAB.activity}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.activity}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.activity}>
-      <DailyActivityReport organizationId={organizationId} businessLineId={businessLineId} date={today} canManage={canManageActivity} />
+      {activeTab === REPORT_TAB.activity && <DailyActivityReport key={childRefreshKey} organizationId={organizationId} businessLineId={businessLineId} date={today} canManage={canManageActivity} />}
     </div>
     <div id={`funnel-report-panel-${REPORT_TAB.responseWait}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.responseWait}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.responseWait}>
-      <ResponseWaitReport from={from} to={to} businessLineId={businessLineId} />
+      {activeTab === REPORT_TAB.responseWait && <ResponseWaitReport key={childRefreshKey} from={from} to={to} businessLineId={businessLineId} />}
     </div>
     {loading && !report ? <WorkspaceState kind="loading" message={t('common.loading')} /> : report && <>
-      <div id={`funnel-report-panel-${REPORT_TAB.overview}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.overview}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.overview}>
+      <div id={`funnel-report-panel-${REPORT_TAB.overview}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.overview}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.overview || !currentReportSectionLoaded}>
       <div className="funnel-report-metrics">
         <article><span>{t('funnelReport.currentOpen')}</span><strong>{report.currentOpenCount}</strong><small>{t('funnelReport.currentOpenHint')}</small></article>
         <article><span><TrendingUp size={15} />{t('funnelReport.won')}</span><strong>{report.wonInPeriodCount}</strong><small>{report.wonAmountByCurrency.length ? report.wonAmountByCurrency.map((item) => money(item.currency, item.amount)).join(' · ') : t('funnelReport.noWonValue')}</small></article>
@@ -201,13 +250,13 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
         <article className={pendingOpportunityCount ? 'risk' : ''}><span><AlertTriangle size={15} />{t('funnelReport.needsAttention')}</span><strong>{pendingOpportunityCount}</strong><small>{t('funnelReport.pendingOpportunityRate', { rate: pendingOpportunityRate })}</small><div className="report-risk-drilldowns"><Button type="button" disabled={!report.openWithoutNextActionCount} onClick={() => onOpenPipeline({ view: 'no_next_action' })}>{t('funnelReport.sellerPerformance.missingAction')} · {report.openWithoutNextActionCount}</Button><Button type="button" disabled={!report.overdueNextActionCount} onClick={() => onOpenPipeline({ view: 'overdue' })}>{t('funnelReport.sellerPerformance.overdue')} · {report.overdueNextActionCount}</Button></div></article>
         <article><span>{t('leadFunnelReport.created')}</span><strong>{report.leadsCreatedInPeriodCount}</strong><small>{t('leadFunnelReport.createdHint')}</small></article>
       </div>
-      <section className="funnel-report-panel seller-performance-panel"><div className="funnel-report-panel-head"><div><h3>{t('funnelReport.sellerPerformance.title')}</h3><p>{t('funnelReport.sellerPerformance.hint')}</p></div><span>{report.sellerPerformance.length}</span></div>{report.sellerPerformance.length ? <div className="pipeline-value-table-wrap"><table><thead><tr><th scope="col">{t('funnelReport.sellerPerformance.seller')}</th><th scope="col">{t('funnelReport.sellerPerformance.open')}</th><th scope="col">{t('funnelReport.sellerPerformance.missingAction')}</th><th scope="col">{t('funnelReport.sellerPerformance.overdue')}</th><th scope="col">{t('funnelReport.sellerPerformance.won')}</th><th scope="col">{t('funnelReport.sellerPerformance.lost')}</th><th scope="col">{t('common.actions')}</th></tr></thead><tbody>{[...report.sellerPerformance].sort((left, right) => right.openCount - left.openCount || right.wonInPeriodCount - left.wonInPeriodCount || (left.ownerName ?? '').localeCompare(right.ownerName ?? '', i18n.language)).map((seller) => <tr key={seller.ownerUserId ?? 'unassigned'}><th scope="row">{seller.ownerName ?? t('pipeline.unassignedOwner')}</th><td>{seller.openCount}</td><td><Button type="button" disabled={!seller.openWithoutNextActionCount} aria-label={`${seller.ownerName ?? t('pipeline.unassignedOwner')} · ${t('funnelReport.sellerPerformance.missingAction')}`} onClick={() => onOpenPipeline({ ownerId: seller.ownerUserId, view: 'no_next_action' })}>{seller.openWithoutNextActionCount}</Button></td><td><Button type="button" disabled={!seller.overdueNextActionCount} aria-label={`${seller.ownerName ?? t('pipeline.unassignedOwner')} · ${t('funnelReport.sellerPerformance.overdue')}`} onClick={() => onOpenPipeline({ ownerId: seller.ownerUserId, view: 'overdue' })}>{seller.overdueNextActionCount}</Button></td><td>{seller.wonInPeriodCount}</td><td>{seller.lostInPeriodCount}</td><td><Button type="button" onClick={() => onOpenPipeline({ ownerId: seller.ownerUserId, view: 'all' })}>{t('funnelReport.sellerPerformance.openPipeline')}</Button></td></tr>)}</tbody></table></div> : <p className="stage-aging-empty">{t('funnelReport.sellerPerformance.empty')}</p>}</section>
+      <section className="funnel-report-panel seller-performance-panel"><div className="funnel-report-panel-head"><div><h3>{t('funnelReport.sellerPerformance.title')}</h3><p>{t('funnelReport.sellerPerformance.hint')}</p></div><span>{report.sellerPerformance.length}</span></div>{report.sellerPerformance.length ? <div className="pipeline-value-table-wrap"><table><thead><tr><th scope="col">{t('funnelReport.sellerPerformance.seller')}</th><th scope="col">{t('funnelReport.sellerPerformance.open')}</th><th scope="col">{t('funnelReport.sellerPerformance.missingAction')}</th><th scope="col">{t('funnelReport.sellerPerformance.overdue')}</th><th scope="col">{t('funnelReport.sellerPerformance.won')}</th><th scope="col">{t('funnelReport.sellerPerformance.lost')}</th><th scope="col">{t('funnelReport.sellerPerformance.actions')}</th></tr></thead><tbody>{[...report.sellerPerformance].sort((left, right) => right.openCount - left.openCount || right.wonInPeriodCount - left.wonInPeriodCount || (left.ownerName ?? '').localeCompare(right.ownerName ?? '', i18n.language)).map((seller) => <tr key={seller.ownerUserId ?? 'unassigned'}><th scope="row">{seller.ownerName ?? t('pipeline.unassignedOwner')}</th><td>{seller.openCount}</td><td><Button type="button" disabled={!seller.openWithoutNextActionCount} aria-label={`${seller.ownerName ?? t('pipeline.unassignedOwner')} · ${t('funnelReport.sellerPerformance.missingAction')}`} onClick={() => onOpenPipeline({ ownerId: seller.ownerUserId, view: 'no_next_action' })}>{seller.openWithoutNextActionCount}</Button></td><td><Button type="button" disabled={!seller.overdueNextActionCount} aria-label={`${seller.ownerName ?? t('pipeline.unassignedOwner')} · ${t('funnelReport.sellerPerformance.overdue')}`} onClick={() => onOpenPipeline({ ownerId: seller.ownerUserId, view: 'overdue' })}>{seller.overdueNextActionCount}</Button></td><td>{seller.wonInPeriodCount}</td><td>{seller.lostInPeriodCount}</td><td><Button type="button" onClick={() => onOpenPipeline({ ownerId: seller.ownerUserId, view: 'all' })}>{t('funnelReport.sellerPerformance.openPipeline')}</Button></td></tr>)}</tbody></table></div> : <p className="stage-aging-empty">{t('funnelReport.sellerPerformance.empty')}</p>}</section>
       <section className="funnel-report-panel sales-trend-panel"><div className="funnel-report-panel-head"><div><h3>{t('funnelReport.salesTrendTitle')}</h3><p>{t('funnelReport.salesTrendHint')}</p></div><span>{report.salesTrend.reduce((sum, day) => sum + day.leadsCreated + day.opportunitiesCreated + day.won + day.lost, 0)}</span></div>{report.salesTrend.length ? <><div className="sales-trend-chart" aria-hidden="true">{report.salesTrend.map((day) => <div className="sales-trend-row" key={day.date}><time dateTime={day.date}>{new Intl.DateTimeFormat(i18n.language, { day: '2-digit', month: 'short' }).format(new Date(`${day.date}T12:00:00`))}</time><div className="sales-trend-metrics">{salesMetrics.map((metric) => { const value = metric.read(day); return <span className={`sales-trend-metric ${metric.className}`} key={metric.key}><i style={{ width: `${(value / maxSalesEvents) * 100}%` }} /><b>{value}</b></span> })}</div></div>)}</div><div className="sales-trend-legend">{salesMetrics.map((metric) => <span className={metric.className} key={metric.key}><i />{t(`funnelReport.salesTrendColumns.${metric.label}`)}</span>)}</div><div className="sr-only"><table><caption>{t('funnelReport.salesTrendAccessible')}</caption><thead><tr><th scope="col">{t('funnelReport.aiUsageColumns.date')}</th>{salesMetrics.map((metric) => <th scope="col" key={metric.key}>{t(`funnelReport.salesTrendColumns.${metric.label}`)}</th>)}</tr></thead><tbody>{report.salesTrend.map((day) => <tr key={day.date}><th scope="row">{dateLabel(day.date)}</th><td>{day.leadsCreated}</td><td>{day.opportunitiesCreated}</td><td>{day.won}</td><td>{day.lost}</td></tr>)}</tbody></table></div></> : <p className="ai-usage-empty">{t('funnelReport.salesTrendEmpty')}</p>}</section>
       <section className="funnel-report-panel handoff-report-panel"><div><h3>{t('handoffFirstActivity.title')}</h3><p>{t('handoffFirstActivity.description')}</p></div><strong>{report.averageMinutesToFirstActivity === null ? '—' : durationLabel(report.averageMinutesToFirstActivity, i18n.language)}</strong><small>{t('handoffFirstActivity.breakdown', { tracked: report.firstActivityCount, accepted: report.acceptedHandoffsInPeriodCount, pending: report.pendingFirstActivityCount })}</small></section>
       <p className="funnel-report-definition">{t('funnelReport.definitions', { from: dateLabel(report.from), to: dateLabel(report.to), created: report.createdInPeriodCount })}</p>
       <p className="funnel-report-updated">{t('funnelReport.updatedAt', { value: formatOperationDateTime(report.generatedAt, i18n.language, { dateStyle: 'short', timeStyle: 'short' }) })}</p>
       </div>
-      <div id={`funnel-report-panel-${REPORT_TAB.leads}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.leads}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.leads}>
+      <div id={`funnel-report-panel-${REPORT_TAB.leads}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.leads}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.leads || !currentReportSectionLoaded}>
       <section className="funnel-report-panel lead-cohort-panel"><div className="funnel-report-panel-head"><div><h3>{t('funnelReport.cohortTitle')}</h3><p>{t('funnelReport.cohortHint')}</p></div><span>{report.leadCohorts.reduce((sum, cohort) => sum + cohort.leadCount, 0)}</span></div>{report.leadCohorts.length ? <><div className="cohort-chart" aria-hidden="true">{report.leadCohorts.map((cohort) => <div className="cohort-row" key={cohort.date}><div className="cohort-label"><time dateTime={cohort.date}>{dateLabel(cohort.date)}</time><small>{t('funnelReport.cohortAge', { days: cohort.ageDays })} · n={cohort.leadCount}</small></div><div className="cohort-rates">{cohortMetrics.map((metric) => <span className={metric.className} key={metric.key}><i style={{ width: `${metric.rate(cohort)}%` }} /><b>{metric.rate(cohort).toFixed(1)}%</b><small>{metric.count(cohort)}</small></span>)}</div></div>)}</div><div className="cohort-legend">{cohortMetrics.map((metric) => <span className={metric.className} key={metric.key}><i />{t(`funnelReport.cohortColumns.${metric.label}`)}</span>)}</div><div className="sr-only"><table><caption>{t('funnelReport.cohortAccessible')}</caption><thead><tr><th scope="col">{t('funnelReport.aiUsageColumns.date')}</th><th scope="col">{t('funnelReport.cohortColumns.population')}</th>{cohortMetrics.map((metric) => <th scope="col" key={metric.key}>{t(`funnelReport.cohortColumns.${metric.label}`)}</th>)}<th scope="col">{t('funnelReport.cohortColumns.age')}</th></tr></thead><tbody>{report.leadCohorts.map((cohort) => <tr key={cohort.date}><th scope="row">{dateLabel(cohort.date)}</th><td>{cohort.leadCount}</td>{cohortMetrics.map((metric) => <td key={metric.key}>{metric.count(cohort)} ({metric.rate(cohort).toFixed(1)}%)</td>)}<td>{cohort.ageDays}</td></tr>)}</tbody></table></div></> : <p className="ai-usage-empty">{t('funnelReport.cohortEmpty')}</p>}</section>
       <section className="funnel-report-panel"><div className="funnel-report-panel-head"><div><h3>{t('leadFunnelReport.title')}</h3><p>{t('leadFunnelReport.hint')}</p></div><span>{currentLeadCount}</span></div><div className="funnel-stage-list">{leadStatuses.map((status) => { const count = report.leadCountsByStatus.find((item) => item.status === status)?.count ?? 0; const width = currentLeadCount ? Math.max((count / currentLeadCount) * 100, count ? 3 : 0) : 0; return <div className="funnel-stage-row" key={status}><span>{t(`leadStatuses.${status}`)}</span><div className="funnel-stage-track"><i style={{ width: `${width}%` }} /></div><strong>{count}</strong></div> })}</div></section>
       </div>
@@ -216,7 +265,7 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
         {aiDays.map((day) => <div className="ai-usage-row" key={day.date}><time dateTime={day.date}>{formatOperationDate(day.date, i18n.language, { day: '2-digit', month: 'short' })}</time><div className="ai-usage-track"><i style={{ width: `${((day.generations + day.transcriptions) / maxAiRuns) * 100}%` }} /><b style={{ width: `${(day.failures / maxAiRuns) * 100}%` }} /></div><span>{t('funnelReport.aiUsageCounts', { generations: day.generations, transcriptions: day.transcriptions, failures: day.failures, pending: day.pending })}</span><small>{day.latencyCount ? t('funnelReport.aiUsageLatency', { value: Math.round(day.latencyTotal / day.latencyCount) }) : '—'} · {day.pricedRuns ? new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 }).format(day.cost) : '—'}{day.unpricedRuns > 0 ? ` · ${t('funnelReport.aiUsageUnpriced', { count: day.unpricedRuns })}` : ''}</small></div>)}
       </div><div className="sr-only"><table><caption>{t('funnelReport.aiUsageAccessible')}</caption><thead><tr>{['date', 'generations', 'transcriptions', 'failures', 'pending', 'latency', 'cost'].map((key) => <th key={key} scope="col">{t(`funnelReport.aiUsageColumns.${key}`)}</th>)}</tr></thead><tbody>{aiDays.map((day) => <tr key={day.date}><th scope="row">{dateLabel(day.date)}</th><td>{day.generations}</td><td>{day.transcriptions}</td><td>{day.failures}</td><td>{day.pending}</td><td>{day.latencyCount ? Math.round(day.latencyTotal / day.latencyCount) : '—'}</td><td>{day.pricedRuns ? day.cost.toFixed(10) : '—'}{day.unpricedRuns > 0 ? ` · ${t('funnelReport.aiUsageUnpriced', { count: day.unpricedRuns })}` : ''}</td></tr>)}</tbody></table></div></> : <p className="ai-usage-empty">{t(aiUsageUnavailableForQuery ? 'funnelReport.aiUsageUnavailable' : aiUsage ? 'funnelReport.aiUsageEmpty' : loading ? 'funnelReport.aiUsageLoading' : 'funnelReport.aiUsageApply')}</p>}</section>
       </div>
-      <div id={`funnel-report-panel-${REPORT_TAB.pipeline}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.pipeline}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.pipeline}>
+      <div id={`funnel-report-panel-${REPORT_TAB.pipeline}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.pipeline}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.pipeline || !currentReportSectionLoaded}>
       <section className="funnel-report-panel"><div className="funnel-report-panel-head"><div><h3>{t('funnelReport.lossReasons.title')}</h3><p>{t('funnelReport.lossReasons.hint')}</p></div><span>{report.lossReasons.reduce((sum, row) => sum + row.count, 0)}</span></div>{report.lossReasons.length ? <div className="pipeline-value-table-wrap"><table><thead><tr><th scope="col">{t('pipeline.lossReasonCategory')}</th><th scope="col">{t('funnelReport.sellerPerformance.lost')}</th></tr></thead><tbody>{report.lossReasons.map((row) => <tr key={row.category}><th scope="row"><Button type="button" onClick={() => onOpenPipeline({ view: 'all', loss: { lossReasonCategory: row.category, closedAfter: operationDateBoundary(from), closedBefore: operationDateBoundary(to, 1) } })}>{t(`pipeline.lossReasonCategories.${row.category}`)}</Button></th><td>{row.count}</td></tr>)}</tbody></table></div> : <p className="stage-aging-empty">{t('funnelReport.lossReasons.empty')}</p>}</section><section className="funnel-report-panel"><div className="funnel-report-panel-head"><div><h3>{t('funnelReport.forecastValue.title')}</h3><p>{t('funnelReport.forecastValue.hint')}</p></div><span>{report.forecastValues.reduce((sum, row) => sum + row.opportunityCount, 0)}</span></div>{report.forecastValues.length ? <div className="pipeline-value-table-wrap"><table><thead><tr><th scope="col">{t('funnelReport.pipelineValue.currency')}</th><th scope="col">{t('funnelReport.forecastValue.category')}</th><th scope="col">{t('funnelReport.pipelineValue.amount')}</th><th scope="col">{t('funnelReport.pipelineValue.opportunities')}</th></tr></thead><tbody>{report.forecastValues.map((row) => <tr key={`${row.category}:${row.currency}`}><td>{row.currency}</td><th scope="row"><Button type="button" onClick={() => onOpenPipeline({ view: 'all', forecast: { forecastCategory: row.category, currency: row.currency, expectedCloseFrom: from, expectedCloseTo: to } })}>{t(`funnelReport.forecastValue.categories.${row.category}`)}</Button></th><td>{money(row.currency, row.amount)}</td><td>{row.opportunityCount}</td></tr>)}</tbody></table></div> : <p className="stage-aging-empty">{t('funnelReport.forecastValue.empty')}</p>}</section><section className="funnel-report-panel"><div className="funnel-report-panel-head"><div><h3>{t('funnelReport.stageSnapshot')}</h3><p>{t('funnelReport.stageSnapshotHint')}</p></div><span>{report.currentOpenCount}</span></div>{stageSnapshotRows.length ? <div className="funnel-stage-list">{stageSnapshotRows.map((stage) => { const width = report.currentOpenCount ? Math.max((stage.count / report.currentOpenCount) * 100, stage.count ? 3 : 0) : 0; return <div className="funnel-stage-row" key={`${stage.stage}:${stage.pipelineStageKey ?? stage.stage}:${stage.pipelineStageName ?? ''}`}><Button type="button" className="funnel-stage-drilldown" disabled={!stage.count} aria-label={stage.label} onClick={() => onOpenPipeline({ view: "all", stageKey: stage.pipelineStageKey ?? stage.stage })}>{stage.label}</Button><div className="funnel-stage-track"><i style={{ width: `${width}%` }} /></div><strong>{stage.count}</strong></div> })}</div> : <p className="stage-aging-empty">{t('funnelReport.stageSnapshotEmpty')}</p>}</section><section className="funnel-report-panel stage-aging-panel"><div className="funnel-report-panel-head"><div><h3>{t('funnelReport.stageAging.title')}</h3><p>{t('funnelReport.stageAging.hint')}</p></div><span>{stageAgingRows.reduce((total, row) => total + row.upTo7DaysCount + row.days8To14Count + row.days15To30Count + row.over30DaysCount, 0)}</span></div>{stageAgingRows.length ? <><p id="stage-aging-scroll-hint" className="table-scroll-hint">{t('funnelReport.stageAging.scrollHint')}</p><div className="stage-aging-table-wrap" role="region" tabIndex={0} aria-label={t('funnelReport.stageAging.title')} aria-describedby="stage-aging-scroll-hint"><table><thead><tr><th scope="col">{t('funnelReport.stageAging.stage')}</th><th scope="col">{t('funnelReport.stageAging.upTo7Days')}</th><th scope="col">{t('funnelReport.stageAging.days8To14')}</th><th scope="col">{t('funnelReport.stageAging.days15To30')}</th><th scope="col">{t('funnelReport.stageAging.over30Days')}</th></tr></thead><tbody>{stageAgingRows.map((row) => <tr key={`${row.stage}:${row.pipelineStageKey ?? row.stage}:${row.pipelineStageName ?? ''}`}><th scope="row">{row.label}</th><td>{row.upTo7DaysCount}</td><td>{row.days8To14Count}</td><td>{row.days15To30Count}</td><td className={row.over30DaysCount ? 'stage-aging-risk' : ''}>{row.over30DaysCount}</td></tr>)}</tbody></table></div></> : <p className="stage-aging-empty">{t('funnelReport.stageAging.empty')}</p>}</section><section className="funnel-report-panel pipeline-value-panel"><div className="funnel-report-panel-head"><div><h3>{t('funnelReport.pipelineValue.title')}</h3><p>{t('funnelReport.pipelineValue.hint', { unvalued: report.openWithoutValueCount })}</p></div><span>{pipelineValueRows.reduce((total, row) => total + row.opportunityCount, 0)}</span></div>{pipelineValueRows.length ? <><p id="pipeline-value-table-scroll-hint" className="table-scroll-hint">{t('table.scrollHint')}</p><div className="pipeline-value-table-wrap" role="region" tabIndex={0} aria-label={t('funnelReport.pipelineValue.title')} aria-describedby="pipeline-value-table-scroll-hint"><table><thead><tr><th scope="col">{t('funnelReport.pipelineValue.stage')}</th><th scope="col">{t('funnelReport.pipelineValue.currency')}</th><th scope="col">{t('funnelReport.pipelineValue.amount')}</th><th scope="col">{t('funnelReport.pipelineValue.opportunities')}</th></tr></thead><tbody>{pipelineValueRows.map((row) => <tr key={`${row.stage}:${row.pipelineStageKey ?? row.stage}:${row.pipelineStageName ?? ''}:${row.currency}`}><th scope="row">{row.label}</th><td>{row.currency}</td><td>{money(row.currency, row.amount)}</td><td>{row.opportunityCount}</td></tr>)}</tbody></table></div></> : <p className="stage-aging-empty">{t('funnelReport.pipelineValue.empty')}</p>}</section>
       </div>
     </>}

@@ -4,6 +4,7 @@ export const funnelReportQuerySchema = z.object({
   from: z.string().date(),
   to: z.string().date(),
   businessLineId: z.string().uuid().optional(),
+  section: z.enum(['overview', 'leads', 'pipeline']).optional(),
 }).strict().refine((query) => query.from <= query.to, { message: 'The start date must be before or equal to the end date.', path: ['from'] });
 export const dailyActivityQuerySchema = z.object({ date: z.string().date().optional(), businessLineId: z.string().uuid().optional(), scope: z.enum(['mine', 'team']).default('mine') }).strict();
 export const monthlyContactTrendQuerySchema = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), businessLineId: z.string().uuid().optional() }).strict();

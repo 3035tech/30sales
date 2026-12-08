@@ -659,7 +659,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const canAddNote = canManageSelected
   const canEditTags = canManageSelected
   useEffect(() => { if (selected) setAssigneeTarget(selected.ownerUserId ?? assignees[0]?.id ?? '') }, [selected?.id, selected?.ownerUserId, assignees])
-  const controlConversation = async (action: 'claim' | 'release' | 'assistant' | 'pause' | 'assign' | 'resolve' | 'reopen') => {
+  const controlConversation = async (action: 'claim' | 'release' | 'assistant' | 'pause' | 'assign' | 'resolve' | 'reopen' | 'restoreReplyAssessment') => {
     if (!selected) return
     setControlling(true)
     setError('')
@@ -668,6 +668,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       else if (action === 'release') await api.inbox.release(selected.id)
       else if (action === 'assign') await api.inbox.assign(selected.id, assigneeTarget)
       else if (action === 'resolve' || action === 'reopen') await api.inbox.setStatus(selected.id, action === 'resolve' ? 'resolved' : 'open')
+      else if (action === 'restoreReplyAssessment') await api.inbox.restoreReplyAssessment(selected.id)
       else await api.inbox.setAutomationMode(selected.id, action === 'assistant' ? 'assistant' : 'paused')
       await refresh()
     } catch (caught) {
@@ -1191,7 +1192,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             {canManageSelected && selected.automationMode === 'human' && <IconButton className="inbox-icon-action" label={t('inbox.pauseAssistant')} disabled={controlling} onClick={() => void controlConversation('pause')}><Pause size={16} aria-hidden="true" /></IconButton>}
             {selected.automationMode === 'paused' && selected.assistantResumeAvailable && canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.resumeAssistant')} disabled={controlling} onClick={() => void controlConversation('assistant')}><Play size={16} aria-hidden="true" /></IconButton>}
             {canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.release')} disabled={controlling} onClick={() => void controlConversation('release')}><LogOut size={16} aria-hidden="true" /></IconButton>}
-            {canManageSelected && selected.status !== 'resolved' && <IconButton className="inbox-icon-action" label={t('inbox.resolve')} disabled={controlling} onClick={() => void controlConversation('resolve')}><CheckCheck size={16} aria-hidden="true" /></IconButton>}
+            {canManageSelected && selected.replyAssessmentCanRestore && <IconButton className="inbox-icon-action" label={t('inbox.replyAssessmentRestore')} disabled={controlling} onClick={() => void controlConversation('restoreReplyAssessment')}><Clock3 size={16} aria-hidden="true" /></IconButton>}{canManageSelected && selected.status !== 'resolved' && <IconButton className="inbox-icon-action" label={t('inbox.resolve')} disabled={controlling} onClick={() => void controlConversation('resolve')}><CheckCheck size={16} aria-hidden="true" /></IconButton>}
             {canManageSelected && selected.status === 'resolved' && <IconButton className="inbox-icon-action" label={t('inbox.reopen')} disabled={controlling} onClick={() => void controlConversation('reopen')}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
             <span className="tag">{t(`inbox.status.${selected.status}`)}</span></div></header>
           <form className="inbox-message-search" onSubmit={(event) => { event.preventDefault(); setMessageSearch(messageSearchDraft.trim()) }}><label htmlFor="inbox-message-search">{t('inboxSearch.label')}</label><span className="inbox-search-input-wrap"><TextField id="inbox-message-search" value={messageSearchDraft} onChange={(event) => setMessageSearchDraft(event.target.value)} maxLength={200} placeholder={t('inboxSearch.placeholder')} />{messageSearchDraft && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}><X size={15} aria-hidden="true" /></button>}</span><Button type="submit" disabled={messagesLoading}>{t('inboxSearch.search')}</Button>{messageSearch && <Button type="button" onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}>{t('inboxSearch.clear')}</Button>}</form>

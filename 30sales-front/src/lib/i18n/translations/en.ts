@@ -81,6 +81,6 @@ const businessLineProposalTranslations = {
 
 const resourcesWithProposalEditor = {
   ...resources,
-  en: { translation: { ...resources.en.translation, ...proposalEditorTranslations.en, ...businessLineProposalTranslations.en, inbox: { ...resources.en.translation.inbox, replyAssessmentPending: 'Checking for a reply', replyAssessmentDelayed: 'Assessment delayed · {{status}}', replyAssessmentUncertain: 'Review reply status' } } }};
+  en: { translation: { ...resources.en.translation, ...proposalEditorTranslations.en, ...businessLineProposalTranslations.en, inbox: { ...resources.en.translation.inbox, replyAssessmentPending: 'Checking for a reply', replyAssessmentDelayed: 'Assessment delayed · {{status}}', replyAssessmentUncertain: 'Review reply status', replyAssessmentRestore: 'Put back in reply queue' } } }};
 
 export default resourcesWithProposalEditor["en"];

@@ -8,7 +8,7 @@ import { AssistantLanguageModelService, AssistantRuntimeModelError } from './ass
 import type { AssistantRuntimeMessageDto } from './assistant-runtime.dto';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from './assistant-runtime.constants';
 import { NotificationsRepository } from '../notifications/notifications.repository';
-import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_MODEL, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_QUOTA_ERROR, INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
+import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY, INBOX_REPLY_ASSESSMENT_MODEL, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_QUOTA_ERROR, INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
 const maximumHistoryMessages = 30;
 const maximumHistoryCharacters = 9000;
@@ -137,7 +137,7 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
           eq(conversations.automationMode, 'human'),
           inArray(conversations.status, ['open', 'pending']),
           sql`${latestWaitingMessageId} is not null`,
-          sql`(${inboxReplyAssessments.inboundMessageId} is null or (${inboxReplyAssessments.outcome} = 'failed' and ${inboxReplyAssessments.errorCode} = ${INBOX_REPLY_ASSESSMENT_QUOTA_ERROR} and ${inboxReplyAssessments.updatedAt} <= now() - (${INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES} * interval '1 minute')) or (${inboxReplyAssessments.outcome} in ('needs_reply', 'uncertain') and ${inboxReplyAssessments.modelKey} is distinct from ${replyAssessmentModelKey}))`,
+          sql`(${inboxReplyAssessments.inboundMessageId} is null or (${inboxReplyAssessments.outcome} = 'failed' and ${inboxReplyAssessments.errorCode} = ${INBOX_REPLY_ASSESSMENT_QUOTA_ERROR} and ${inboxReplyAssessments.updatedAt} <= now() - (${INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES} * interval '1 minute')) or (${inboxReplyAssessments.outcome} in ('needs_reply', 'uncertain') and ${inboxReplyAssessments.modelKey} is distinct from ${replyAssessmentModelKey} and ${inboxReplyAssessments.modelKey} is distinct from ${INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY}))`,
         ))
         .orderBy(asc(conversations.updatedAt), asc(conversations.id)).limit(backfillBatchSize);
       for (const candidate of candidates) {

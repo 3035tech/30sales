@@ -4,6 +4,7 @@
 
 - Avaliações `needs_reply`/`uncertain` feitas por regras anteriores em conversas humanas abertas são reenfileiradas uma vez por versão, em lotes de até 25. Eventos usam chave idempotente versionada; o resultado persiste o modelo e a versão das regras. Avaliações resolvidas e conversas sem espera não são reprocessadas. Build Nest e `git diff --check` passaram; sem testes ou deploy. Ao implantar, os casos elegíveis consumirão chamadas Anthropic.
 - A fila e o cabeçalho do Inbox agora distinguem avaliações `uncertain` com o rótulo localizado “Revise se o contato aguarda retorno” / “Review reply status”. A espera continua ativa até a resposta humana ou uma avaliação resolvida; build Nest e Vite passaram. Sem testes ou deploy.
+- Conversas abertas que a IA marcou como resolvidas agora podem ser recolocadas na fila pelo dono da conversa. O backend revalida tenant, acesso à linha, modo humano, estado aberto, última inbound sem resposta posterior e assessment ainda resolvido; alteração de assessment, auditoria e notificação da UI são atômicas. A correção recebe marcador humano para não ser sobrescrita pelo backfill. Builds Nest/Vite e `git diff --check` passaram; sem testes, migration ou deploy.
 
 ## Acesso de relatórios para closer — 07/12/2026
 

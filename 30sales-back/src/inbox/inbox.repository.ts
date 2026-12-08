@@ -6,11 +6,12 @@ import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, bus
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto, ChannelScheduleExceptionDto } from '../channels/channels.dto';
 import { MessageAttachmentDto } from '../attachments/attachments.dto';
-import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactReconcileResultDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationControlResultDto, ConversationFollowUpCreateDto, ConversationLeadSummaryDto, ConversationListItemDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationReadResultDto, ConversationRepositoryListDto, ConversationStatusUpdateDto, ConversationTagDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, InboxReplySnippetDto, type InboxReplySnippetCreateCommandDto, type InboxReplySnippetUpdateCommandDto, type InboxReplySnippetDeleteCommandDto, conversationAutomationModeSchema, conversationStatusUpdateSchema, MessageRecordDto, AssistantQualificationDto, type OutboundMediaInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
+import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactReconcileResultDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationControlResultDto, ConversationFollowUpCreateDto, ConversationLeadSummaryDto, ConversationListItemDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationReadResultDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, InboxReplySnippetDto, type InboxReplySnippetCreateCommandDto, type InboxReplySnippetUpdateCommandDto, type InboxReplySnippetDeleteCommandDto, conversationAutomationModeSchema, conversationStatusUpdateSchema, MessageRecordDto, AssistantQualificationDto, type OutboundMediaInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { AUDIT_ACTOR_TYPE, hasOrganizationRole, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { OUTBOUND_MEDIA_ATTACHMENT_STATUS, OUTBOUND_MEDIA_ERROR } from './outbound-media.constants';
 import { CHANNEL_CONNECTION_ERROR, CHANNEL_MESSAGE_QUOTA_ERROR, CHANNEL_PROVIDER, CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../channels/channels.constants';
 import { INBOX_ACTIVE_CONVERSATION_STATUSES, INBOX_CONTACT_RECONCILIATION_AUDIT_ACTION, INBOX_CONTACT_RECONCILIATION_RESULT, INBOX_DATABASE_UNIQUE_VIOLATION_CODE, INBOX_MESSAGE_HIDDEN_AUDIT_ACTION, INBOX_MESSAGE_SEARCH_CONFIGURATION, INBOX_REPLY_SNIPPET_AUDIT, INBOX_REPLY_SNIPPET_CATEGORY_VALUES } from './inbox.constants';
+import { INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY, INBOX_REPLY_ASSESSMENT_MODEL, INBOX_REPLY_ASSESSMENT_RULESET_VERSION, INBOX_REPLY_ASSESSMENT_OUTCOME } from './inbox-reply-assessment.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { INBOX_REPLY_ASSESSMENT_PENDING_GRACE_SECONDS } from './inbox-reply-assessment.constants';
 import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants';
@@ -611,6 +612,15 @@ export class InboxRepository {
         and assessment.inbound_message_id = ${latestAwaitingInboundId}
         and assessment.outcome = 'uncertain'
     )`;
+    const replyAssessmentCanRestore = sql<boolean>`${Boolean(env.ANTHROPIC_API_KEY)} and exists (
+      select 1 from inbox_reply_assessments assessment
+      where assessment.organization_id = ${input.organizationId}
+        and assessment.conversation_id = ${conversations.id}
+        and assessment.inbound_message_id = ${latestAwaitingInboundId}
+        and assessment.outcome = 'resolved'
+        and assessment.model_key is not null
+        and assessment.model_key <> ${INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY}
+    )`;
     const awaitingHumanReplySince = sql<Date | null>`(
       select inbound.occurred_at
       from messages inbound
@@ -655,7 +665,7 @@ export class InboxRepository {
     const conversationOrder = input.query.awaitingHumanReplyOnly
       ? [asc(awaitingHumanReplySince), desc(conversations.id)] as const
       : [asc(sql`case when ${awaitingHumanReplySince} is not null then 0 else 1 end`), asc(awaitingHumanReplySince), desc(sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`), desc(conversations.id)] as const;
-    const rows = await database.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, provider: conversations.provider, conversationType: conversations.conversationType, displayName: conversations.displayName, status: conversations.status, providerArchived: conversations.providerArchived, providerPinned: conversations.providerPinned, providerUnreadCount: conversations.providerUnreadCount, providerDeleted: conversations.providerDeleted, accountName: accounts.name, personName: people.name, personEmail: people.email, personPhone: people.phone, lastMessageAt: conversations.lastMessageAt, createdAt: conversations.createdAt, channelId: conversations.channelId, channelName: messagingChannels.displayName, channelPhoneNumber: messagingChannels.phoneNumber, channelProvider: messagingChannels.provider, businessLineId: messagingChannels.businessLineId, businessLineName: businessLines.name, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, channelConfigured: messagingChannels.credentialsCiphertext, ownerUserId: conversations.ownerUserId, ownerName: authUser.name, automationMode: conversations.automationMode, qualificationIntent: conversations.assistantQualificationIntent, qualificationSummary: conversations.assistantQualificationSummary, confirmedFacts: conversations.assistantConfirmedFacts, unknowns: conversations.assistantUnknowns, nextStep: conversations.assistantNextStep, qualificationUpdatedAt: conversations.assistantQualificationUpdatedAt, unread: unreadExists, firstUnreadMessageId, awaitingHumanReplySince, replyAssessmentPending, replyAssessmentDelayed, replyAssessmentUncertain })
+    const rows = await database.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, provider: conversations.provider, conversationType: conversations.conversationType, displayName: conversations.displayName, status: conversations.status, providerArchived: conversations.providerArchived, providerPinned: conversations.providerPinned, providerUnreadCount: conversations.providerUnreadCount, providerDeleted: conversations.providerDeleted, accountName: accounts.name, personName: people.name, personEmail: people.email, personPhone: people.phone, lastMessageAt: conversations.lastMessageAt, createdAt: conversations.createdAt, channelId: conversations.channelId, channelName: messagingChannels.displayName, channelPhoneNumber: messagingChannels.phoneNumber, channelProvider: messagingChannels.provider, businessLineId: messagingChannels.businessLineId, businessLineName: businessLines.name, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, channelConfigured: messagingChannels.credentialsCiphertext, ownerUserId: conversations.ownerUserId, ownerName: authUser.name, automationMode: conversations.automationMode, qualificationIntent: conversations.assistantQualificationIntent, qualificationSummary: conversations.assistantQualificationSummary, confirmedFacts: conversations.assistantConfirmedFacts, unknowns: conversations.assistantUnknowns, nextStep: conversations.assistantNextStep, qualificationUpdatedAt: conversations.assistantQualificationUpdatedAt, unread: unreadExists, firstUnreadMessageId, awaitingHumanReplySince, replyAssessmentPending, replyAssessmentDelayed, replyAssessmentUncertain, replyAssessmentCanRestore })
       .from(conversations)
       .leftJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))
       .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
@@ -689,7 +699,7 @@ export class InboxRepository {
     const assistantSettings = rows.length ? await database.select({ businessLineId: agentSettings.businessLineId, enabled: agentSettings.enabled }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.agentKey, 'assistant'))) : [];
     const lineAssistantSettings = new Map<string, boolean>(assistantSettings.flatMap((setting) => setting.businessLineId ? [[setting.businessLineId, setting.enabled] as const] : []));
     const globalAssistantEnabled = assistantSettings.find((setting) => setting.businessLineId === null)?.enabled ?? false;
-    const data = rows.map((row) => { const lead = row.personId ? leadByContact.get(`${row.accountId}:${row.personId}`) : undefined; const canReply = row.conversationType === 'group' ? row.provider === 'evolution' : Boolean(row.personPhone); const latestMessage = latestMessageByConversation.get(row.id); const encryptedReaction = Boolean(latestMessage?.providerMetadata?.evolution?.encryptedReaction); const latestPreview = latestMessage?.bodyText ?? (encryptedReaction ? null : latestMessage ? latestAttachmentByMessage.get(latestMessage.id) ?? latestMessage.providerMetadata?.evolution?.reaction?.emoji ?? null : null); const previewKind = encryptedReaction ? 'encrypted_reaction' : latestPreview ? 'text' : latestMessage ? 'non_text' : null; const assistantResumeAvailable = (!row.businessLineId || row.businessLineStatus === BUSINESS_LINE_STATUS.active) && (row.businessLineId ? lineAssistantSettings.get(row.businessLineId) ?? globalAssistantEnabled : globalAssistantEnabled); const groupAuthor = latestMessage?.providerMetadata?.evolution?.author; return new ConversationListItemDto(row.id, row.provider, row.status, row.accountName, row.personName, row.personEmail, row.personPhone, lead ? new ConversationLeadSummaryDto(lead.status, lead.source, lead.nextActionAt?.toISOString() ?? null) : null, row.lastMessageAt?.toISOString() ?? null, row.createdAt.toISOString(), row.channelId, row.channelName, row.channelPhoneNumber, row.channelProvider, row.ownerUserId, row.ownerName, conversationAutomationModeSchema.parse(row.automationMode), Boolean(canReply && row.channelActive && row.channelConfigured), row.unread, tagsByConversation.get(row.id) ?? [], row.qualificationIntent && row.qualificationSummary && row.qualificationUpdatedAt ? new AssistantQualificationDto(row.qualificationIntent, row.qualificationSummary, row.confirmedFacts, row.unknowns, row.nextStep ?? '', row.qualificationUpdatedAt.toISOString()) : null, row.businessLineId, row.businessLineName, row.providerArchived, row.providerPinned, row.providerUnreadCount, row.providerDeleted, row.conversationType === 'group' ? 'group' : 'direct', row.displayName, latestPreview, latestMessage?.direction ?? null, latestMessage?.deliveryState ?? null, row.firstUnreadMessageId, previewKind, assistantResumeAvailable, groupAuthor?.name ?? null, groupAuthor?.phone ?? null, row.awaitingHumanReplySince?.toISOString() ?? null, row.replyAssessmentPending, row.replyAssessmentDelayed, row.replyAssessmentUncertain); });
+    const data = rows.map((row) => { const lead = row.personId ? leadByContact.get(`${row.accountId}:${row.personId}`) : undefined; const canReply = row.conversationType === 'group' ? row.provider === 'evolution' : Boolean(row.personPhone); const latestMessage = latestMessageByConversation.get(row.id); const encryptedReaction = Boolean(latestMessage?.providerMetadata?.evolution?.encryptedReaction); const latestPreview = latestMessage?.bodyText ?? (encryptedReaction ? null : latestMessage ? latestAttachmentByMessage.get(latestMessage.id) ?? latestMessage.providerMetadata?.evolution?.reaction?.emoji ?? null : null); const previewKind = encryptedReaction ? 'encrypted_reaction' : latestPreview ? 'text' : latestMessage ? 'non_text' : null; const assistantResumeAvailable = (!row.businessLineId || row.businessLineStatus === BUSINESS_LINE_STATUS.active) && (row.businessLineId ? lineAssistantSettings.get(row.businessLineId) ?? globalAssistantEnabled : globalAssistantEnabled); const groupAuthor = latestMessage?.providerMetadata?.evolution?.author; return new ConversationListItemDto(row.id, row.provider, row.status, row.accountName, row.personName, row.personEmail, row.personPhone, lead ? new ConversationLeadSummaryDto(lead.status, lead.source, lead.nextActionAt?.toISOString() ?? null) : null, row.lastMessageAt?.toISOString() ?? null, row.createdAt.toISOString(), row.channelId, row.channelName, row.channelPhoneNumber, row.channelProvider, row.ownerUserId, row.ownerName, conversationAutomationModeSchema.parse(row.automationMode), Boolean(canReply && row.channelActive && row.channelConfigured), row.unread, tagsByConversation.get(row.id) ?? [], row.qualificationIntent && row.qualificationSummary && row.qualificationUpdatedAt ? new AssistantQualificationDto(row.qualificationIntent, row.qualificationSummary, row.confirmedFacts, row.unknowns, row.nextStep ?? '', row.qualificationUpdatedAt.toISOString()) : null, row.businessLineId, row.businessLineName, row.providerArchived, row.providerPinned, row.providerUnreadCount, row.providerDeleted, row.conversationType === 'group' ? 'group' : 'direct', row.displayName, latestPreview, latestMessage?.direction ?? null, latestMessage?.deliveryState ?? null, row.firstUnreadMessageId, previewKind, assistantResumeAvailable, groupAuthor?.name ?? null, groupAuthor?.phone ?? null, row.awaitingHumanReplySince?.toISOString() ?? null, row.replyAssessmentPending, row.replyAssessmentDelayed, row.replyAssessmentUncertain, row.replyAssessmentCanRestore); });
     return new ConversationPageDto(data, { limit: input.query.limit, offset: input.query.offset, total, hasNextPage: input.query.offset + data.length < total });
   }
 
@@ -882,6 +892,55 @@ export class InboxRepository {
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: input.status === 'resolved' ? 'conversation.resolved' : 'conversation.reopened', entityType: 'conversation', entityId: updated.id, correlationId: input.correlationId, beforeState: { status: current.status }, afterState: { status: updated.status } });
       await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: updated.id, occurredAt: new Date().toISOString() })})`);
       return { id: updated.id, status: conversationStatusUpdateSchema.shape.status.parse(updated.status) };
+    });
+  }
+
+  async restoreReplyAssessment(input: ConversationReplyAssessmentRestoreDto): Promise<{ id: string; outcome: 'needs_reply' } | 'not_owner' | 'not_found' | 'not_restorable'> {
+    return database.transaction(async (transaction) => {
+      const [conversation] = await transaction.select({ id: conversations.id, status: conversations.status, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId })
+        .from(conversations).where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
+      if (!conversation || !await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
+      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return 'not_owner';
+      if (!['open', 'pending'].includes(conversation.status) || conversation.automationMode !== 'human') return 'not_restorable';
+
+      const [latestWaitingInbound] = await transaction.select({ id: messages.id }).from(messages)
+        .where(and(
+          eq(messages.organizationId, input.organizationId),
+          eq(messages.conversationId, input.conversationId),
+          eq(messages.direction, 'inbound'),
+          sql`not exists (
+            select 1 from messages outbound
+            where outbound.organization_id = ${input.organizationId}
+              and outbound.conversation_id = ${input.conversationId}
+              and outbound.direction = 'outbound'
+              and outbound.actor_type = 'user'
+              and (outbound.delivery_state in ('accepted', 'delivered', 'read') or outbound.provider_metadata->'evolution'->>'source' = 'provider_echo')
+              and (outbound.occurred_at > ${messages.occurredAt} or (outbound.occurred_at = ${messages.occurredAt} and outbound.id > ${messages.id}))
+          )`,
+          sql`not exists (
+            select 1 from messages newer_inbound
+            where newer_inbound.organization_id = ${input.organizationId}
+              and newer_inbound.conversation_id = ${input.conversationId}
+              and newer_inbound.direction = 'inbound'
+              and (newer_inbound.occurred_at > ${messages.occurredAt} or (newer_inbound.occurred_at = ${messages.occurredAt} and newer_inbound.id > ${messages.id}))
+          )`,
+        )).orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
+      if (!latestWaitingInbound) return 'not_restorable';
+
+      const [assessment] = await transaction.select({ outcome: inboxReplyAssessments.outcome, modelKey: inboxReplyAssessments.modelKey })
+        .from(inboxReplyAssessments)
+        .where(and(eq(inboxReplyAssessments.organizationId, input.organizationId), eq(inboxReplyAssessments.conversationId, input.conversationId), eq(inboxReplyAssessments.inboundMessageId, latestWaitingInbound.id), eq(inboxReplyAssessments.outcome, INBOX_REPLY_ASSESSMENT_OUTCOME.resolved), sql`${inboxReplyAssessments.modelKey} is not null`, sql`${inboxReplyAssessments.modelKey} <> ${INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY}`))
+        .for('update').limit(1);
+      if (!assessment) return 'not_restorable';
+
+      const [updated] = await transaction.update(inboxReplyAssessments).set({ outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply, modelKey: INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY, confidence: null, errorCode: null, updatedAt: new Date() })
+        .where(and(eq(inboxReplyAssessments.organizationId, input.organizationId), eq(inboxReplyAssessments.conversationId, input.conversationId), eq(inboxReplyAssessments.inboundMessageId, latestWaitingInbound.id), eq(inboxReplyAssessments.outcome, INBOX_REPLY_ASSESSMENT_OUTCOME.resolved)))
+        .returning({ id: inboxReplyAssessments.inboundMessageId });
+      if (!updated) return 'not_restorable';
+
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'inbox.reply_wait_assessment_overridden', entityType: 'conversation', entityId: conversation.id, correlationId: input.correlationId, beforeState: { outcome: assessment.outcome, inboundMessageId: latestWaitingInbound.id }, afterState: { outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply, source: 'human_override' } });
+      await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: conversation.id, occurredAt: new Date().toISOString() })})`);
+      return { id: conversation.id, outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply };
     });
   }
 

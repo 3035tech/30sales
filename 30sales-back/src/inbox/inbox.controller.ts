@@ -67,6 +67,8 @@ export class InboxController {
   setAutomation(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Body(new ZodValidationPipe(setConversationAutomationModeSchema)) input: SetConversationAutomationModeInputDto) { return this.inboxService.setAutomationMode(request, conversationId, input.mode); }
   @Patch(':id/status')
   setStatus(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Body(new ZodValidationPipe(conversationStatusUpdateSchema)) input: ConversationStatusUpdateInputDto) { return this.inboxService.setStatus(request, conversationId, input); }
+  @Post(':id/reply-assessment/restore-waiting')
+  restoreReplyAssessment(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string) { return this.inboxService.restoreReplyAssessment(request, conversationId); }
   @Patch(':id/contact')
   reconcileContact(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Body(new ZodValidationPipe(reconcileConversationContactSchema)) input: ReconcileConversationContactInputDto) { return this.inboxService.reconcileContact(request, conversationId, input); }
   @Post(':id/opportunity')

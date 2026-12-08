@@ -24,6 +24,7 @@
     "db:migrate:runtime": "node dist/src/db/migrate.js",
     "db:seed:ux-demo": "ts-node scripts/seed-ux-demo.ts",
     "db:seed:ux-demo-user": "ts-node scripts/seed-ux-demo-user.ts",
+    "data:reconcile-twenty": "node dist/src/maintenance/reconcile-twenty-contacts.js",
     "platform:promote-admin": "ts-node scripts/promote-platform-admin.ts",
     "auth:generate": "auth generate --yes --config ./src/auth/auth.ts --output ./src/db/auth-schema.ts"
   },

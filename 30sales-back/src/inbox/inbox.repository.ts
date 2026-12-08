@@ -1127,7 +1127,7 @@ export class InboxRepository {
         const attachments = attachment ? [new MessageAttachmentDto(attachment.id, attachment.mediaType, attachment.mimeType, attachment.fileName, attachment.sizeBytes, attachment.status)] : [];
         return { kind: 'duplicate', message: new MessageRecordDto(duplicate.id, duplicate.direction, duplicate.actorType, duplicate.bodyText, duplicate.deliveryState, duplicate.occurredAt.toISOString(), duplicate.actorUserId, duplicate.actorName, attachments, null, false, duplicate.providerMetadata, duplicate.externalMessageId) };
       }
-      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return 'not_owner';
+      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId && !input.allowLeadQueueSend) return 'not_owner';
       if (conversation.automationMode !== 'human') return 'automation_not_human';
       if (!conversation.channelId || (conversation.conversationType === 'direct' && !conversation.personId)) return 'channel_unavailable';
       let targetMessage: PreparedMessageSend['targetMessage'] = null;
@@ -1165,7 +1165,8 @@ export class InboxRepository {
       let firstOutreachLeadId: string | null = null;
       const hasPriorConversationMessage = await transaction.select({ id: messages.id }).from(messages)
         .where(and(eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId), inArray(messages.direction, ['inbound', 'outbound']))).limit(1);
-      if (conversation.conversationType === 'direct' && conversation.accountId && conversation.personId && channel.businessLineId && hasPriorConversationMessage.length === 0) {
+      if (input.allowLeadQueueSend && (conversation.conversationType !== 'direct' || !conversation.accountId || !conversation.personId || !channel.businessLineId)) return 'lead_outreach_reserved';
+      if (conversation.conversationType === 'direct' && conversation.accountId && conversation.personId && channel.businessLineId && (hasPriorConversationMessage.length === 0 || input.allowLeadQueueSend)) {
         const campaignReservation = await transaction.select({ id: leads.id }).from(leads)
           .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, conversation.personId)))
           .innerJoin(outboxEvents, and(eq(outboxEvents.organizationId, leads.organizationId), sql`${outboxEvents.payload}->>'leadId' = ${leads.id}::text`))
@@ -1177,6 +1178,7 @@ export class InboxRepository {
           .orderBy(desc(leadContacts.isPrimary), leads.createdAt, leads.id).for('update', { of: leads }).limit(2);
         if (matchingLeads.length > 1) return 'lead_outreach_permission_required';
         const lead = matchingLeads[0];
+        if (input.allowLeadQueueSend && (!lead || lead.id !== input.leadId)) return 'lead_outreach_reserved';
         if (lead && lead.status !== LEAD_STATUS.ready && lead.status !== LEAD_STATUS.contacting) return 'lead_outreach_reserved';
         if (lead?.status === LEAD_STATUS.contacting && lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
         if (lead?.status === LEAD_STATUS.contacting) firstOutreachLeadId = lead.id;
@@ -1196,7 +1198,7 @@ export class InboxRepository {
       }).where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId)));
       const attachments = input.attachment ? [input.attachment] : [];
       if (input.attachment) await transaction.insert(messageAttachments).values({ id: input.attachment.id, organizationId: input.organizationId, messageId: message.id, channelId: conversation.channelId, provider: channelProvider.data, mediaType: input.attachment.mediaType, mimeType: input.attachment.mimeType, fileName: input.attachment.fileName, sizeBytes: input.attachment.sizeBytes, sha256: input.attachment.sha256, status: OUTBOUND_MEDIA_ATTACHMENT_STATUS.pending });
-      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'conversation.message_requested', entityType: 'conversation', entityId: conversation.id, correlationId: input.correlationId, afterState: { messageId: message.id, channelProvider: channel.provider, deliveryState: 'requested', mediaType: input.attachment?.mediaType ?? null, fileName: input.attachment?.fileName ?? null, sizeBytes: input.attachment?.sizeBytes ?? null } });
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'conversation.message_requested', entityType: 'conversation', entityId: conversation.id, correlationId: input.correlationId, afterState: { messageId: message.id, channelProvider: channel.provider, deliveryState: 'requested', source: input.allowLeadQueueSend ? 'lead_queue' : 'inbox', ownerOverride: input.allowLeadQueueSend && conversation.ownerUserId !== input.actorUserId, mediaType: input.attachment?.mediaType ?? null, fileName: input.attachment?.fileName ?? null, sizeBytes: input.attachment?.sizeBytes ?? null } });
       return {
         kind: 'prepared', message: new MessageRecordDto(message.id, message.direction, message.actorType, message.bodyText, message.deliveryState, message.occurredAt.toISOString(), message.actorUserId, null, attachments.map((attachment) => new MessageAttachmentDto(attachment.id, attachment.mediaType, attachment.mimeType, attachment.fileName, attachment.sizeBytes, OUTBOUND_MEDIA_ATTACHMENT_STATUS.pending)), null, false, providerMetadata), channelId: conversation.channelId, recipientPhone, targetMessage,
         provider: channelProvider.data, providerChannelId: channel.providerChannelId,

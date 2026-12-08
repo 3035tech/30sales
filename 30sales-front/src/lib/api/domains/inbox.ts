@@ -23,6 +23,7 @@ export const inboxApi = {
       return request(`/api/v1/conversations?${search.toString()}`, conversationPageSchema);
     },
     startFromLead: (leadId: string, channelId: string) => request('/api/v1/conversations/start-from-lead', z.object({ conversationId: z.string().uuid(), existing: z.boolean() }), { method: 'POST', body: JSON.stringify({ leadId, channelId }) }),
+    sendLeadFirstMessage: (input: { leadId: string; channelId: string; bodyText: string; idempotencyKey: string }) => request('/api/v1/conversations/send-lead-first-message', z.object({ conversationId: z.string().uuid(), existing: z.boolean(), message: messageSchema }), { method: 'POST', body: JSON.stringify(input) }),
     channels: () => request('/api/v1/conversations/channels', z.array(channelSchema)),
     tags: () => request('/api/v1/conversations/tags', z.array(conversationTagSchema)),
     replySnippets: (businessLineId: string) => request(`/api/v1/conversations/reply-snippets?businessLineId=${encodeURIComponent(businessLineId)}`, inboxReplySnippetsResultSchema),

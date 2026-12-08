@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, campaignNationalHolidays, campaignNoSendDates, channelAssistantScheduleExceptions, channelBusinessHours, closerEventSlaPolicies, closerEvents, conversations, handoffHistory, handoffs, leadContacts, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
+import { accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, campaignNationalHolidays, campaignNoSendDates, channelAssistantScheduleExceptions, channelBusinessHours, closerEventSlaPolicies, closerEvents, conversations, handoffHistory, handoffs, inboxReplyAssessments, leadContacts, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
 import type { ProviderSendResult } from '../inbox/channel-messaging-adapter';
 import { assistantInboundEventSchema, type AssistantAgentResponseDto, type AssistantInboundEventDto, type AssistantQueueEventDto, type AssistantRuntimeContextDto, type AssistantRuntimeResponseDto } from './assistant-runtime.dto';
@@ -13,6 +13,7 @@ import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channel
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
 import { isAssistantProfileAllowedAt, type AssistantProfileSchedule } from './assistant-profile-schedule';
+import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_ERROR, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
 type AgentSendChannel = { channelId: string; provider: AssistantInboundEventDto['provider']; providerChannelId: string; recipientPhone: string; credentials: { ciphertext: string; iv: string; authTag: string } };
 
@@ -205,7 +206,13 @@ export class AssistantRuntimeRepository {
   async saveTranscript(organizationId: string, messageId: string, transcriptText: string): Promise<void> {
     await database.transaction(async (transaction) => {
       const [updated] = await transaction.update(messages).set({ transcriptText }).where(and(eq(messages.organizationId, organizationId), eq(messages.id, messageId), eq(messages.direction, 'inbound'))).returning({ conversationId: messages.conversationId, occurredAt: messages.occurredAt });
-      if (updated) await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId, conversationId: updated.conversationId, occurredAt: updated.occurredAt.toISOString() })})`);
+      if (updated) {
+        const [assessment] = await transaction.update(inboxReplyAssessments).set({ outcome: 'pending', confidence: null, modelKey: null, errorCode: null, updatedAt: new Date() })
+          .where(and(eq(inboxReplyAssessments.organizationId, organizationId), eq(inboxReplyAssessments.conversationId, updated.conversationId), eq(inboxReplyAssessments.inboundMessageId, messageId), eq(inboxReplyAssessments.outcome, 'uncertain'), eq(inboxReplyAssessments.errorCode, INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_ERROR)))
+          .returning({ inboundMessageId: inboxReplyAssessments.inboundMessageId });
+        if (assessment) await transaction.insert(outboxEvents).values({ organizationId, eventType: INBOX_REPLY_ASSESSMENT_EVENT, aggregateType: 'conversation', aggregateId: updated.conversationId, idempotencyKey: `inbox-reply-assessment:${INBOX_REPLY_ASSESSMENT_RULESET_VERSION}:${messageId}:transcript`, availableAt: new Date(), payload: { conversationId: updated.conversationId, inboundMessageId: messageId } }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
+        await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId, conversationId: updated.conversationId, occurredAt: updated.occurredAt.toISOString() })})`);
+      }
     });
   }
 

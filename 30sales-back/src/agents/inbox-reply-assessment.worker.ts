@@ -8,7 +8,7 @@ import { AssistantLanguageModelService, AssistantRuntimeModelError } from './ass
 import type { AssistantRuntimeMessageDto } from './assistant-runtime.dto';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from './assistant-runtime.constants';
 import { NotificationsRepository } from '../notifications/notifications.repository';
-import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY, INBOX_REPLY_ASSESSMENT_MODEL, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_QUOTA_ERROR, INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
+import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY, INBOX_REPLY_ASSESSMENT_MODEL, INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_ERROR, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_QUOTA_ERROR, INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
 const maximumHistoryMessages = 30;
 const maximumHistoryCharacters = 9000;
@@ -63,7 +63,7 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
       const outcome = result.result.outcome === INBOX_REPLY_ASSESSMENT_OUTCOME.resolved && result.result.confidence === 'high' && context.historyComplete
         ? INBOX_REPLY_ASSESSMENT_OUTCOME.resolved
         : result.result.outcome === INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply ? INBOX_REPLY_ASSESSMENT_OUTCOME.needsReply : INBOX_REPLY_ASSESSMENT_OUTCOME.uncertain;
-      await this.saveOutcome({ event, inboundMessageId: context.inboundMessageId, outcome, confidence: result.result.confidence });
+      await this.saveOutcome({ event, inboundMessageId: context.inboundMessageId, outcome, confidence: result.result.confidence, opaqueInboundMessageIds: context.opaqueInboundMessageIds });
       await this.completeEvent(event);
       this.logger.log(JSON.stringify({ event: 'inbox_reply_assessment', outcome, organizationId: event.organizationId, conversationId: event.aggregateId, messageId: context.inboundMessageId, provider: 'anthropic', model: INBOX_REPLY_ASSESSMENT_MODEL, confidence: result.result.confidence, historyComplete: context.historyComplete, contextTurnCount: context.messages.length, contextCharacters: context.messages.reduce((total, message) => total + message.content.length, 0), opaqueInboundAttachmentCount: context.opaqueInboundAttachmentCount, usageInputTokens: result.usageInputTokens, usageOutputTokens: result.usageOutputTokens, estimatedCostUsd: result.usageInputTokens === null || result.usageOutputTokens === null ? null : estimateAssistantTokenCostUsd(INBOX_REPLY_ASSESSMENT_MODEL, result.usageInputTokens, result.usageOutputTokens), pricingVersion: ASSISTANT_PRICING_VERSION, latencyMs: result.latencyMs }));
     } catch (error) {
@@ -177,7 +177,7 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
     }
   }
 
-  private async loadContext(event: ReplyAssessmentEvent): Promise<{ inboundMessageId: string; messages: AssistantRuntimeMessageDto[]; historyComplete: boolean; opaqueInboundAttachmentCount: number } | null> {
+  private async loadContext(event: ReplyAssessmentEvent): Promise<{ inboundMessageId: string; messages: AssistantRuntimeMessageDto[]; historyComplete: boolean; opaqueInboundAttachmentCount: number; opaqueInboundMessageIds: string[] } | null> {
     const payload = replyAssessmentPayloadSchema.safeParse(event.payload);
     if (!payload.success || payload.data.conversationId !== event.aggregateId) return null;
     const { inboundMessageId, conversationId } = payload.data;
@@ -217,11 +217,23 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
       else messagesForModel.push({ role, content: body });
     }
     if (!messagesForModel.length) return null;
-    return { inboundMessageId, messages: messagesForModel, historyComplete, opaqueInboundAttachmentCount: opaqueInboundAttachments.length };
+    return { inboundMessageId, messages: messagesForModel, historyComplete, opaqueInboundAttachmentCount: opaqueInboundAttachments.length, opaqueInboundMessageIds: [...opaqueAttachmentsByMessage.keys()] };
   }
 
-  private async saveOutcome(input: { event: ReplyAssessmentEvent; inboundMessageId: string; outcome: string; confidence: string }): Promise<void> {
-    const [saved] = await database.update(inboxReplyAssessments).set({ outcome: input.outcome, confidence: input.confidence, modelKey: replyAssessmentModelKey, errorCode: null, updatedAt: new Date() })
+  private async saveOutcome(input: { event: ReplyAssessmentEvent; inboundMessageId: string; outcome: string; confidence: string; opaqueInboundMessageIds: string[] }): Promise<void> {
+    const saveResult = await database.transaction(async (transaction) => {
+      if (input.opaqueInboundMessageIds.length) {
+        const lockedMessages = await transaction.select({ transcriptText: messages.transcriptText }).from(messages)
+          .where(and(eq(messages.organizationId, input.event.organizationId), eq(messages.conversationId, input.event.aggregateId), inArray(messages.id, input.opaqueInboundMessageIds))).for('update');
+        const hasNewTranscript = lockedMessages.some((message) => Boolean(message.transcriptText?.trim()));
+        if (hasNewTranscript) {
+          await transaction.update(inboxReplyAssessments).set({ outcome: INBOX_REPLY_ASSESSMENT_OUTCOME.pending, confidence: null, modelKey: null, errorCode: null, updatedAt: new Date() })
+            .where(and(eq(inboxReplyAssessments.organizationId, input.event.organizationId), eq(inboxReplyAssessments.conversationId, input.event.aggregateId), eq(inboxReplyAssessments.inboundMessageId, input.inboundMessageId), eq(inboxReplyAssessments.outcome, INBOX_REPLY_ASSESSMENT_OUTCOME.pending)));
+          await transaction.insert(outboxEvents).values({ organizationId: input.event.organizationId, eventType: INBOX_REPLY_ASSESSMENT_EVENT, aggregateType: 'conversation', aggregateId: input.event.aggregateId, idempotencyKey: `inbox-reply-assessment:${INBOX_REPLY_ASSESSMENT_RULESET_VERSION}:${input.inboundMessageId}:transcript`, availableAt: new Date(), payload: { conversationId: input.event.aggregateId, inboundMessageId: input.inboundMessageId } }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
+          return 'transcript_changed' as const;
+        }
+      }
+      const [saved] = await transaction.update(inboxReplyAssessments).set({ outcome: input.outcome, confidence: input.confidence, modelKey: replyAssessmentModelKey, errorCode: input.outcome === INBOX_REPLY_ASSESSMENT_OUTCOME.uncertain && input.opaqueInboundMessageIds.length ? INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_ERROR : null, updatedAt: new Date() })
       .where(and(
         eq(inboxReplyAssessments.organizationId, input.event.organizationId),
         eq(inboxReplyAssessments.conversationId, input.event.aggregateId),
@@ -250,10 +262,13 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
         )`,
       ))
       .returning({ id: inboxReplyAssessments.inboundMessageId });
-    if (!saved) {
+      return saved ? 'saved' as const : 'stale' as const;
+    });
+    if (saveResult === 'stale') {
       await this.markAssessmentStale(input.event);
       return;
     }
+    if (saveResult === 'transcript_changed') return;
     await database.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.event.organizationId, conversationId: input.event.aggregateId, occurredAt: new Date().toISOString() })})`);
   }
 

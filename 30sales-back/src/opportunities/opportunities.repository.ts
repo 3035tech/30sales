@@ -26,9 +26,12 @@ function mapOpportunity(row: OpportunityRow, canUpdate = false) {
 
 @Injectable()
 export class OpportunitiesRepository {
-  async proposalTemplate(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean }): Promise<OpportunityProposalTemplateDto | null> {
+  async proposalTemplate(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean; canViewBusinessLine?: boolean }): Promise<OpportunityProposalTemplateDto | null> {
     const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active')];
-    if (!input.canManageAll) conditions.push(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId));
+    if (!input.canManageAll) {
+      if (!input.canViewBusinessLine) conditions.push(eq(opportunities.ownerUserId, input.userId));
+      conditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
+    }
     const [opportunity] = await database.select({ businessLineId: pipelines.businessLineId }).from(opportunities)
       .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
       .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
@@ -110,18 +113,24 @@ export class OpportunitiesRepository {
     });
   }
 
-  async listProposals(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean }): Promise<OpportunityProposalDto[] | null> {
+  async listProposals(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean; canViewBusinessLine?: boolean }): Promise<OpportunityProposalDto[] | null> {
     const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId)];
-    if (!input.canManageAll) conditions.push(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId));
+    if (!input.canManageAll) {
+      if (!input.canViewBusinessLine) conditions.push(eq(opportunities.ownerUserId, input.userId));
+      conditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
+    }
     const [accessible] = await database.select({ id: opportunities.id }).from(opportunities).innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId))).innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId))).where(and(...conditions, eq(businessLines.status, 'active'))).limit(1);
     if (!accessible) return null;
     const rows = await database.select({ id: opportunityProposals.id, version: opportunityProposals.version, amount: opportunityProposals.amount, currency: opportunityProposals.currency, billingTerm: opportunityProposals.billingTerm, status: opportunityProposals.status, sentAt: opportunityProposals.sentAt, fileName: opportunityProposals.fileName, fileSize: opportunityProposals.fileSize, createdAt: opportunityProposals.createdAt, createdByName: user.name }).from(opportunityProposals).innerJoin(user, eq(user.id, opportunityProposals.createdByUserId)).where(and(eq(opportunityProposals.organizationId, input.organizationId), eq(opportunityProposals.opportunityId, input.opportunityId))).orderBy(desc(opportunityProposals.version));
     return rows.map((row) => new OpportunityProposalDto(row.id, row.version, row.amount, row.currency, row.billingTerm as OpportunityProposalDto['billingTerm'], row.status as 'generated' | 'sent', row.sentAt?.toISOString() ?? null, row.fileName, row.fileSize, row.createdByName, row.createdAt.toISOString()));
   }
 
-  async proposalContent(input: { organizationId: string; opportunityId: string; proposalId: string; userId: string; canManageAll: boolean; correlationId?: string }) {
+  async proposalContent(input: { organizationId: string; opportunityId: string; proposalId: string; userId: string; canManageAll: boolean; canViewBusinessLine?: boolean; correlationId?: string }) {
     const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(opportunityProposals.id, input.proposalId), eq(opportunityProposals.organizationId, input.organizationId)];
-    if (!input.canManageAll) conditions.push(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId));
+    if (!input.canManageAll) {
+      if (!input.canViewBusinessLine) conditions.push(eq(opportunities.ownerUserId, input.userId));
+      conditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
+    }
     const [row] = await database.select({ storageKey: opportunityProposals.storageKey, fileName: opportunityProposals.fileName, mimeType: opportunityProposals.mimeType }).from(opportunityProposals).innerJoin(opportunities, and(eq(opportunities.id, opportunityProposals.opportunityId), eq(opportunities.organizationId, opportunityProposals.organizationId))).innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId))).innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId))).where(and(...conditions, eq(businessLines.status, 'active'))).limit(1);
     if (!row) return null;
     await database.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: 'opportunity.proposal_downloaded', entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, afterState: { proposalId: input.proposalId } });
@@ -205,7 +214,7 @@ export class OpportunitiesRepository {
 
   async conversationContexts(input: OpportunityConversationContextsQueryDto): Promise<OpportunityConversationContextDto[] | null> {
     const opportunityConditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId)];
-    if (!input.canManageAll) opportunityConditions.push(eq(opportunities.ownerUserId, input.userId));
+    if (!input.canManageAll && !input.canViewBusinessLine) opportunityConditions.push(eq(opportunities.ownerUserId, input.userId));
     if (!input.canManageAll) opportunityConditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
     const [opportunity] = await database.select({ id: opportunities.id }).from(opportunities)
       .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
@@ -221,7 +230,7 @@ export class OpportunitiesRepository {
 
   async commitments(input: OpportunityCommitmentsQueryDto): Promise<OpportunityCommitmentDto[] | null> {
     const opportunityConditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId)];
-    if (!input.canManageAll) opportunityConditions.push(eq(opportunities.ownerUserId, input.userId));
+    if (!input.canManageAll && !input.canViewBusinessLine) opportunityConditions.push(eq(opportunities.ownerUserId, input.userId));
     if (!input.canManageAll) opportunityConditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
     const [opportunity] = await database.select({ id: opportunities.id, leadId: opportunities.leadId }).from(opportunities)
       .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
@@ -481,7 +490,7 @@ export class OpportunitiesRepository {
       .innerJoin(historyActor, eq(historyActor.id, opportunityStageHistory.actorUserId))
       .leftJoin(fromCustomStage, and(eq(fromCustomStage.organizationId, opportunityStageHistory.organizationId), eq(fromCustomStage.key, opportunityStageHistory.fromPipelineStageKey)))
       .leftJoin(toCustomStage, and(eq(toCustomStage.organizationId, opportunityStageHistory.organizationId), eq(toCustomStage.key, opportunityStageHistory.toPipelineStageKey)))
-      .where(and(eq(opportunityStageHistory.organizationId, input.organizationId), eq(opportunityStageHistory.opportunityId, input.opportunityId), input.canManageAll ? undefined : and(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId)))).orderBy(desc(opportunityStageHistory.occurredAt));
+      .where(and(eq(opportunityStageHistory.organizationId, input.organizationId), eq(opportunityStageHistory.opportunityId, input.opportunityId), input.canManageAll ? undefined : and(input.canViewBusinessLine ? undefined : eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId)))).orderBy(desc(opportunityStageHistory.occurredAt));
     return rows.map((row) => new OpportunityHistoryRecordDto(row.id, row.fromStage, row.fromPipelineStageKey, row.fromPipelineStageName, row.toStage, row.toPipelineStageKey, row.toPipelineStageName, row.actorName, row.reason, row.occurredAt.toISOString()));
   }
   async timelineTasks(input: OpportunityRepositoryHistoryDto): Promise<OpportunityTimelineTaskDto[]> {
@@ -489,7 +498,7 @@ export class OpportunitiesRepository {
       .from(tasks)
       .innerJoin(opportunities, and(eq(opportunities.organizationId, tasks.organizationId), eq(opportunities.leadId, tasks.leadId)))
       .innerJoin(taskCreator, eq(taskCreator.id, tasks.createdByUserId))
-      .where(and(eq(tasks.organizationId, input.organizationId), eq(opportunities.id, input.opportunityId), input.canManageAll ? undefined : and(eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId))))
+      .where(and(eq(tasks.organizationId, input.organizationId), eq(opportunities.id, input.opportunityId), input.canManageAll ? undefined : and(input.canViewBusinessLine ? undefined : eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId))))
       .orderBy(desc(tasks.createdAt), desc(tasks.id)).limit(50);
     return rows.map((row) => new OpportunityTimelineTaskDto(row.id, row.title, row.type, row.status, row.dueAt.toISOString(), row.completedAt?.toISOString() ?? null, row.createdAt.toISOString(), row.actorName));
   }

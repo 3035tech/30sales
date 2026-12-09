@@ -33,14 +33,14 @@ export class OpportunitiesService {
   async proposalTemplate(request: ApiRequestDto, opportunityId: string): Promise<OpportunityProposalTemplateDto> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);
-    const result = await this.repository.proposalTemplate({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) });
+    const result = await this.repository.proposalTemplate({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), canViewBusinessLine: hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES) });
     if (!result) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
     return result;
   }
   async proposals(request: ApiRequestDto, opportunityId: string): Promise<OpportunityProposalDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);
-    const rows = await this.repository.listProposals({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) });
+    const rows = await this.repository.listProposals({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), canViewBusinessLine: hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES) });
     if (!rows) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
     return rows;
   }
@@ -131,7 +131,7 @@ export class OpportunitiesService {
   async downloadProposal(request: ApiRequestDto, opportunityId: string, proposalId: string) {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);
-    const proposal = await this.repository.proposalContent({ organizationId: context.organizationId, opportunityId, proposalId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), correlationId: request.correlationId ?? undefined });
+    const proposal = await this.repository.proposalContent({ organizationId: context.organizationId, opportunityId, proposalId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), canViewBusinessLine: hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), correlationId: request.correlationId ?? undefined });
     if (!proposal) throw new NotFoundException({ code: 'OPPORTUNITY_PROPOSAL_NOT_FOUND', message: 'Proposal was not found in the active business line.' });
     try { if (!await this.storage.exists(proposal.storageKey)) throw new Error('Missing proposal'); return { stream: await this.storage.read(proposal.storageKey), fileName: proposal.fileName, mimeType: proposal.mimeType }; }
     catch { throw new ServiceUnavailableException({ code: 'OPPORTUNITY_PROPOSAL_UNAVAILABLE', message: 'The proposal content is temporarily unavailable.' }); }
@@ -311,19 +311,19 @@ export class OpportunitiesService {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);
     await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
-    return this.repository.history(new OpportunityRepositoryHistoryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)));
+    return this.repository.history(new OpportunityRepositoryHistoryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)));
   }
   async timelineTasks(request: ApiRequestDto, opportunityId: string) {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);
     await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
-    return this.repository.timelineTasks(new OpportunityRepositoryHistoryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)));
+    return this.repository.timelineTasks(new OpportunityRepositoryHistoryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)));
   }
   async conversationContexts(request: ApiRequestDto, opportunityId: string): Promise<OpportunityConversationContextDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);
     await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
-    const contexts = await this.repository.conversationContexts(new OpportunityConversationContextsQueryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)));
+    const contexts = await this.repository.conversationContexts(new OpportunityConversationContextsQueryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)));
     if (!contexts) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active organization.' });
     return contexts;
   }
@@ -331,7 +331,7 @@ export class OpportunitiesService {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);
     await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
-    const commitments = await this.repository.commitments(new OpportunityCommitmentsQueryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)));
+    const commitments = await this.repository.commitments(new OpportunityCommitmentsQueryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)));
     if (!commitments) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active organization.' });
     return commitments;
   }
@@ -339,7 +339,7 @@ export class OpportunitiesService {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);
     await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
-    return this.activitiesRepository.list(new ActivityRepositoryListDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)));
+    return this.activitiesRepository.list(new ActivityRepositoryListDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)));
   }
   async createActivity(request: ApiRequestDto, opportunityId: string, dto: CreateActivityDto): Promise<ActivityRecordDto> {
     const context = await this.tenantAccess.require(request, 'create', 'activities');

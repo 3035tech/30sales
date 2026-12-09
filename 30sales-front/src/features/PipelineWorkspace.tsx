@@ -139,7 +139,10 @@ export function PipelineWorkspace() {
     finally { if (revision === requestRevision.current) setLoading(false) }
   }, [debouncedSearch, deadlineRange, listFilters, mode, opportunityId, pageOffset, pageSize, selectedBusinessLineId, selectedPipelineId, sortBy, sortDirection, view, t])
   useEffect(() => { void refresh() }, [refresh])
-  useEffect(() => { api.opportunities.assignees().then(setAssignableClosers).catch(() => setAssignableClosers(null)) }, [])
+  useEffect(() => {
+    if (!pipelines?.canManage) { setAssignableClosers(null); return }
+    api.opportunities.assignees().then(setAssignableClosers).catch(() => setAssignableClosers(null))
+  }, [pipelines?.canManage])
   const loadMore = async () => {
     const revision = requestRevision.current
     setLoadingMore(true); setError('')

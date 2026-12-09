@@ -22,6 +22,6 @@ export class ActivityRecordDto {
     readonly createdAt: string,
   ) {}
 }
-export class ActivityRepositoryListDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly userId: string, readonly canManageAll: boolean) {} }
+export class ActivityRepositoryListDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly userId: string, readonly canManageAll: boolean, readonly canViewBusinessLine = false) {} }
 export class ActivityRepositoryCreateDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly actorUserId: string, readonly canManageAll: boolean, readonly input: CreateActivityDto, readonly correlationId: string | null = null) {} }
 export class ActivityRepositoryDeleteDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly activityId: string, readonly actorUserId: string, readonly canManageAll: boolean, readonly correlationId: string | null = null) {} }

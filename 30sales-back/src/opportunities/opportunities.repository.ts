@@ -357,7 +357,7 @@ export class OpportunitiesRepository {
       const [current] = await transaction.select({ ownerUserId: opportunities.ownerUserId, stage: opportunities.stage, businessLineId: pipelines.businessLineId }).from(opportunities)
         .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
         .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
-        .where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active'))).for('update').limit(1);
+        .where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active'))).for('update', { of: opportunities }).limit(1);
       if (!current) return null;
       if (current.stage === 'won' || current.stage === 'lost') return 'terminal_opportunity';
       if (input.ownerUserId) {

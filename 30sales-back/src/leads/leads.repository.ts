@@ -688,7 +688,7 @@ export class LeadsRepository {
     return database.transaction(async (transaction) => {
       const [lead] = await transaction.select({ accountName: accounts.name, status: leads.status, source: leads.source }).from(leads)
         .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
-        .where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId))).for('update').limit(1);
+        .where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId))).for('update', { of: leads }).limit(1);
       if (!lead) return false;
       const [deleted] = await transaction.delete(leads).where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId))).returning({ id: leads.id });
       if (!deleted) return false;

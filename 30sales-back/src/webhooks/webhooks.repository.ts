@@ -354,7 +354,7 @@ export class WebhooksRepository {
       if (!event) return 'duplicate';
       const [conversation] = await transaction.select({ id: conversations.id }).from(conversations)
         .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.channelId, input.channelId), eq(conversations.provider, 'evolution'), eq(conversations.conversationType, 'group'), eq(conversations.externalConversationId, input.externalConversationId)))
-        .for('update').limit(1);
+        .for('update', { of: conversations }).limit(1);
       if (!conversation) return 'unmatched';
       for (const participant of input.participants) {
         const present = participant.action !== 'remove';
@@ -426,7 +426,7 @@ export class WebhooksRepository {
         .from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
         .where(and(eq(messages.organizationId, input.organizationId), eq(messages.externalMessageId, input.externalMessageId), eq(messages.direction, 'outbound'), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId)))
-        .for('update').limit(1);
+        .for('update', { of: messages }).limit(1);
       if (!message) return 'created';
 
       await transaction.update(inboxEvents).set({ eventType: PROVIDER_MESSAGE_STATUS_EVENT.matched, status: WEBHOOK_EVENT_PROCESSING_STATE.processed, processedAt: new Date(), lastErrorCode: null, payloadRedacted: withRequestCorrelation({ channelId: input.channelId, eventFamily: PROVIDER_EVENT_FAMILY.message, messageId: message.id, deliveryState: input.deliveryState }) })
@@ -476,7 +476,7 @@ export class WebhooksRepository {
           .from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
           .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
           .where(and(eq(messages.organizationId, event.organizationId), eq(messages.externalMessageId, externalMessageId), eq(messages.direction, 'outbound'), eq(conversations.provider, CHANNEL_PROVIDER.evolution), eq(conversations.channelId, channelId)))
-          .for('update').limit(1);
+          .for('update', { of: messages }).limit(1);
 
         if (message) {
           const status = new WhatsappMessageStatusDto(event.organizationId, channelId, CHANNEL_PROVIDER.evolution, externalMessageId, event.externalEventId, deliveryState, event.receivedAt, event.payloadHash);
@@ -812,7 +812,7 @@ export class WebhooksRepository {
         .from(messages)
         .innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
         .where(and(eq(messages.organizationId, input.organizationId), eq(messages.externalMessageId, input.externalMessageId), eq(conversations.provider, 'evolution'), eq(conversations.channelId, input.channelId)))
-        .for('update').limit(1);
+        .for('update', { of: messages }).limit(1);
       if (!message) {
         if (input.eventType === 'messages.delete') await transaction.update(inboxEvents).set({ eventType: 'messages.delete.unmatched' })
           .where(and(eq(inboxEvents.id, event.id), eq(inboxEvents.organizationId, input.organizationId)));
@@ -838,7 +838,7 @@ export class WebhooksRepository {
         .from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
         .where(and(eq(messages.organizationId, input.organizationId), eq(messages.externalMessageId, input.externalMessageId), eq(messages.direction, 'outbound'), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId)))
-        .for('update').limit(1);
+        .for('update', { of: messages }).limit(1);
       if (!message) return 'unmatched';
 
       const [event] = await transaction.insert(inboxEvents).values({ organizationId: input.organizationId, provider: input.provider, externalEventId: input.externalEventId, eventType: 'messages.status', payloadHash: input.payloadHash, payloadRedacted: withRequestCorrelation({ channelId: input.channelId, eventFamily: PROVIDER_EVENT_FAMILY.message, messageId: message.id, deliveryState: input.deliveryState }), status: 'processed', attempts: '1', processedAt: new Date() })

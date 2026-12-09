@@ -38,6 +38,8 @@ function toInboxReplySnippetDto(row: { id: string; businessLineId: string; title
   return new InboxReplySnippetDto(row.id, row.businessLineId, row.title, category, row.bodyText, row.updatedAt.toISOString());
 }
 
+class ContactReconciliationConflictError extends Error {}
+
 @Injectable()
 export class InboxRepository {
   async getEvolutionTagSyncTarget(organizationId: string, conversationId: string, tagId: string, userId: string, isPlatformOrganizationContext = false) {
@@ -251,65 +253,76 @@ export class InboxRepository {
     return Boolean(lineMembership);
   }
 
-  async reconcileContact(input: ConversationContactReconcileDto): Promise<ConversationContactReconcileResultDto | 'not_found' | 'missing_contact' | 'invalid_phone' | 'not_owner' | 'contact_shared_across_lines'> {
+  async reconcileContact(input: ConversationContactReconcileDto): Promise<ConversationContactReconcileResultDto | 'not_found' | 'missing_contact' | 'invalid_phone' | 'not_owner' | 'contact_shared_across_lines' | 'changed_concurrently'> {
     const phone = input.phone?.trim();
     const digits = phone?.replace(/\D/g, '') ?? '';
     if (phone && (!/^\+[1-9][0-9\s().-]*$/.test(phone) || digits.length < 8 || digits.length > 15)) return INBOX_CONTACT_RECONCILIATION_RESULT.invalidPhone;
-    return database.transaction(async (transaction) => {
-      const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, ownerUserId: conversations.ownerUserId, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status }).from(conversations)
-        .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
-        .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
-        .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
-      if (!conversation) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
-      if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
-      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return INBOX_CONTACT_RECONCILIATION_RESULT.notOwner;
-      const [actor] = await transaction.select({ id: authMember.id, role: authMember.role }).from(authMember)
-        .where(and(eq(authMember.organizationId, input.organizationId), eq(authMember.userId, input.actorUserId))).limit(1);
-      if (!actor || !conversation.businessLineId || conversation.lineStatus !== 'active') return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
-      if (!hasOrganizationRole(actor.role, ORGANIZATION_MANAGEMENT_ROLES)) {
-        const [lineMembership] = await transaction.select({ id: businessLineMembers.memberId }).from(businessLineMembers)
-          .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
-          .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, conversation.businessLineId), eq(businessLineMembers.memberId, actor.id), eq(businessLines.status, 'active'))).limit(1);
-        if (!lineMembership) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
-      }
-      if (!conversation.personId) return INBOX_CONTACT_RECONCILIATION_RESULT.missingContact;
-      const [lead] = await transaction.select({ id: leads.id, accountId: leads.accountId, businessLineId: leads.businessLineId }).from(leads)
-        .where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId))).for('update').limit(1);
-      if (!lead || lead.businessLineId !== conversation.businessLineId) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
-      const [person] = await transaction.select({ id: people.id, name: people.name, phone: people.phone }).from(people)
-        .where(and(eq(people.id, conversation.personId), eq(people.organizationId, input.organizationId))).limit(1);
-      if (!person) return INBOX_CONTACT_RECONCILIATION_RESULT.missingContact;
-      const updatedName = input.name ?? person.name;
-      const updatedPhone = phone ? digits : person.phone;
-      if (updatedName !== person.name || updatedPhone !== person.phone) {
-        const otherLineLead = exists(transaction.select({ id: leads.id }).from(leads)
-          .where(and(eq(leads.organizationId, input.organizationId), eq(leads.personId, person.id), sql`${leads.businessLineId} <> ${conversation.businessLineId}`)));
-        const otherLineContact = exists(transaction.select({ id: leadContacts.id }).from(leadContacts)
-          .innerJoin(leads, and(eq(leads.id, leadContacts.leadId), eq(leads.organizationId, leadContacts.organizationId)))
-          .where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.personId, person.id), sql`${leads.businessLineId} <> ${conversation.businessLineId}`)));
-        const otherLineConversation = exists(transaction.select({ id: conversations.id }).from(conversations)
+    try {
+      return await database.transaction(async (transaction) => {
+        const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, accountId: conversations.accountId, ownerUserId: conversations.ownerUserId, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status }).from(conversations)
           .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
-          .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, person.id), sql`${messagingChannels.businessLineId} <> ${conversation.businessLineId}`)));
-        const [sharing] = await transaction.select({ isShared: sql<boolean>`${otherLineLead} or ${otherLineContact} or ${otherLineConversation}` })
-          .from(people).where(and(eq(people.id, person.id), eq(people.organizationId, input.organizationId))).limit(1);
-        if (sharing?.isShared) return INBOX_CONTACT_RECONCILIATION_RESULT.contactSharedAcrossLines;
-      }
-      await transaction.update(people).set({ name: updatedName, phone: updatedPhone, updatedAt: new Date() })
-        .where(and(eq(people.id, person.id), eq(people.organizationId, input.organizationId)));
-      await transaction.insert(leadContacts).values({ organizationId: input.organizationId, leadId: lead.id, personId: person.id, createdByUserId: input.actorUserId })
-        .onConflictDoNothing({ target: [leadContacts.leadId, leadContacts.personId] });
-      if (input.isPrimary) {
-        await transaction.update(leadContacts).set({ isPrimary: false, updatedAt: new Date() }).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, lead.id), eq(leadContacts.isPrimary, true)));
-        await transaction.update(leadContacts).set({ isPrimary: true, updatedAt: new Date() }).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, lead.id), eq(leadContacts.personId, person.id)));
-        await transaction.update(leads).set({ personId: person.id, updatedAt: new Date() }).where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, lead.id)));
-      }
-      if (input.isInterested) await transaction.update(leadContacts).set({ isInterested: true, updatedAt: new Date() }).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, lead.id), eq(leadContacts.personId, person.id)));
-      await transaction.update(conversations).set({ accountId: lead.accountId, updatedAt: new Date() })
-        .where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, input.organizationId)));
-      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: INBOX_CONTACT_RECONCILIATION_AUDIT_ACTION, entityType: 'conversation', entityId: conversation.id, correlationId: input.correlationId, beforeState: { personId: person.id, hasPhone: Boolean(person.phone) }, afterState: { leadId: lead.id, personId: person.id, hasPhone: Boolean(updatedPhone), isPrimary: input.isPrimary, isInterested: input.isInterested } });
-      const [account] = await transaction.select({ name: accounts.name }).from(accounts).where(and(eq(accounts.id, lead.accountId), eq(accounts.organizationId, input.organizationId))).limit(1);
-      return new ConversationContactReconcileResultDto(conversation.id, lead.id, account?.name ?? '', updatedName, updatedPhone);
-    });
+          .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
+          .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).limit(1);
+        if (!conversation) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
+        if (!await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
+        if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return INBOX_CONTACT_RECONCILIATION_RESULT.notOwner;
+        const [actor] = await transaction.select({ id: authMember.id, role: authMember.role }).from(authMember)
+          .where(and(eq(authMember.organizationId, input.organizationId), eq(authMember.userId, input.actorUserId))).limit(1);
+        if (!actor || !conversation.businessLineId || conversation.lineStatus !== 'active') return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
+        if (!hasOrganizationRole(actor.role, ORGANIZATION_MANAGEMENT_ROLES)) {
+          const [lineMembership] = await transaction.select({ id: businessLineMembers.memberId }).from(businessLineMembers)
+            .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
+            .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, conversation.businessLineId), eq(businessLineMembers.memberId, actor.id), eq(businessLines.status, 'active'))).limit(1);
+          if (!lineMembership) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
+        }
+        if (!conversation.personId) return INBOX_CONTACT_RECONCILIATION_RESULT.missingContact;
+        const [lead] = await transaction.select({ id: leads.id, accountId: leads.accountId, businessLineId: leads.businessLineId }).from(leads)
+          .where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId))).for('update').limit(1);
+        if (!lead || lead.businessLineId !== conversation.businessLineId) return INBOX_CONTACT_RECONCILIATION_RESULT.notFound;
+        const [person] = await transaction.select({ id: people.id, name: people.name, phone: people.phone }).from(people)
+          .where(and(eq(people.id, conversation.personId), eq(people.organizationId, input.organizationId))).limit(1);
+        if (!person) return INBOX_CONTACT_RECONCILIATION_RESULT.missingContact;
+        const updatedName = input.name ?? person.name;
+        const updatedPhone = phone ? digits : person.phone;
+        if (updatedName !== person.name || updatedPhone !== person.phone) {
+          const otherLineLead = exists(transaction.select({ id: leads.id }).from(leads)
+            .where(and(eq(leads.organizationId, input.organizationId), eq(leads.personId, person.id), sql`${leads.businessLineId} <> ${conversation.businessLineId}`)));
+          const otherLineContact = exists(transaction.select({ id: leadContacts.id }).from(leadContacts)
+            .innerJoin(leads, and(eq(leads.id, leadContacts.leadId), eq(leads.organizationId, leadContacts.organizationId)))
+            .where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.personId, person.id), sql`${leads.businessLineId} <> ${conversation.businessLineId}`)));
+          const otherLineConversation = exists(transaction.select({ id: conversations.id }).from(conversations)
+            .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+            .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, person.id), sql`${messagingChannels.businessLineId} <> ${conversation.businessLineId}`)));
+          const [sharing] = await transaction.select({ isShared: sql<boolean>`${otherLineLead} or ${otherLineContact} or ${otherLineConversation}` })
+            .from(people).where(and(eq(people.id, person.id), eq(people.organizationId, input.organizationId))).limit(1);
+          if (sharing?.isShared) return INBOX_CONTACT_RECONCILIATION_RESULT.contactSharedAcrossLines;
+        }
+        if (updatedName !== person.name || updatedPhone !== person.phone) {
+          const [updatedPerson] = await transaction.update(people).set({ name: updatedName, phone: updatedPhone, updatedAt: new Date() })
+            .where(and(eq(people.id, person.id), eq(people.organizationId, input.organizationId), eq(people.name, person.name), person.phone === null ? isNull(people.phone) : eq(people.phone, person.phone)))
+            .returning({ id: people.id });
+          if (!updatedPerson) return INBOX_CONTACT_RECONCILIATION_RESULT.changedConcurrently;
+        }
+        await transaction.insert(leadContacts).values({ organizationId: input.organizationId, leadId: lead.id, personId: person.id, createdByUserId: input.actorUserId })
+          .onConflictDoNothing({ target: [leadContacts.leadId, leadContacts.personId] });
+        if (input.isPrimary) {
+          await transaction.update(leadContacts).set({ isPrimary: false, updatedAt: new Date() }).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, lead.id), eq(leadContacts.isPrimary, true)));
+          await transaction.update(leadContacts).set({ isPrimary: true, updatedAt: new Date() }).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, lead.id), eq(leadContacts.personId, person.id)));
+          await transaction.update(leads).set({ personId: person.id, updatedAt: new Date() }).where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, lead.id)));
+        }
+        if (input.isInterested) await transaction.update(leadContacts).set({ isInterested: true, updatedAt: new Date() }).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, lead.id), eq(leadContacts.personId, person.id)));
+        const [updatedConversation] = await transaction.update(conversations).set({ accountId: lead.accountId, updatedAt: new Date() })
+          .where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, input.organizationId), conversation.personId === null ? isNull(conversations.personId) : eq(conversations.personId, conversation.personId), conversation.accountId === null ? isNull(conversations.accountId) : eq(conversations.accountId, conversation.accountId), conversation.ownerUserId === null ? isNull(conversations.ownerUserId) : eq(conversations.ownerUserId, conversation.ownerUserId)))
+          .returning({ id: conversations.id });
+        if (!updatedConversation) throw new ContactReconciliationConflictError();
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: INBOX_CONTACT_RECONCILIATION_AUDIT_ACTION, entityType: 'conversation', entityId: conversation.id, correlationId: input.correlationId, beforeState: { personId: person.id, hasPhone: Boolean(person.phone) }, afterState: { leadId: lead.id, personId: person.id, hasPhone: Boolean(updatedPhone), isPrimary: input.isPrimary, isInterested: input.isInterested } });
+        const [account] = await transaction.select({ name: accounts.name }).from(accounts).where(and(eq(accounts.id, lead.accountId), eq(accounts.organizationId, input.organizationId))).limit(1);
+        return new ConversationContactReconcileResultDto(conversation.id, lead.id, account?.name ?? '', updatedName, updatedPhone);
+      });
+    } catch (error) {
+      if (error instanceof ContactReconciliationConflictError || isUniqueViolation(error)) return INBOX_CONTACT_RECONCILIATION_RESULT.changedConcurrently;
+      throw error;
+    }
   }
   async updateContactDetails(input: ConversationContactDetailsUpdateDto): Promise<{ conversationId: string; name: string; email: string | null } | 'not_found' | 'missing_contact' | 'contact_shared_across_lines'> {
     return database.transaction(async (transaction) => {
@@ -351,7 +364,7 @@ export class InboxRepository {
       const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status })
         .from(conversations).innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
-        .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
+        .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update', { of: conversations }).limit(1);
       if (!conversation || !await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
       if (!conversation.businessLineId || conversation.lineStatus !== BUSINESS_LINE_STATUS.active || !conversation.personId) return 'not_found';
       const [previousRequest] = await transaction.select({ entityId: auditEvents.entityId }).from(auditEvents)
@@ -382,7 +395,7 @@ export class InboxRepository {
         .from(conversations).innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
         .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
-        .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
+        .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update', { of: conversations }).limit(1);
       if (!conversation || !await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
       if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return 'not_owner';
       if (!conversation.businessLineId || conversation.lineStatus !== 'active' || !conversation.personId) return 'not_found';

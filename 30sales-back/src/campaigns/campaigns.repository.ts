@@ -311,7 +311,7 @@ export class CampaignsRepository {
       const [event] = await transaction.select({ id: outboxEvents.id, aggregateId: outboxEvents.aggregateId, businessLineId: messagingChannels.businessLineId, payload: outboxEvents.payload })
         .from(outboxEvents).innerJoin(campaignDrafts, and(eq(campaignDrafts.id, outboxEvents.aggregateId), eq(campaignDrafts.organizationId, outboxEvents.organizationId)))
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId)))
-        .where(and(eq(outboxEvents.id, input.outboxEventId), eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.failed), eq(outboxEvents.lastErrorCode, CAMPAIGN_OUTREACH_REVIEW_CODE), campaignLineAccessCondition(input.access))).for('update').limit(1);
+        .where(and(eq(outboxEvents.id, input.outboxEventId), eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.failed), eq(outboxEvents.lastErrorCode, CAMPAIGN_OUTREACH_REVIEW_CODE), campaignLineAccessCondition(input.access))).for('update', { of: outboxEvents }).limit(1);
       if (!event || !event.businessLineId) return null;
       const parsedPayload = campaignDeliveryConfirmationPayloadSchema.safeParse(event.payload);
       if (!parsedPayload.success || parsedPayload.data.campaignDraftId !== event.aggregateId) return null;
@@ -341,7 +341,7 @@ export class CampaignsRepository {
       const [event] = await transaction.select({ id: outboxEvents.id, aggregateId: outboxEvents.aggregateId, businessLineId: messagingChannels.businessLineId, payload: outboxEvents.payload })
         .from(outboxEvents).innerJoin(campaignDrafts, and(eq(campaignDrafts.id, outboxEvents.aggregateId), eq(campaignDrafts.organizationId, outboxEvents.organizationId)))
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId)))
-        .where(and(eq(outboxEvents.id, input.outboxEventId), eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.failed), eq(outboxEvents.lastErrorCode, CAMPAIGN_OUTREACH_REVIEW_CODE), campaignLineAccessCondition(input.access))).for('update').limit(1);
+        .where(and(eq(outboxEvents.id, input.outboxEventId), eq(outboxEvents.organizationId, input.organizationId), eq(outboxEvents.eventType, CAMPAIGN_OUTREACH_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.failed), eq(outboxEvents.lastErrorCode, CAMPAIGN_OUTREACH_REVIEW_CODE), campaignLineAccessCondition(input.access))).for('update', { of: outboxEvents }).limit(1);
       if (!event?.businessLineId) return null;
       const parsedPayload = campaignOutreachPayloadSchema.safeParse(event.payload);
       if (!parsedPayload.success || parsedPayload.data.organizationId !== input.organizationId || parsedPayload.data.campaignDraftId !== event.aggregateId) return null;
@@ -587,7 +587,7 @@ export class CampaignsRepository {
     return database.transaction(async (transaction) => {
       const [draft] = await transaction.select({ id: campaignDrafts.id, status: campaignDrafts.status }).from(campaignDrafts)
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId)))
-        .where(and(eq(campaignDrafts.id, input.campaignDraftId), eq(campaignDrafts.organizationId, input.organizationId), campaignLineAccessCondition(input.access))).for('update').limit(1);
+        .where(and(eq(campaignDrafts.id, input.campaignDraftId), eq(campaignDrafts.organizationId, input.organizationId), campaignLineAccessCondition(input.access))).for('update', { of: campaignDrafts }).limit(1);
       if (!draft) return 'not_found';
       if (draft.status !== input.fromStatus) return 'invalid_state';
       const now = new Date();
@@ -1132,7 +1132,7 @@ export class CampaignsRepository {
     return database.transaction(async (transaction) => {
       const [draft] = await transaction.select({ channelId: campaignDrafts.channelId, businessLineId: messagingChannels.businessLineId }).from(campaignDrafts)
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, campaignDrafts.channelId), eq(messagingChannels.organizationId, campaignDrafts.organizationId)))
-        .where(and(eq(campaignDrafts.id, input.campaignDraftId), eq(campaignDrafts.organizationId, input.organizationId), eq(campaignDrafts.status, CAMPAIGN_DRAFT_STATUS.draft), campaignLineAccessCondition(input.access))).for('update').limit(1);
+        .where(and(eq(campaignDrafts.id, input.campaignDraftId), eq(campaignDrafts.organizationId, input.organizationId), eq(campaignDrafts.status, CAMPAIGN_DRAFT_STATUS.draft), campaignLineAccessCondition(input.access))).for('update', { of: campaignDrafts }).limit(1);
       if (!draft || !draft.businessLineId) return null;
       const linkedChannels = await transaction.select({ channelId: campaignDraftChannels.channelId }).from(campaignDraftChannels).where(and(eq(campaignDraftChannels.organizationId, input.organizationId), eq(campaignDraftChannels.campaignDraftId, input.campaignDraftId)));
       const channelIds = linkedChannels.length ? linkedChannels.map((channel) => channel.channelId) : [draft.channelId];

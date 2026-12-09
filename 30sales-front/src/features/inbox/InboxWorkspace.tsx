@@ -1097,7 +1097,14 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       await api.inbox.reconcileContact(selected.id, { leadId: reconcileLeadId, ...(confirmedName.trim() ? { name: confirmedName.trim() } : {}), ...(confirmedPhone.trim() ? { phone: confirmedPhone.trim() } : {}), isPrimary: markAsPrimary, isInterested: markAsInterested })
       setReconcileOpen(false)
       await refresh()
-    } catch (error) { setReconcileError(error instanceof ApiError && error.code === INBOX_CONTACT_ERROR_CODE.invalidPhone ? t('inbox.contactReconciliation.invalidPhone') : t('inbox.contactReconciliation.failed')) }
+    } catch (error) {
+      const messageKey = error instanceof ApiError && error.code === INBOX_CONTACT_ERROR_CODE.invalidPhone
+        ? 'inbox.contactReconciliation.invalidPhone'
+        : error instanceof ApiError && error.code === INBOX_CONTACT_ERROR_CODE.changedConcurrently
+          ? 'inbox.contactReconciliation.changedConcurrently'
+          : 'inbox.contactReconciliation.failed'
+      setReconcileError(t(messageKey))
+    }
     finally { setReconciling(false) }
   }
   const removeTag = async (tagId: string) => {

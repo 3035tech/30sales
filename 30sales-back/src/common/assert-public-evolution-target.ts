@@ -3,7 +3,7 @@ import { isIP, type LookupFunction } from 'node:net';
 import { isAllowedPrivateEvolutionHost } from './evolution-target-policy';
 
 export class UnsafeExternalTargetError extends Error {
-  constructor() {
+  constructor(readonly reason: 'invalid_target_url' | 'dns_returned_no_addresses' | 'dns_returned_non_public_address' | 'dns_family_mismatch' | 'no_dns_candidate') {
     super('Evolution API host resolves to a non-public address.');
     this.name = 'UnsafeExternalTargetError';
   }
@@ -11,24 +11,26 @@ export class UnsafeExternalTargetError extends Error {
 
 export async function assertPublicEvolutionTarget(baseUrl: string): Promise<void> {
   const url = new URL(baseUrl);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new UnsafeExternalTargetError();
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new UnsafeExternalTargetError('invalid_target_url');
   const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   const addresses = await resolvePublicAddresses(hostname);
-  if (!addresses.length || (!isAllowedPrivateEvolutionHost(hostname) && addresses.some(({ address }) => isPrivateAddress(address)))) throw new UnsafeExternalTargetError();
+  if (!addresses.length) throw new UnsafeExternalTargetError('dns_returned_no_addresses');
+  if (!isAllowedPrivateEvolutionHost(hostname) && addresses.some(({ address }) => isPrivateAddress(address))) throw new UnsafeExternalTargetError('dns_returned_non_public_address');
 }
 
 /** Validate DNS only when Node opens a socket; pooled connections skip repeated DNS work. */
 export const lookupPublicEvolutionTarget: LookupFunction = (rawHostname, options, callback) => {
   const hostname = rawHostname.replace(/^\[|\]$/g, '').toLowerCase();
   void resolvePublicAddresses(hostname).then((addresses) => {
-    if (!addresses.length || (!isAllowedPrivateEvolutionHost(hostname) && addresses.some(({ address }) => isPrivateAddress(address)))) throw new UnsafeExternalTargetError();
+    if (!addresses.length) throw new UnsafeExternalTargetError('dns_returned_no_addresses');
+    if (!isAllowedPrivateEvolutionHost(hostname) && addresses.some(({ address }) => isPrivateAddress(address))) throw new UnsafeExternalTargetError('dns_returned_non_public_address');
     const family = options.family;
     const candidates = family ? addresses.filter((entry) => entry.family === family) : addresses;
-    if (!candidates.length) throw new UnsafeExternalTargetError();
+    if (!candidates.length) throw new UnsafeExternalTargetError('dns_family_mismatch');
     if (options.all) callback(null, candidates);
     else {
       const selected = candidates[0];
-      if (!selected) throw new UnsafeExternalTargetError();
+      if (!selected) throw new UnsafeExternalTargetError('no_dns_candidate');
       callback(null, selected.address, selected.family);
     }
   }).catch((error: unknown) => callback(error as NodeJS.ErrnoException, '', 0));
@@ -54,7 +56,7 @@ function isPrivateAddress(address: string): boolean {
   const inRange = (prefix: bigint, prefixLength: number): boolean => value >> BigInt(128 - prefixLength) === prefix;
   return value === 0n || value === 1n || inRange(0xfc00n >> 9n, 7) || inRange(0xfe80n >> 6n, 10) || inRange(0xff00n >> 8n, 8) ||
     inRange(0x0064ff9b0000000000000000n, 96) || inRange(0x0100000000000000n, 64) || inRange(0x20010db8n, 32) ||
-    inRange(0x20010000n >> 9n, 23) || inRange(0x2002n, 16) || !inRange(0x2000n, 3);
+    inRange(0x20010000n >> 9n, 23) || inRange(0x2002n, 16) || !inRange(0x1n, 3);
 }
 
 function ipv6ToBigInt(address: string): bigint | null {

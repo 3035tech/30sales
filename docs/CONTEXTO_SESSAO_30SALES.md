@@ -5,6 +5,10 @@
 - Logs de produção confirmaram recusas `503` quando as duas vagas por processo estavam ocupadas (`inFlight=2`, `maxConcurrency=2`). O padrão de `EVOLUTION_WEBHOOK_MAX_CONCURRENCY` e `.env.example` foi aumentado para 6, com log do valor efetivo no startup. O limite configurado continua respeitado; valores definidos explicitamente no ambiente de produção precisam ser atualizados para 6. Alteração local, sem build, testes ou deploy neste ajuste.
 - O limite vale por processo/pod, não globalmente. Observar saturação do pool do banco e novos `evolution_webhook_rejected` após publicação; reduzir o valor se a latência/espera do DB piorar. Não há manifest de deployment no workspace.
 
+## Fotos de perfil Evolution bloqueadas — 09/12/2026
+
+- Causa localizada no classificador IPv6 de `assert-public-evolution-target.ts`: o teste do prefixo global `2000::/3` comparava o resultado do deslocamento com `0x2000`, embora o prefixo reduzido correto seja `0x1`. Isso fazia os IPv6 públicos do CDN do WhatsApp serem tratados como não públicos. Corrigida a comparação, mantendo a rejeição de faixas privadas/reservadas. Build Nest e `git diff --check` passaram; sem testes ou deploy.
+
 ## Reavaliação versionada da espera no Inbox — 07/12/2026
 
 - Hierarquia das ações no cabeçalho: resolver recebe verde suave, pausar automação âmbar e liberar permanece neutro. Foco visível e rótulos acessíveis permanecem; build Vite e `git diff --check` passaram.

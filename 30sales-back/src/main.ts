@@ -17,6 +17,7 @@ const captureEvolutionBodyHash = (request: Request, _response: Response, buffer:
 async function bootstrap() {
  const app = await NestFactory.create(AppModule, { bodyParser: false });
  const logger = new Logger('EvolutionWebhookIngress');
+ logger.log(JSON.stringify({ event: 'evolution_webhook_capacity_configured', maxConcurrency: env.EVOLUTION_WEBHOOK_MAX_CONCURRENCY }));
  app.enableCors({ origin: env.FRONTEND_URL, credentials: true });
  app.use((request: Request, _response: Response, next: NextFunction) => { requestContext.run({ correlationId: readCorrelationId(request.headers) }, next); });
  app.use('/api/auth', toNodeHandler(auth));

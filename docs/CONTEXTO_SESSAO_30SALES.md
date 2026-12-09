@@ -1,5 +1,10 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Capacidade de webhooks Evolution — 09/12/2026
+
+- Logs de produção confirmaram recusas `503` quando as duas vagas por processo estavam ocupadas (`inFlight=2`, `maxConcurrency=2`). O padrão de `EVOLUTION_WEBHOOK_MAX_CONCURRENCY` e `.env.example` foi aumentado para 6, com log do valor efetivo no startup. O limite configurado continua respeitado; valores definidos explicitamente no ambiente de produção precisam ser atualizados para 6. Alteração local, sem build, testes ou deploy neste ajuste.
+- O limite vale por processo/pod, não globalmente. Observar saturação do pool do banco e novos `evolution_webhook_rejected` após publicação; reduzir o valor se a latência/espera do DB piorar. Não há manifest de deployment no workspace.
+
 ## Reavaliação versionada da espera no Inbox — 07/12/2026
 
 - Hierarquia das ações no cabeçalho: resolver recebe verde suave, pausar automação âmbar e liberar permanece neutro. Foco visível e rótulos acessíveis permanecem; build Vite e `git diff --check` passaram.
@@ -364,7 +369,7 @@
 
 ## Hardening após pentest estático — 28/11/2026
 
-- Evolution inbound valida canal ativo e segredo antes do parser JSON de 140 MB. Requisições Evolution autenticadas têm concorrência limitada por processo (`EVOLUTION_WEBHOOK_MAX_CONCURRENCY`, padrão 2); sobrecarga recebe 503 e `Retry-After`. O corpo continua limitado a 140 MB para compatibilidade, enquanto seu hash é calculado no parser sem guardar uma segunda cópia do Buffer.
+- Evolution inbound valida canal ativo e segredo antes do parser JSON de 140 MB. Requisições Evolution autenticadas têm concorrência limitada por processo (`EVOLUTION_WEBHOOK_MAX_CONCURRENCY`, padrão atual 6); sobrecarga recebe 503 e `Retry-After`. O corpo continua limitado a 140 MB para compatibilidade, enquanto seu hash é calculado no parser sem guardar uma segunda cópia do Buffer.
 - Chamadas de saída Evolution agora resolvem e validam DNS e conectam ao IP público validado, mantendo o hostname original para TLS; redirects seguem bloqueados. Abrange configuração/conexão de canal, descoberta, health check, inbox/mensagens, etiquetas, fotos, mídia e consultas de enquete.
 - Better Auth declara explicitamente `X-Forwarded-For` e CIDRs confiáveis. Em produção, `TRUSTED_PROXY_CIDRS` é obrigatório e validado; preencher com os IPs/CIDRs reais do ingress, configurar o proxy para sobrescrever/encaminhar corretamente o header e impedir acesso direto ao pod. Não há manifests GitOps/Kubernetes/Helm neste workspace para atualizar, então esse valor deve ser definido no secret/config do deployment.
 - Backend compilado com `npm run build`; `git diff --check` passou. Não foram executados testes automatizados, chamadas a providers, migrations ou deploy. O limite de 140 MB permanece. Mudanças locais de outras frentes foram preservadas.

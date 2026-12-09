@@ -43,6 +43,19 @@ function sortInboxConversations(conversations: ConversationDto[], sort: InboxCon
   })
 }
 
+function InboxConversationSearch({ initialValue, resetVersion, onSearch }: { initialValue: string; resetVersion: number; onSearch: (value: string) => void }) {
+  const { t } = useTranslation()
+  const [draft, setDraft] = useState(initialValue)
+
+  useEffect(() => { setDraft('') }, [resetVersion])
+  useEffect(() => {
+    const timer = window.setTimeout(() => onSearch(draft.trim()), 250)
+    return () => window.clearTimeout(timer)
+  }, [draft, onSearch])
+
+  return <label className="inbox-channel-filter">{t('inbox.searchConversations')}<span className="inbox-search-input-wrap"><TextField value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{draft && <IconButton className="inbox-search-clear" label={t('inbox.clearSearch')} onClick={() => { setDraft(''); onSearch('') }}><X size={15} aria-hidden="true" /></IconButton>}</span></label>
+}
+
 const inboxStreamUpdateSchema = z.object({ conversationId: z.string().uuid() }).passthrough()
 const inboxPresenceEventSchema = z.object({ conversationId: z.string().uuid(), state: z.enum(['composing', 'recording', 'paused', 'available', 'unavailable']) }).passthrough()
 export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, isPlatformOrganizationContext = false }: { initialSearch?: string; initialConversationId?: string; onConversationRead?: () => void; isPlatformOrganizationContext?: boolean }) {
@@ -233,8 +246,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [controlling, setControlling] = useState(false)
   const [channelFilter, setChannelFilter] = useState('')
   const [businessLineFilter, setBusinessLineFilter] = useState('')
-  const [conversationSearch, setConversationSearch] = useState(initialSearch)
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch.trim())
+  const [searchResetVersion, setSearchResetVersion] = useState(0)
   const [statusFilter, setStatusFilter] = useState<ConversationDto['status'] | ''>('')
   const [ownerFilter, setOwnerFilter] = useState('')
   const [unreadOnly, setUnreadOnly] = useState(false)
@@ -456,7 +469,6 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   useEffect(() => { api.inbox.tags().then(setTags).catch(() => setTags([])) }, [])
   useEffect(() => { api.inbox.assignees().then(setAssignees).catch(() => setAssignees([])) }, [])
   useEffect(() => { api.session.get().then((session) => setCurrentUserId(session.user.id)).catch(() => setCurrentUserId('')) }, [])
-  useEffect(() => { const timer = window.setTimeout(() => setDebouncedSearch(conversationSearch.trim()), 250); return () => window.clearTimeout(timer) }, [conversationSearch])
   useEffect(() => { if (conversationItemsRef.current) conversationItemsRef.current.scrollTop = 0 }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { isAtBottomRef.current = true; setShowScrollButton(false); setScrollAwayCount(0); prevMessageCountRef.current = 0; messageScrollRestoreKeyRef.current = '' }, [selectedId, messageSearch])
@@ -610,7 +622,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     return () => { active = false }
   }, [selected?.id, selected?.conversationType])
   useEffect(() => { setAssistantConsultOpen(false); setAssistantConsultResult(null); setAssistantConsultError(false) }, [selectedId])
-  const hasConversationFilters = Boolean(conversationIdFilter || businessLineFilter || channelFilter || tagFilter || statusFilter || ownerFilter || mineOnly || unreadOnly || awaitingHumanReplyOnly || conversationSearch.trim())
+  const hasConversationFilters = Boolean(conversationIdFilter || businessLineFilter || channelFilter || tagFilter || statusFilter || ownerFilter || mineOnly || unreadOnly || awaitingHumanReplyOnly || debouncedSearch)
   const activeAdvancedFilterCount = [businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, unreadOnly ? 'unread' : '', conversationIdFilter].filter(Boolean).length
   const quickView = awaitingHumanReplyOnly && mineOnly ? 'awaitingMine' : awaitingHumanReplyOnly ? 'awaiting' : statusFilter === 'open' ? 'open' : unreadOnly ? 'unread' : mineOnly ? 'mine' : ownerFilter === 'unassigned' ? 'unassigned' : 'all'
   const conversationEmptyMessage = quickView === 'awaiting' || quickView === 'awaitingMine' ? t('inbox.noAwaitingHumanReplies') : hasConversationFilters ? t('inbox.noMatchingConversations') : t('inbox.empty')
@@ -622,7 +634,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setStatusFilter(view === 'open' ? 'open' : '')
     setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next })
   }
-  const clearConversationFilters = () => { setConversationIdFilter(''); setConversationSearch(''); setDebouncedSearch(''); setStatusFilter(''); setOwnerFilter(''); setMineOnly(false); setUnreadOnly(false); setAwaitingHumanReplyOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next }) }
+  const clearConversationFilters = () => { setConversationIdFilter(''); setDebouncedSearch(''); setSearchResetVersion((version) => version + 1); setStatusFilter(''); setOwnerFilter(''); setMineOnly(false); setUnreadOnly(false); setAwaitingHumanReplyOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next }) }
   const awaitingReplyBusinessMinutes = (since: string, channelId: string | null) => {
     const channel = channels.find((item) => item.id === channelId)
     if (!channel) return null
@@ -1262,7 +1274,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         <div className="inbox-conversation-list-heading"><div><h3>{t('inbox.recentConversations')}</h3><span>{t('inbox.conversationCount', { count: conversationTotal })}</span></div></div>
         <label className="inbox-conversation-sort"><span>{t('inbox.sortConversations')}</span><SelectField value={conversationSort} aria-label={t('inbox.sortConversations')} onChange={(event) => { const nextSort = event.target.value; if (nextSort === 'priority' || nextSort === 'newest' || nextSort === 'oldest') setConversationSort(nextSort) }}><option value="priority">{t('inbox.conversationSort.priority')}</option><option value="newest">{t('inbox.conversationSort.newest')}</option><option value="oldest">{t('inbox.conversationSort.oldest')}</option></SelectField></label>
         <label className="inbox-quick-views"><span>{t('inboxQuickViews.label')}</span><SelectField aria-label={t('inboxQuickViews.label')} value={quickView} onChange={(event) => { const view = INBOX_QUICK_VIEWS.find((candidate) => candidate === event.target.value); if (view) applyQuickView(view); }}><option value="all">{t('inboxQuickViews.all')}</option>{INBOX_QUICK_VIEWS.filter((view) => view !== 'all').map((view) => <option key={view} value={view} disabled={(view === 'mine' || view === 'awaitingMine') && !currentUserId}>{t(`inboxQuickViews.${view}`)}</option>)}</SelectField></label>
-        <div className="inbox-conversation-filters"><label className="inbox-channel-filter">{t('inbox.searchConversations')}<span className="inbox-search-input-wrap"><TextField value={conversationSearch} onChange={(event) => { setConversationSearch(event.target.value); }} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{conversationSearch && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setConversationSearch(''); }}><X size={15} aria-hidden="true" /></button>}</span></label><Button type="button" className={`inbox-filter-toggle ${filtersOpen ? 'is-open' : ''}`} aria-expanded={filtersOpen} aria-controls={filtersOpen ? 'inbox-advanced-filters' : undefined} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t(filtersOpen ? 'inbox.hideFilters' : 'inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</Button>
+        <div className="inbox-conversation-filters"><InboxConversationSearch initialValue={initialSearch.trim()} resetVersion={searchResetVersion} onSearch={setDebouncedSearch} /><Button type="button" className={`inbox-filter-toggle ${filtersOpen ? 'is-open' : ''}`} aria-expanded={filtersOpen} aria-controls={filtersOpen ? 'inbox-advanced-filters' : undefined} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t(filtersOpen ? 'inbox.hideFilters' : 'inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</Button>
           {filtersOpen && <div id="inbox-advanced-filters" className="inbox-advanced-filters"><label className="inbox-channel-filter">{t('businessLines.title')}<SelectField value={businessLineFilter} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineFilter(nextLineId); setChannelFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
             <label className="inbox-channel-filter">{t('inbox.filterStatus')}<SelectField value={statusFilter} onChange={(event) => { setStatusFilter((['open','pending','resolved','snoozed'] as const).find((status) => status === event.target.value) ?? ''); }}><option value="">{t('inbox.allStatuses')}</option>{(['open','pending','resolved','snoozed'] as const).map((status) => <option key={status} value={status}>{t(`inbox.status.${status}`)}</option>)}</SelectField></label>
             <label className="inbox-channel-filter">{t('inbox.filterOwner')}<SelectField value={ownerFilter} onChange={(event) => { setOwnerFilter(event.target.value); }}><option value="">{t('inbox.allOwners')}</option><option value="unassigned">{t('inbox.unassigned')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label>

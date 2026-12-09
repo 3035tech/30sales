@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, SQL, sql, sum } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
 import { accounts, activities, auditEvents, businessLineMembers, businessLineProposalTemplates, businessLines, leads, opportunities, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
 import { member, user } from '../db/auth-schema';
-import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityProposalTemplateDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto, type ProposalEditorNode } from './opportunities.dto';
+import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityProposalTemplateDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto, type ProposalEditorNode, type CreateOpportunityDto } from './opportunities.dto';
 import { ORGANIZATION_CLOSER_ROLES } from '../auth/authorization.constants';
 import { TERMINAL_OPPORTUNITY_STAGES } from './opportunities.constants';
 
@@ -26,6 +27,34 @@ function mapOpportunity(row: OpportunityRow, canUpdate = false) {
 
 @Injectable()
 export class OpportunitiesRepository {
+  async create(input: { organizationId: string; actorUserId: string; values: CreateOpportunityDto; correlationId: string | null }): Promise<string | 'not_found' | 'lead_ineligible' | 'stage_unavailable' | 'already_exists'> {
+    return database.transaction(async (transaction) => {
+      const [lead] = await transaction.select({ id: leads.id, accountId: leads.accountId, personId: leads.personId, businessLineId: leads.businessLineId, accountName: accounts.name, studentCount: accounts.studentCount, employeeCount: accounts.employeeCount })
+        .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
+        .where(and(eq(leads.id, input.values.leadId), eq(leads.organizationId, input.organizationId))).for('share', { of: [leads] }).limit(1);
+      if (!lead) return 'not_found';
+      const [pipeline] = await transaction.select({ id: pipelines.id, businessLineId: pipelines.businessLineId })
+        .from(pipelines).where(and(eq(pipelines.id, input.values.pipelineId), eq(pipelines.organizationId, input.organizationId), eq(pipelines.isActive, true))).for('share').limit(1);
+      if (!pipeline) return 'not_found';
+      if (lead.businessLineId !== pipeline.businessLineId) return 'lead_ineligible';
+      const [stage] = await transaction.select({ key: pipelineStages.key, stage: pipelineStages.stage })
+        .from(pipelineStages).where(and(eq(pipelineStages.organizationId, input.organizationId), eq(pipelineStages.pipelineId, pipeline.id), eq(pipelineStages.key, input.values.pipelineStageKey), eq(pipelineStages.isActive, true))).limit(1);
+      if (!stage?.stage || stage.stage === 'won' || stage.stage === 'lost') return 'stage_unavailable';
+      const id = randomUUID();
+      const [created] = await transaction.insert(opportunities).values({
+        id, organizationId: input.organizationId, leadId: lead.id, accountId: lead.accountId, primaryPersonId: lead.personId,
+        name: input.values.name, pipelineId: pipeline.id, stage: stage.stage, pipelineStageKey: stage.stage === 'custom' ? stage.key : null,
+        ownerUserId: input.actorUserId, createdByUserId: input.actorUserId, createdByType: 'human', studentCountSnapshot: lead.studentCount,
+        employeeCountSnapshot: lead.employeeCount, amount: input.values.amount, currency: input.values.currency,
+        planInterest: input.values.planInterest, sourceOrigin: input.values.sourceOrigin, forecastCategory: input.values.forecastCategory,
+        nextAction: input.values.nextAction, nextActionAt: new Date(input.values.nextActionAt), estimatedCloseDate: input.values.estimatedCloseDate,
+      }).onConflictDoNothing({ target: [opportunities.organizationId, opportunities.leadId] }).returning({ id: opportunities.id });
+      if (!created) return 'already_exists';
+      await transaction.insert(opportunityStageHistory).values({ organizationId: input.organizationId, opportunityId: id, toStage: stage.stage, toPipelineId: pipeline.id, toPipelineStageKey: stage.stage === 'custom' ? stage.key : null, actorUserId: input.actorUserId });
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'opportunity.created', entityType: 'opportunity', entityId: id, correlationId: input.correlationId, afterState: { leadId: lead.id, pipelineId: pipeline.id, stageKey: stage.key, source: 'pipeline' } });
+      return created.id;
+    });
+  }
   async proposalTemplate(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean; canViewBusinessLine?: boolean }): Promise<OpportunityProposalTemplateDto | null> {
     const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active')];
     if (!input.canManageAll) {

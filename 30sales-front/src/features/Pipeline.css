@@ -102,6 +102,7 @@
 .opportunity-modal-panel .opportunity-transition{grid-template-columns:minmax(0,1fr)}
 .opportunity-modal-panel .opportunity-transition>label:first-child{grid-column:1/-1}
 .opportunity-modal-panel .pipeline-transition-stage-row{display:grid;grid-template-columns:minmax(180px,.8fr) minmax(0,1.5fr);gap:8px;min-width:0}
+.opportunity-modal-panel .opportunity-transition.is-editing-details .pipeline-transition-stage-row{grid-template-columns:minmax(0,1fr)}
 .opportunity-modal-panel .pipeline-transition-stage-row label{display:grid;min-width:0;gap:5px;color:#475569;font-size:var(--font-size-xs);font-weight:600}
 .opportunity-modal-panel .pipeline-transition-stage-row input,.opportunity-modal-panel .pipeline-transition-stage-row select{width:100%;min-width:0;min-height:34px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#334155;font:inherit;font-size:var(--font-size-xs)}
 .opportunity-modal-panel .pipeline-conditional-triple{grid-template-columns:minmax(0,1.35fr) minmax(90px,.65fr) minmax(0,1.35fr);gap:8px}

@@ -4,8 +4,8 @@ import { z } from 'zod';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { assignOpportunityOwnerSchema, createPipelineSchema, createPipelineStageSchema, generateProposalSchema, listOpportunitiesSchema, proposalInputSchema, reorderPipelineStagesSchema, transitionOpportunitySchema, updateOpportunityNextActionSchema, updatePipelineSchema, updatePipelineStageSchema } from './opportunities.dto';
-import type { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, GenerateProposalDto, ListOpportunitiesQueryDto, ProposalInputDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdateOpportunityNextActionInputDto, UpdatePipelineDto, UpdatePipelineStageDto } from './opportunities.dto';
+import { assignOpportunityOwnerSchema, createOpportunitySchema, createPipelineSchema, createPipelineStageSchema, generateProposalSchema, listOpportunitiesSchema, proposalInputSchema, reorderPipelineStagesSchema, transitionOpportunitySchema, updateOpportunityNextActionSchema, updatePipelineSchema, updatePipelineStageSchema } from './opportunities.dto';
+import type { AssignOpportunityOwnerDto, CreateOpportunityDto, CreatePipelineDto, CreatePipelineStageDto, GenerateProposalDto, ListOpportunitiesQueryDto, ProposalInputDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdateOpportunityNextActionInputDto, UpdatePipelineDto, UpdatePipelineStageDto } from './opportunities.dto';
 import { OpportunitiesService } from './opportunities.service';
 import { createActivitySchema } from './activities.dto';
 import type { CreateActivityDto } from './activities.dto';
@@ -40,6 +40,10 @@ export class OpportunitiesController {
   @Get('summary')
   summary(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(listOpportunitiesSchema)) query: ListOpportunitiesQueryDto) {
     return this.opportunitiesService.summary(request, query);
+  }
+  @Post()
+  create(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(createOpportunitySchema)) dto: CreateOpportunityDto) {
+    return this.opportunitiesService.create(request, dto);
   }
   @Get('page')
   page(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(listOpportunitiesSchema)) query: ListOpportunitiesQueryDto) {

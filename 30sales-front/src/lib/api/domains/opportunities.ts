@@ -4,6 +4,7 @@ import { type ActivityType, type OpportunityStage, type ProposalEditorNode, acti
 
 
 export const opportunitiesApi = {
+    create: (input: { leadId: string; pipelineId: string; pipelineStageKey: string; name: string; nextAction: string; nextActionAt: string; estimatedCloseDate: string; forecastCategory: 'pipeline' | 'best_case' | 'commit' | 'omitted'; amount?: string; currency?: string; planInterest?: 'starter' | 'pro' | 'enterprise'; sourceOrigin?: 'outbound_whatsapp' | 'referral' | 'direct_contact' }) => request('/api/v1/opportunities', z.object({ id: z.string().uuid() }), { method: 'POST', body: JSON.stringify(input) }),
     pipelines: {
       list: () => request('/api/v1/opportunities/pipelines', pipelinesSchema),
       create: (name: string, businessLineId?: string) => request('/api/v1/opportunities/pipelines', pipelinesSchema, { method: 'POST', body: JSON.stringify({ name, businessLineId }) }),

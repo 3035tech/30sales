@@ -2,8 +2,7 @@ import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundExce
 import { createHash, randomUUID } from 'node:crypto';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../leads/tenant-access.service';
-import { OPPORTUNITY_TRANSITIONS } from './opportunities.constants';
-import { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, OpportunityAssigneeDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, type OpportunityCommitmentDto, type OpportunityConversationContextDto, OpportunityHistoryRecordDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, PipelineRepositoryArchiveDto, PipelineRepositoryCreateDto, PipelineRepositoryUpdateDto, PipelineStageRepositoryArchiveDto, PipelineStageRepositoryCreateDto, PipelineStageRepositoryReorderDto, PipelineStageRepositoryUpdateDto, PipelineStagesDto, PipelinesDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdatePipelineDto, UpdatePipelineStageDto, type GenerateProposalDto } from './opportunities.dto';
+import { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, OpportunityAssigneeDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, type OpportunityCommitmentDto, type OpportunityConversationContextDto, OpportunityHistoryRecordDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, PipelineRepositoryArchiveDto, PipelineRepositoryCreateDto, PipelineRepositoryUpdateDto, PipelineStageRepositoryArchiveDto, PipelineStageRepositoryCreateDto, PipelineStageRepositoryReorderDto, PipelineStageRepositoryUpdateDto, PipelineStagesDto, PipelinesDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdatePipelineDto, UpdatePipelineStageDto, type GenerateProposalDto, type CreateOpportunityDto } from './opportunities.dto';
 import { OpportunitiesRepository } from './opportunities.repository';
 import { ActivityRecordDto, ActivityRepositoryCreateDto, ActivityRepositoryDeleteDto, ActivityRepositoryListDto, CreateActivityDto } from './activities.dto';
 import { OpportunityActivitiesRepository } from './activities.repository';
@@ -278,6 +277,7 @@ export class OpportunitiesService {
     const context = await this.tenantAccess.require(request, 'update', 'pipeline');
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'CLOSER_ROLE_REQUIRED', message: 'Only closers and sales managers can update opportunity stages.' });
     await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
+    if (dto.expectedStage === 'won' || dto.expectedStage === 'lost') throw new ConflictException({ code: 'OPPORTUNITY_TERMINAL', message: 'A closed opportunity cannot be moved.' });
     if (dto.pipelineId && dto.expectedPipelineId && dto.pipelineId !== dto.expectedPipelineId && !hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'PIPELINE_TRANSFER_FORBIDDEN', message: 'Only sales managers can move opportunities between pipelines.' });
     await this.pipelinesRepository.ensureDefault(context.organizationId);
     if (dto.pipelineId && dto.expectedPipelineId && dto.pipelineId !== dto.expectedPipelineId) {
@@ -286,16 +286,25 @@ export class OpportunitiesService {
       const targetKey = dto.stage === 'custom' ? dto.pipelineStageKey : targetStages.stages.find((stage) => stage.stage === dto.stage)?.key;
       if (!targetStages.stages.some((stage) => stage.key === targetKey && stage.isActive)) throw new ConflictException({ code: 'PIPELINE_STAGE_NOT_FOUND', message: 'Choose an active stage in the selected pipeline.' });
     }
-    const sameCustomStage = dto.stage === 'custom' && dto.expectedStage === 'custom' && dto.pipelineStageKey === dto.expectedPipelineStageKey;
-    const customTransition = dto.stage === 'custom' || dto.expectedStage === 'custom';
-    const sameOpenStage = dto.stage === dto.expectedStage && dto.stage !== 'won' && dto.stage !== 'lost' && (dto.stage !== 'custom' || sameCustomStage);
     if (dto.expectedPipelineId !== dto.pipelineId && dto.expectedPipelineId && dto.pipelineId) {
       if (dto.stage === dto.expectedStage && !dto.reason?.trim()) throw new ConflictException({ code: 'PIPELINE_MOVE_REASON_REQUIRED', message: 'Explain why the opportunity is moving to another pipeline.' });
-    } else if (!sameOpenStage && !customTransition && !OPPORTUNITY_TRANSITIONS[dto.expectedStage].includes(dto.stage)) throw new ConflictException({ code: 'INVALID_OPPORTUNITY_TRANSITION', message: 'This opportunity cannot move to the selected stage.' });
+    }
     const result = await this.repository.transition(new OpportunityRepositoryTransitionDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), dto, request.correlationId));
     if (result === 'different_business_line') throw new ConflictException({ code: 'OPPORTUNITY_CROSS_BUSINESS_LINE_MOVE_FORBIDDEN', message: 'An opportunity cannot be moved to a pipeline from another business line.' });
     if (!result) throw new ConflictException({ code: 'OPPORTUNITY_CHANGED', message: 'The opportunity changed or is not assigned to you. Refresh the pipeline and retry.' });
     return result;
+  }
+  async create(request: ApiRequestDto, dto: CreateOpportunityDto): Promise<{ id: string }> {
+    const context = await this.tenantAccess.require(request, 'update', 'pipeline');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'OPPORTUNITY_CREATE_FORBIDDEN', message: 'This role cannot create opportunities.' });
+    const canManage = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    if (!await this.pipelinesRepository.canAccessPipeline(context.organizationId, dto.pipelineId, context.userId, canManage)) throw new NotFoundException({ code: 'PIPELINE_NOT_FOUND', message: 'Pipeline was not found in the active business line.' });
+    const result = await this.repository.create({ organizationId: context.organizationId, actorUserId: context.userId, values: dto, correlationId: request.correlationId ?? null });
+    if (result === 'not_found') throw new NotFoundException({ code: 'LEAD_OR_PIPELINE_NOT_FOUND', message: 'Lead or pipeline was not found in the active organization.' });
+    if (result === 'lead_ineligible') throw new ConflictException({ code: 'LEAD_PIPELINE_MISMATCH', message: 'Choose a lead from the selected business line.' });
+    if (result === 'stage_unavailable') throw new ConflictException({ code: 'PIPELINE_STAGE_NOT_FOUND', message: 'Choose an active open stage in the selected pipeline.' });
+    if (result === 'already_exists') throw new ConflictException({ code: 'OPPORTUNITY_ALREADY_EXISTS', message: 'This lead already has an opportunity.' });
+    return { id: result };
   }
   async updateNextAction(request: ApiRequestDto, opportunityId: string, dto: UpdateOpportunityNextActionInputDto): Promise<{ updated: true }> {
     const context = await this.tenantAccess.require(request, 'update', 'pipeline');

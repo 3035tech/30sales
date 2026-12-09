@@ -54,6 +54,25 @@ export class OpportunityProposalDto { constructor(readonly id: string, readonly 
 export const opportunityStageSchema = z.enum(OPPORTUNITY_STAGES);
 const stageSchema = opportunityStageSchema;
 
+export const createOpportunitySchema = z.object({
+  leadId: z.string().uuid(),
+  pipelineId: z.string().uuid(),
+  pipelineStageKey: z.string().min(1).max(64),
+  name: z.string().trim().min(2).max(160),
+  nextAction: z.string().trim().min(3).max(500),
+  nextActionAt: z.string().datetime({ offset: true }),
+  estimatedCloseDate: z.string().date(),
+  forecastCategory: z.enum(OPPORTUNITY_FORECAST_CATEGORIES),
+  amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  planInterest: z.enum(OPPORTUNITY_PLAN_INTERESTS).optional(),
+  sourceOrigin: z.enum(OPPORTUNITY_SOURCE_ORIGINS).optional(),
+}).strict().superRefine((input, context) => {
+  if (input.amount && Number(input.amount) <= 0) context.addIssue({ code: 'custom', message: 'Opportunity amount must be greater than zero.', path: ['amount'] });
+  if (input.amount && !input.currency) context.addIssue({ code: 'custom', message: 'An amount requires a currency.', path: ['currency'] });
+});
+export type CreateOpportunityDto = z.infer<typeof createOpportunitySchema>;
+
 export const listOpportunitiesSchema = z.object({
   businessLineId: z.string().uuid().optional(),
   pipelineId: z.string().uuid().optional(),

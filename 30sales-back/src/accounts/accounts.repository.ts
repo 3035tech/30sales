@@ -9,7 +9,7 @@ import { AccountContactDto, AccountContactMutationRepositoryDto, AccountContactP
 import type { SQL } from 'drizzle-orm';
 import { UNASSIGNED_SEGMENT_FILTER } from '../leads/constants';
 
-type AccountVisibilityScope = Pick<AccountsRepositoryListDto, 'organizationId' | 'userId' | 'canManageAll' | 'includeOwnedOpportunities'> & { query?: Pick<AccountsRepositoryListDto['query'], 'businessLineId'> };
+type AccountVisibilityScope = Pick<AccountsRepositoryListDto, 'organizationId' | 'userId' | 'canManageAll' | 'includeOwnedOpportunities'> & Partial<Pick<AccountsRepositoryListDto, 'canViewAllLeadsInBusinessLines'>> & { query?: Pick<AccountsRepositoryListDto['query'], 'businessLineId'> };
 
 function leadLineMembershipCondition(input: AccountVisibilityScope): SQL {
   return exists(database.select({ id: businessLineMembers.memberId }).from(businessLineMembers)
@@ -22,6 +22,7 @@ function visibleLeadCondition(input: AccountVisibilityScope): SQL | undefined {
   if (input.canManageAll) return input.query?.businessLineId ? eq(leads.businessLineId, input.query.businessLineId) : undefined;
   const lineMembership = leadLineMembershipCondition(input);
   const selectedLine = input.query?.businessLineId ? eq(leads.businessLineId, input.query.businessLineId) : undefined;
+  if (input.canViewAllLeadsInBusinessLines) return and(lineMembership, selectedLine);
   const assignedLead = eq(leads.assignedToUserId, input.userId);
   if (!input.includeOwnedOpportunities) return and(lineMembership, selectedLine, assignedLead);
   const ownedOpportunity = exists(database.select({ id: opportunities.id }).from(opportunities)

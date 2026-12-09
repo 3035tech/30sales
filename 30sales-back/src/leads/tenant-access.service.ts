@@ -6,7 +6,7 @@ import { toWebHeaders } from '../common/http-headers';
 import { PLATFORM_ORGANIZATION_CONTEXT_HEADER } from '../auth/authorization.constants';
 import { z } from 'zod';
 import { TenantAccessRepository } from './tenant-access.repository';
-export type TenantPermission = 'read' | 'create' | 'update' | 'assign' | 'manage';
+export type TenantPermission = 'read' | 'create' | 'update' | 'assign' | 'linkContact' | 'manage';
 export type AccessDomain = 'leads' | 'pipeline' | 'activities' | 'inbox' | 'audit' | 'integrations' | 'reports';
 const onePermission = <Permission extends string>(permission: Permission): Permission[] => [permission];
 @Injectable()
@@ -29,9 +29,10 @@ export class TenantAccessService {
     const organizationId = session.session.activeOrganizationId;
     if (!organizationId) throw new ForbiddenException({ code: 'TENANT_REQUIRED', message: 'Select an organization to continue.' });
     if (domain !== 'leads' && domain !== 'inbox' && permission === 'assign') throw new ForbiddenException({ code: 'INVALID_PERMISSION_DOMAIN', message: 'Assignment permission is only supported for leads and inbox conversations.' });
-    const regularPermission: 'read' | 'create' | 'update' = permission === 'manage' ? 'read' : permission === 'assign' ? 'read' : permission;
+    if (domain !== 'inbox' && permission === 'linkContact') throw new ForbiddenException({ code: 'INVALID_PERMISSION_DOMAIN', message: 'Contact-link permission is only supported for inbox conversations.' });
+    const regularPermission: 'read' | 'create' | 'update' = permission === 'manage' || permission === 'linkContact' ? 'read' : permission === 'assign' ? 'read' : permission;
     const permissionDefinition = domain === 'reports' ? { reports: onePermission(permission === 'read' ? 'read' : 'export') }
-      : domain === 'inbox' ? { inbox: onePermission(permission === 'assign' ? 'assign' : 'read') }
+      : domain === 'inbox' ? { inbox: onePermission(permission === 'linkContact' ? 'linkContact' : permission === 'assign' ? 'assign' : 'read') }
       : domain === 'audit' ? { audit: onePermission('read') }
         : domain === 'integrations' ? { integrations: onePermission(permission === 'manage' ? 'manage' : 'read') }
           : domain === 'leads' ? { leads: onePermission(permission === 'assign' ? 'assign' : regularPermission) }

@@ -7,7 +7,7 @@ const statement = {
  leads: ['read', 'create', 'update', 'assign', 'export'],
  pipeline: ['read', 'create', 'update'],
  activities: ['read', 'create', 'update'],
- inbox: ['read', 'assign'],
+ inbox: ['read', 'assign', 'linkContact'],
  audit: ['read'],
  reports: ['read', 'export'],
  integrations: ['read', 'manage'],
@@ -21,6 +21,6 @@ const bdr = access.newRole({ inbox: [...statement.inbox], leads: ['read','create
 const sdr = access.newRole({ inbox: [...statement.inbox], leads: ['read','create','update'], activities: ['read','create','update'], pipeline: ['read','create'], reports: ['read'] });
 const closer = access.newRole({ inbox: [...statement.inbox], leads: ['read','update'], pipeline: ['read','create','update'], activities: ['read','create','update'], reports: ['read'] });
 const operations = access.newRole({ inbox: [...statement.inbox], audit: ['read'], leads: ['read','update','export'], pipeline: ['read'], activities: ['read','create','update'], reports: ['read','export'], integrations: ['read','manage'], settings: ['read'] });
-const analyst = access.newRole({ inbox: ['read'], leads: ['read'], pipeline: ['read'], activities: ['read'], reports: ['read','export'] });
+const analyst = access.newRole({ inbox: ['read', 'linkContact'], leads: ['read'], pipeline: ['read'], activities: ['read'], reports: ['read','export'] });
 export const roles = { [ORGANIZATION_ROLE.owner]: owner, [ORGANIZATION_ROLE.admin]: admin, [ORGANIZATION_ROLE.manager]: manager, [ORGANIZATION_ROLE.bdr]: bdr, [ORGANIZATION_ROLE.sdr]: sdr, [ORGANIZATION_ROLE.closer]: closer, [ORGANIZATION_ROLE.operations]: operations, [ORGANIZATION_ROLE.analyst]: analyst };
 export type OrganizationRole = (typeof ORGANIZATION_ROLE)[keyof typeof ORGANIZATION_ROLE];

@@ -1208,7 +1208,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             <div><dt><Building2 size={14} />{t('inbox.company')}</dt><dd>{selected.accountName ?? '—'}</dd></div>
           </dl></section>
           {selected.conversationType !== 'group' && <Button type="button" onClick={openContactDetailsEdit}><Pencil size={15} aria-hidden="true" />{t('inbox.contactNameEdit.action')}</Button>}
-          {canManageSelected && <Button type="button" onClick={openContactReconciliation}><UserRoundCheck size={15} aria-hidden="true" />{t('inbox.contactReconciliation.action')}</Button>}
+          {selected && <Button type="button" onClick={openContactReconciliation}><UserRoundCheck size={15} aria-hidden="true" />{t('inbox.contactReconciliation.action')}</Button>}
           {selected.conversationType === 'direct' && (canManageSelected || selected.automationMode === 'assistant') && <Button type="button" onClick={openFollowUp}><CalendarClock size={15} aria-hidden="true" />{t('inbox.followUp.action')}</Button>}
           <section className="inbox-contact-section"><h4>{t('inbox.leadContext')}</h4><dl>
             <div><dt>{t('inbox.leadStatus')}</dt><dd>{selected.lead ? t(`leadStatuses.${selected.lead.status}`, { defaultValue: selected.lead.status }) : <span className='inbox-commercial-link-status'>{t('inbox.noLead')}</span>}</dd></div>

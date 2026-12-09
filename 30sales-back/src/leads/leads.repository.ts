@@ -50,11 +50,12 @@ function mapLead(row: { leadId: string; accountId: string; accountName: string; 
 }
 function leadAccessCondition(access: LeadRepositoryAccessDto): SQL | undefined {
   if (access.canManageAll) return undefined;
-  const assignedToUser = eq(leads.assignedToUserId, access.userId);
   const lineMembership = exists(database.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers)
     .innerJoin(authMember, and(eq(authMember.id, businessLineMembers.memberId), eq(authMember.organizationId, businessLineMembers.organizationId)))
     .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
     .where(and(eq(businessLineMembers.organizationId, access.organizationId), eq(businessLineMembers.businessLineId, leads.businessLineId), eq(authMember.userId, access.userId), eq(businessLines.status, 'active'))));
+  if (access.canViewAllLeadsInBusinessLines) return lineMembership;
+  const assignedToUser = eq(leads.assignedToUserId, access.userId);
   const ownership = access.includeOwnedOpportunities
     ? or(assignedToUser, exists(database.select({ id: opportunities.id }).from(opportunities)
       .where(and(eq(opportunities.organizationId, access.organizationId), eq(opportunities.leadId, leads.id), eq(opportunities.ownerUserId, access.userId)))))

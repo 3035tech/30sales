@@ -29,10 +29,10 @@ export const rolePages: Record<string, readonly Page[]> = {
   [ORGANIZATION_ROLE.admin]: ['home', 'closerQueue', 'closerSla', 'pipelineStages', 'inbox', 'leads', 'accounts', 'channels', 'assistant', 'tasks', 'handoffs', 'pipeline', 'reports', 'audit', 'imports', 'team', 'businessLines'],
   [ORGANIZATION_ROLE.manager]: ['home', 'closerQueue', 'closerSla', 'pipelineStages', 'inbox', 'leads', 'accounts', 'channels', 'assistant', 'tasks', 'handoffs', 'pipeline', 'reports', 'audit', 'imports', 'team', 'businessLines'],
   [ORGANIZATION_ROLE.closer]: ['home', 'closerQueue', 'tasks', 'inbox', 'leads', 'accounts', 'handoffs', 'pipeline', 'reports'],
-  [ORGANIZATION_ROLE.bdr]: ['home', 'tasks', 'leads', 'accounts'],
-  [ORGANIZATION_ROLE.sdr]: ['home', 'tasks', 'inbox', 'leads', 'handoffs'],
-  [ORGANIZATION_ROLE.operations]: ['home', 'channels', 'assistant', 'closerSla', 'audit', 'imports'],
-  [ORGANIZATION_ROLE.analyst]: ['home', 'reports'],
+  [ORGANIZATION_ROLE.bdr]: ['home', 'tasks', 'inbox', 'leads', 'accounts'],
+  [ORGANIZATION_ROLE.sdr]: ['home', 'tasks', 'inbox', 'leads', 'accounts', 'handoffs'],
+  [ORGANIZATION_ROLE.operations]: ['home', 'inbox', 'leads', 'accounts', 'channels', 'assistant', 'closerSla', 'audit', 'imports'],
+  [ORGANIZATION_ROLE.analyst]: ['home', 'inbox', 'leads', 'accounts', 'reports'],
 }
 export const roleDefaultPages: Record<string, Page> = {
   [ORGANIZATION_ROLE.owner]: 'home', [ORGANIZATION_ROLE.admin]: 'home', [ORGANIZATION_ROLE.manager]: 'home',

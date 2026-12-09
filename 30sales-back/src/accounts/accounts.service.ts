@@ -11,11 +11,11 @@ export class AccountsService {
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: AccountsRepository) {}
   async list(request: ApiRequestDto, query: ListAccountsQueryDto): Promise<AccountPageDto> {
     const context = await this.tenantAccess.require(request, 'read', 'leads');
-    return this.repository.list(new AccountsRepositoryListDto(context.organizationId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), query));
+    return this.repository.list(new AccountsRepositoryListDto(context.organizationId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), query, true));
   }
   async listContacts(request: ApiRequestDto, accountId: string, query: ListAccountContactsQueryDto): Promise<AccountContactPageDto> {
     const context = await this.tenantAccess.require(request, 'read', 'leads');
-    const result = await this.repository.listContacts(new AccountContactsRepositoryDto(context.organizationId, accountId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), query));
+    const result = await this.repository.listContacts(new AccountContactsRepositoryDto(context.organizationId, accountId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), query, true));
     if (!result) throw new NotFoundException({ code: ACCOUNT_CONTACT_ERROR_CODE.accountNotFound, message: 'Account was not found in the active organization.' });
     return result;
   }
@@ -58,7 +58,7 @@ export class AccountsService {
   }
   async updateProfile(request: ApiRequestDto, accountId: string, body: UpdateAccountProfileDto) {
     const context = await this.tenantAccess.require(request, 'update', 'leads');
-    const result = await this.repository.updateProfile(new AccountProfileRepositoryUpdateDto(context.organizationId, accountId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), body, request.correlationId));
+    const result = await this.repository.updateProfile(new AccountProfileRepositoryUpdateDto(context.organizationId, accountId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), body, request.correlationId, true));
     if (result === ACCOUNT_PROFILE_ERROR_CODE.notFound) throw new NotFoundException({ code: result, message: 'Account was not found in the active organization.' });
     return result;
   }

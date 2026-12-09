@@ -31,7 +31,8 @@ const qualificationSuggestionTool = {
 export class LeadsService {
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: LeadsRepository, private readonly assistantModel: AssistantLanguageModelService, private readonly companyNameService: CompanyNamePreparationService) {}
   private access(organizationId: string, userId: string, role: string): LeadRepositoryAccessDto {
-    return new LeadRepositoryAccessDto(organizationId, userId, hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(role, ORGANIZATION_CLOSER_ROLES));
+    const isCloser = hasOrganizationRole(role, ORGANIZATION_CLOSER_ROLES);
+    return new LeadRepositoryAccessDto(organizationId, userId, hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES), isCloser, true);
   }
   async listQualificationFacts(request: ApiRequestDto, leadId: string, query: ListQualificationFactsQueryDto): Promise<QualificationFactPageDto> {
     const context = await this.tenantAccess.require(request, 'read');

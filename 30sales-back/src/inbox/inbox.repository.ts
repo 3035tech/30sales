@@ -662,9 +662,14 @@ export class InboxRepository {
       .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
       .leftJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
       .where(and(...conditions));
-    const conversationOrder = input.query.awaitingHumanReplyOnly
-      ? [asc(awaitingHumanReplySince), desc(conversations.id)] as const
-      : [asc(sql`case when ${awaitingHumanReplySince} is not null then 0 else 1 end`), asc(awaitingHumanReplySince), desc(sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`), desc(conversations.id)] as const;
+    const messageActivityAt = sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`;
+    const conversationOrder = input.query.sort === 'newest'
+      ? [desc(messageActivityAt), desc(conversations.id)] as const
+      : input.query.sort === 'oldest'
+        ? [asc(messageActivityAt), asc(conversations.id)] as const
+        : input.query.awaitingHumanReplyOnly
+          ? [asc(awaitingHumanReplySince), desc(conversations.id)] as const
+          : [asc(sql`case when ${awaitingHumanReplySince} is not null then 0 else 1 end`), asc(awaitingHumanReplySince), desc(messageActivityAt), desc(conversations.id)] as const;
     const rows = await database.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, provider: conversations.provider, conversationType: conversations.conversationType, displayName: conversations.displayName, status: conversations.status, providerArchived: conversations.providerArchived, providerPinned: conversations.providerPinned, providerUnreadCount: conversations.providerUnreadCount, providerDeleted: conversations.providerDeleted, accountName: accounts.name, personName: people.name, personEmail: people.email, personPhone: people.phone, lastMessageAt: conversations.lastMessageAt, createdAt: conversations.createdAt, channelId: conversations.channelId, channelName: messagingChannels.displayName, channelPhoneNumber: messagingChannels.phoneNumber, channelProvider: messagingChannels.provider, businessLineId: messagingChannels.businessLineId, businessLineName: businessLines.name, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, channelConfigured: messagingChannels.credentialsCiphertext, ownerUserId: conversations.ownerUserId, ownerName: authUser.name, automationMode: conversations.automationMode, qualificationIntent: conversations.assistantQualificationIntent, qualificationSummary: conversations.assistantQualificationSummary, confirmedFacts: conversations.assistantConfirmedFacts, unknowns: conversations.assistantUnknowns, nextStep: conversations.assistantNextStep, qualificationUpdatedAt: conversations.assistantQualificationUpdatedAt, unread: unreadExists, firstUnreadMessageId, awaitingHumanReplySince, replyAssessmentPending, replyAssessmentDelayed, replyAssessmentUncertain, replyAssessmentCanRestore })
       .from(conversations)
       .leftJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))

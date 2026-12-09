@@ -1,5 +1,10 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Ordenação e data das conversas no Inbox — 09/12/2026
+
+- A lista agora permite manter a prioridade atual (conversas aguardando resposta primeiro), ordenar por mensagens mais recentes ou por mais antigas. A ordenação é aplicada no backend antes da paginação e continua consistente ao carregar mais itens; prioridade continua sendo o padrão.
+- O horário da lista mostra só a hora para mensagens de hoje; para ontem mostra “Ontem”/“Yesterday”, para os últimos seis dias o dia da semana e para datas anteriores uma data curta localizada. Frontend e backend compilam; `git diff --check` passou; sem testes ou deploy.
+
 ## Capacidade de webhooks Evolution — 09/12/2026
 
 - Logs de produção confirmaram recusas `503` quando as duas vagas por processo estavam ocupadas (`inFlight=2`, `maxConcurrency=2`). O padrão de `EVOLUTION_WEBHOOK_MAX_CONCURRENCY` e `.env.example` foi aumentado para 6, com log do valor efetivo no startup. O limite configurado continua respeitado; valores definidos explicitamente no ambiente de produção precisam ser atualizados para 6. Alteração local, sem build, testes ou deploy neste ajuste.

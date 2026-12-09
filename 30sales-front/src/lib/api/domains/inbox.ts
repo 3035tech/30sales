@@ -7,7 +7,7 @@ import { type ConversationDto, type InboxReplySnippetDto, channelSchema, convers
 export const inboxApi = {
     subscribe: async () => apiEventSource('/api/v1/conversations/events'),
     unreadCount: () => request('/api/v1/conversations/unread-count', z.object({ count: z.number().int().nonnegative() })),
-    conversations: (params: { conversationId?: string; businessLineId?: string; status?: ConversationDto['status']; channelId?: string; tagId?: string; ownerUserId?: string; mineOnly?: boolean; search?: string; unreadOnly?: boolean; awaitingHumanReplyOnly?: boolean; limit?: number; offset?: number } = {}) => {
+    conversations: (params: { conversationId?: string; businessLineId?: string; status?: ConversationDto['status']; channelId?: string; tagId?: string; ownerUserId?: string; mineOnly?: boolean; search?: string; unreadOnly?: boolean; awaitingHumanReplyOnly?: boolean; sort?: 'priority' | 'newest' | 'oldest'; limit?: number; offset?: number } = {}) => {
       const search = new URLSearchParams();
       if (params.conversationId) search.set('conversationId', params.conversationId);
       if (params.businessLineId) search.set('businessLineId', params.businessLineId);
@@ -19,6 +19,7 @@ export const inboxApi = {
       if (params.search) search.set('search', params.search);
       if (params.unreadOnly) search.set('unreadOnly', 'true');
       if (params.awaitingHumanReplyOnly) search.set('awaitingHumanReplyOnly', 'true');
+      if (params.sort) search.set('sort', params.sort);
       if (params.limit !== undefined) search.set('limit', String(params.limit));
       if (params.offset !== undefined) search.set('offset', String(params.offset));
       return request(`/api/v1/conversations?${search.toString()}`, conversationPageSchema);

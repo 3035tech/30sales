@@ -12,7 +12,7 @@ import { businessMinutesBetween } from '../../lib/businessTime'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Modal } from '../../components/ui/Modal'
 import i18n from '../../lib/i18n'
-import { formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey, operationDayBoundary } from '../../lib/dateTime'
+import { formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationCalendarDate, operationDateKey, operationDayBoundary } from '../../lib/dateTime'
 import { ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH, ASSISTANT_CONVERSATION_ASSIST_MODE } from '../../lib/agentConstants'
 import { INBOX_ATTACHMENT_ACCEPT, INBOX_AUDIO_MIME_PREFIX, INBOX_AUDIO_PLAYER, INBOX_AUDIO_RECORDING, INBOX_COMPOSER_MODE, INBOX_COMPOSER_MODES, INBOX_DELIVERY_STATE, INBOX_REALTIME_REFRESH_INTERVAL_MS } from '../../lib/inboxConstants'
 import { z } from 'zod'
@@ -23,6 +23,26 @@ const INBOX_MEDIA_LIMIT_BYTES = 16 * 1024 * 1024
 const INBOX_COMPOSER_EMOJIS = ['😀', '😃', '😄', '😁', '😊', '🙂', '😉', '😍', '🥰', '😘', '😎', '🤔', '😅', '😂', '🤣', '😭', '😮', '😢', '😡', '🙏', '👏', '👍', '👎', '🙌', '💪', '🤝', '❤️', '💙', '🔥', '🎉', '✅', '✨'] as const
 const INBOX_QUICK_VIEWS = ['all', 'mine', 'unassigned', 'unread', 'open', 'awaiting', 'awaitingMine'] as const
 type InboxQuickView = (typeof INBOX_QUICK_VIEWS)[number]
+type InboxConversationSort = 'priority' | 'newest' | 'oldest'
+
+function sortInboxConversations(conversations: ConversationDto[], sort: InboxConversationSort): ConversationDto[] {
+  return [...conversations].sort((left, right) => {
+    if (sort === 'priority') {
+      const waitingDifference = Number(Boolean(right.awaitingHumanReplySince)) - Number(Boolean(left.awaitingHumanReplySince))
+      if (waitingDifference) return waitingDifference
+      if (left.awaitingHumanReplySince && right.awaitingHumanReplySince) {
+        const waitDifference = Date.parse(left.awaitingHumanReplySince) - Date.parse(right.awaitingHumanReplySince)
+        if (waitDifference) return waitDifference
+      }
+    }
+    const leftActivity = Date.parse(left.lastMessageAt ?? left.createdAt)
+    const rightActivity = Date.parse(right.lastMessageAt ?? right.createdAt)
+    const activityDifference = sort === 'oldest' ? leftActivity - rightActivity : rightActivity - leftActivity
+    if (activityDifference) return activityDifference
+    return sort === 'oldest' ? left.id.localeCompare(right.id) : right.id.localeCompare(left.id)
+  })
+}
+
 const inboxStreamUpdateSchema = z.object({ conversationId: z.string().uuid() }).passthrough()
 const inboxPresenceEventSchema = z.object({ conversationId: z.string().uuid(), state: z.enum(['composing', 'recording', 'paused', 'available', 'unavailable']) }).passthrough()
 export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, isPlatformOrganizationContext = false }: { initialSearch?: string; initialConversationId?: string; onConversationRead?: () => void; isPlatformOrganizationContext?: boolean }) {
@@ -219,6 +239,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [ownerFilter, setOwnerFilter] = useState('')
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [awaitingHumanReplyOnly, setAwaitingHumanReplyOnly] = useState(() => searchParams.get('queue') === 'awaitingMine')
+  const [conversationSort, setConversationSort] = useState<InboxConversationSort>('priority')
   const [mineOnly, setMineOnly] = useState(() => searchParams.get('queue') === 'awaitingMine')
   const [clockNow, setClockNow] = useState(() => Date.now())
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -359,12 +380,12 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setLoadMoreConversationsError(false)
     if (!quiet) { setLoading(true); setError('') }
     try {
-      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, limit: pageSize, offset: 0 })
+      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, sort: conversationSort, limit: pageSize, offset: 0 })
       if (sequence !== refreshSequence.current) return
       setConversations((current) => {
         if (!quiet) return result.data
         const conversationsById = new Map([...current, ...result.data].map((conversation) => [conversation.id, conversation]))
-        return [...conversationsById.values()].sort((a, b) => Date.parse(b.lastMessageAt ?? '1970-01-01T00:00:00Z') - Date.parse(a.lastMessageAt ?? '1970-01-01T00:00:00Z'))
+        return sortInboxConversations([...conversationsById.values()], conversationSort)
       })
       setConversationTotal(result.pagination.total)
       setHasMoreConversations(result.pagination.hasNextPage)
@@ -388,7 +409,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     } finally {
       if (sequence === refreshSequence.current) setLoading(false)
     }
-  }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, t])
+  }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort, t])
   refreshRef.current = refresh
 
   const loadMoreConversations = useCallback(async (retry = false) => {
@@ -399,7 +420,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setLoadMoreConversationsError(false)
     setLoadingMoreConversations(true)
     try {
-      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, limit: pageSize, offset: nextOffset })
+      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, sort: conversationSort, limit: pageSize, offset: nextOffset })
       if (sequence !== refreshSequence.current) return
       setOffset(nextOffset + result.data.length)
       setConversations((current) => {
@@ -417,7 +438,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         setLoadingMoreConversations(false)
       }
     }
-  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations, conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, t])
+  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations, conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort, t])
 
   useEffect(() => {
     const sentinel = loadMoreConversationsRef.current
@@ -436,7 +457,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   useEffect(() => { api.inbox.assignees().then(setAssignees).catch(() => setAssignees([])) }, [])
   useEffect(() => { api.session.get().then((session) => setCurrentUserId(session.user.id)).catch(() => setCurrentUserId('')) }, [])
   useEffect(() => { const timer = window.setTimeout(() => setDebouncedSearch(conversationSearch.trim()), 250); return () => window.clearTimeout(timer) }, [conversationSearch])
-  useEffect(() => { if (conversationItemsRef.current) conversationItemsRef.current.scrollTop = 0 }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly])
+  useEffect(() => { if (conversationItemsRef.current) conversationItemsRef.current.scrollTop = 0 }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { isAtBottomRef.current = true; setShowScrollButton(false); setScrollAwayCount(0); prevMessageCountRef.current = 0; messageScrollRestoreKeyRef.current = '' }, [selectedId, messageSearch])
   useEffect(() => {
@@ -1113,6 +1134,15 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     return formatOperationDate(date, i18n.language, { dateStyle: 'long' })
   }
   const formatDate = (value: string | null) => value ? formatOperationDateTime(value, i18n.language) : t('inbox.noMessagesYet')
+  const formatConversationListTimestamp = (value: string): string => {
+    const messageDate = operationDateKey(value)
+    const today = operationCalendarDate()
+    if (messageDate === today) return formatOperationDateTime(value, i18n.language, { hour: '2-digit', minute: '2-digit' })
+    if (messageDate === operationCalendarDate(-1)) return t('inbox.yesterday')
+    const daysAgo = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${messageDate}T00:00:00Z`)) / 86_400_000
+    if (daysAgo > 0 && daysAgo < 7) return formatOperationDate(messageDate, i18n.language, { weekday: 'short' })
+    return formatOperationDate(messageDate, i18n.language, { dateStyle: 'short' })
+  }
   const openAttachment = async (attachment: MessageAttachmentDto) => {
     try {
       const content = await api.inbox.downloadAttachment(attachment.id)
@@ -1222,7 +1252,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       </section>
 
       <aside ref={conversationQueueRef} className="inbox-conversations" aria-label={t('inbox.conversationList')} tabIndex={-1}>
-        <div className="inbox-conversation-list-heading"><div><h3>{t('inbox.recentConversations')}</h3><span>{t('inbox.conversationCount', { count: conversationTotal })}</span></div><MessageSquareText size={17} /></div>
+        <div className="inbox-conversation-list-heading"><div><h3>{t('inbox.recentConversations')}</h3><span>{t('inbox.conversationCount', { count: conversationTotal })}</span></div></div>
+        <label className="inbox-conversation-sort"><span>{t('inbox.sortConversations')}</span><SelectField value={conversationSort} aria-label={t('inbox.sortConversations')} onChange={(event) => { const nextSort = event.target.value; if (nextSort === 'priority' || nextSort === 'newest' || nextSort === 'oldest') setConversationSort(nextSort) }}><option value="priority">{t('inbox.conversationSort.priority')}</option><option value="newest">{t('inbox.conversationSort.newest')}</option><option value="oldest">{t('inbox.conversationSort.oldest')}</option></SelectField></label>
         <label className="inbox-quick-views"><span>{t('inboxQuickViews.label')}</span><SelectField aria-label={t('inboxQuickViews.label')} value={quickView} onChange={(event) => { const view = INBOX_QUICK_VIEWS.find((candidate) => candidate === event.target.value); if (view) applyQuickView(view); }}><option value="all">{t('inboxQuickViews.all')}</option>{INBOX_QUICK_VIEWS.filter((view) => view !== 'all').map((view) => <option key={view} value={view} disabled={(view === 'mine' || view === 'awaitingMine') && !currentUserId}>{t(`inboxQuickViews.${view}`)}</option>)}</SelectField></label>
         <div className="inbox-conversation-filters"><label className="inbox-channel-filter">{t('inbox.searchConversations')}<span className="inbox-search-input-wrap"><TextField value={conversationSearch} onChange={(event) => { setConversationSearch(event.target.value); }} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{conversationSearch && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setConversationSearch(''); }}><X size={15} aria-hidden="true" /></button>}</span></label><Button type="button" className={`inbox-filter-toggle ${filtersOpen ? 'is-open' : ''}`} aria-expanded={filtersOpen} aria-controls={filtersOpen ? 'inbox-advanced-filters' : undefined} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t(filtersOpen ? 'inbox.hideFilters' : 'inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</Button>
           {filtersOpen && <div id="inbox-advanced-filters" className="inbox-advanced-filters"><label className="inbox-channel-filter">{t('businessLines.title')}<SelectField value={businessLineFilter} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineFilter(nextLineId); setChannelFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
@@ -1241,7 +1272,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
           const label = conversation.conversationType === 'group' ? getGroupConversationName(conversation.displayName, t('inbox.groupConversation')) : conversation.personName ?? conversation.accountName ?? t('inbox.unknownContact')
           const replyStatus = conversation.awaitingHumanReplySince ? conversation.replyAssessmentPending ? 'waiting' : awaitingReplyStatus(conversation.awaitingHumanReplySince, conversation.channelId) : null
           return <Button key={conversation.id} className={`inbox-conversation ${conversation.id === selectedId ? 'selected' : ''} ${conversation.unread ? 'unread' : ''} ${replyStatus ? `is-awaiting-reply is-response-${replyStatus}` : ''}`} onClick={() => selectConversation(conversation.id)} aria-pressed={conversation.id === selectedId} disabled={sendingMessage}>
-            <InboxConversationAvatar conversationId={conversation.id} label={label} enabled={conversation.provider === 'evolution' && conversation.conversationType === 'direct'} /><span className="inbox-conversation-copy"><span className="inbox-conversation-topline"><strong>{label}</strong>{conversation.lastMessageAt && <time dateTime={conversation.lastMessageAt}>{formatOperationDateTime(conversation.lastMessageAt, i18n.language, { hour: '2-digit', minute: '2-digit' })}</time>}</span><span className="inbox-conversation-meta"><small>{conversation.conversationType === 'group' ? conversation.lastMessageAuthorName ?? conversation.lastMessageAuthorPhone ?? t('inbox.groupConversation') : conversation.personPhone ?? '—'}</small>{conversation.channelName && <small className="inbox-conversation-channel" title={conversation.channelName}>{conversation.channelName}</small>}</span><span className="inbox-conversation-preview">{conversation.lastMessageDirection === 'outbound' && <span className={`inbox-list-ticks ${conversation.lastMessageDeliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${conversation.lastMessageDeliveryState ?? 'unknown'}`)}>{conversation.lastMessageDeliveryState === 'requested' ? <Clock3 size={13} /> : conversation.lastMessageDeliveryState === 'delivered' || conversation.lastMessageDeliveryState === 'read' ? <CheckCheck size={14} /> : <Check size={14} />}</span>}<span className="inbox-conversation-preview-text">{conversation.lastMessagePreviewKind === 'encrypted_reaction' ? t('inbox.encryptedReactionPreview') : conversation.lastMessagePreview ?? (conversation.lastMessagePreviewKind === 'non_text' ? t('inbox.mediaPreview') : t('inbox.noMessagesYet'))}</span></span>{conversation.awaitingHumanReplySince && <small className={`inbox-waiting-indicator ${conversation.replyAssessmentPending ? 'inbox-assessment-pending' : ''}`}><Clock3 size={13} aria-hidden="true" />{conversation.replyAssessmentPending ? t('inbox.replyAssessmentPending') : conversation.replyAssessmentDelayed ? t('inbox.replyAssessmentDelayed', { status: awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId) }) : awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId)}</small>}{conversation.replyAssessmentUncertain && <small className="inbox-waiting-indicator inbox-assessment-uncertain"><Clock3 size={13} aria-hidden="true" />{t('inbox.replyAssessmentUncertain')}</small>}</span>{conversation.unread && <span className="inbox-unread-indicator" aria-label={t('inbox.unread')} />}
+            <InboxConversationAvatar conversationId={conversation.id} label={label} enabled={conversation.provider === 'evolution' && conversation.conversationType === 'direct'} /><span className="inbox-conversation-copy"><span className="inbox-conversation-topline"><strong>{label}</strong>{conversation.lastMessageAt && <time dateTime={conversation.lastMessageAt}>{formatConversationListTimestamp(conversation.lastMessageAt)}</time>}</span><span className="inbox-conversation-meta"><small>{conversation.conversationType === 'group' ? conversation.lastMessageAuthorName ?? conversation.lastMessageAuthorPhone ?? t('inbox.groupConversation') : conversation.personPhone ?? '—'}</small>{conversation.channelName && <small className="inbox-conversation-channel" title={conversation.channelName}>{conversation.channelName}</small>}</span><span className="inbox-conversation-preview">{conversation.lastMessageDirection === 'outbound' && <span className={`inbox-list-ticks ${conversation.lastMessageDeliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${conversation.lastMessageDeliveryState ?? 'unknown'}`)}>{conversation.lastMessageDeliveryState === 'requested' ? <Clock3 size={13} /> : conversation.lastMessageDeliveryState === 'delivered' || conversation.lastMessageDeliveryState === 'read' ? <CheckCheck size={14} /> : <Check size={14} />}</span>}<span className="inbox-conversation-preview-text">{conversation.lastMessagePreviewKind === 'encrypted_reaction' ? t('inbox.encryptedReactionPreview') : conversation.lastMessagePreview ?? (conversation.lastMessagePreviewKind === 'non_text' ? t('inbox.mediaPreview') : t('inbox.noMessagesYet'))}</span></span>{conversation.awaitingHumanReplySince && <small className={`inbox-waiting-indicator ${conversation.replyAssessmentPending ? 'inbox-assessment-pending' : ''}`}><Clock3 size={13} aria-hidden="true" />{conversation.replyAssessmentPending ? t('inbox.replyAssessmentPending') : conversation.replyAssessmentDelayed ? t('inbox.replyAssessmentDelayed', { status: awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId) }) : awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId)}</small>}{conversation.replyAssessmentUncertain && <small className="inbox-waiting-indicator inbox-assessment-uncertain"><Clock3 size={13} aria-hidden="true" />{t('inbox.replyAssessmentUncertain')}</small>}</span>{conversation.unread && <span className="inbox-unread-indicator" aria-label={t('inbox.unread')} />}
           </Button>
         })}
         {loadingMoreConversations && <WorkspaceState kind="loading" compact message={t('inbox.loadingOlderConversations')} />}

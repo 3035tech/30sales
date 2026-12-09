@@ -58,13 +58,21 @@ import { EvolutionLabelsAdapter } from './evolution-labels.adapter';
 const PROFILE_PICTURE_CACHE_MS = 30 * 24 * 60 * 60 * 1000;
 const PROFILE_PICTURE_MISS_CACHE_MS = 24 * 60 * 60 * 1000;
 const profilePictureRequests = new Map<string, Promise<void>>();
+type NotModifiedProfilePicture = { notModified: true; etag: string };
+type CachedProfilePicture = { stream: Awaited<ReturnType<MediaStorage['read']>>; mimeType: string; etag: string | null };
+function profilePictureEtag(fetchedAt: Date | null): string | null {
+  return fetchedAt ? `W/"profile-picture-${fetchedAt.getTime()}"` : null;
+}
+function matchesIfNoneMatch(header: string | undefined, etag: string | null): boolean {
+  return Boolean(header && etag && header.split(',').some((candidate) => candidate.trim() === '*' || candidate.trim() === etag));
+}
 
 @Injectable()
 export class InboxService {
   private readonly logger = new Logger(InboxService.name);
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: InboxRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly realtime: InboxRealtimeService, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage, private readonly profilePictures: EvolutionProfilePictureAdapter, private readonly evolutionLabels: EvolutionLabelsAdapter) {}
 
-  async profilePicture(request: ApiRequestDto, conversationId: string): Promise<{ stream: Awaited<ReturnType<MediaStorage['read']>>; mimeType: string } | null> {
+  async profilePicture(request: ApiRequestDto, conversationId: string, ifNoneMatch?: string): Promise<NotModifiedProfilePicture | CachedProfilePicture | null> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     const target = await this.repository.getProfilePictureTarget(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);
     if (!target) return null;
@@ -72,7 +80,9 @@ export class InboxService {
     const checkedAt = target.fetchedAt?.getTime() ?? 0;
     const cacheWindow = target.storageKey ? PROFILE_PICTURE_CACHE_MS : PROFILE_PICTURE_MISS_CACHE_MS;
     if (target.storageKey && target.mimeType && now - checkedAt < cacheWindow) {
-      try { if (await this.storage.exists(target.storageKey)) return { stream: await this.storage.read(target.storageKey), mimeType: target.mimeType }; } catch { /* Refresh below and retain a stable service error if unavailable. */ }
+      const etag = profilePictureEtag(target.fetchedAt);
+      if (etag && matchesIfNoneMatch(ifNoneMatch, etag)) return { notModified: true, etag };
+      try { return { stream: await this.storage.read(target.storageKey), mimeType: target.mimeType, etag }; } catch { /* Refresh below and retain a stable service error if unavailable. */ }
     } else if (!target.storageKey && target.fetchedAt && now - checkedAt < cacheWindow) {
       return null;
     }
@@ -97,13 +107,17 @@ export class InboxService {
     catch (error: unknown) {
       this.logger.warn(JSON.stringify({ event: 'inbox_profile_picture', outcome: 'unavailable', organizationId: context.organizationId, conversationId, stage: error instanceof ProfilePictureUnavailableError ? error.stage : 'provider_or_storage', reason: error instanceof ProfilePictureUnavailableError ? error.reason : error instanceof Error ? error.name.slice(0, 80) : 'unknown_error' }));
       if (target.storageKey && target.mimeType) {
-        try { return { stream: await this.storage.read(target.storageKey), mimeType: target.mimeType }; } catch { /* Return the stable unavailable response below. */ }
+        const etag = profilePictureEtag(target.fetchedAt);
+        if (etag && matchesIfNoneMatch(ifNoneMatch, etag)) return { notModified: true, etag };
+        try { return { stream: await this.storage.read(target.storageKey), mimeType: target.mimeType, etag }; } catch { /* Return the stable unavailable response below. */ }
       }
       throw new ServiceUnavailableException({ code: 'PROFILE_PICTURE_UNAVAILABLE', message: 'The profile picture is temporarily unavailable.' });
     }
     const refreshed = await this.repository.getProfilePictureTarget(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);
     if (!refreshed?.storageKey || !refreshed.mimeType) return null;
-    try { return { stream: await this.storage.read(refreshed.storageKey), mimeType: refreshed.mimeType }; }
+    const etag = profilePictureEtag(refreshed.fetchedAt);
+    if (etag && matchesIfNoneMatch(ifNoneMatch, etag)) return { notModified: true, etag };
+    try { return { stream: await this.storage.read(refreshed.storageKey), mimeType: refreshed.mimeType, etag }; }
     catch (error: unknown) {
       this.logger.warn(JSON.stringify({ event: 'inbox_profile_picture', outcome: 'unavailable', organizationId: context.organizationId, conversationId, stage: 'storage_read', reason: error instanceof Error ? error.name.slice(0, 80) : 'unknown_error' }));
       throw new ServiceUnavailableException({ code: 'PROFILE_PICTURE_UNAVAILABLE', message: 'The profile picture is temporarily unavailable.' });

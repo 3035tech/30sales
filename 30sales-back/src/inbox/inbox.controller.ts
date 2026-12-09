@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Res, Sse, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, Param, Patch, Post, Query, Res, Sse, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { MessageEvent } from '@nestjs/common';
@@ -49,10 +49,17 @@ export class InboxController {
   @Get('link-preview')
   getLinkPreview(@ApiRequest() request: ApiRequestDto, @Query('url') rawUrl: string) { return this.inboxService.getLinkPreview(request, rawUrl ?? ''); }
   @Get(':id/avatar')
-  @Header('Cache-Control', 'private, no-store')
-  async profilePicture(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Res({ passthrough: true }) response: Response): Promise<StreamableFile | undefined> {
-    const picture = await this.inboxService.profilePicture(request, conversationId);
-    if (!picture) { response.status(204); return undefined; }
+  async profilePicture(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Headers('if-none-match') ifNoneMatch: string | undefined, @Res({ passthrough: true }) response: Response): Promise<StreamableFile | undefined> {
+    const picture = await this.inboxService.profilePicture(request, conversationId, ifNoneMatch);
+    response.vary('Cookie');
+    if (!picture) { response.setHeader('Cache-Control', 'private, max-age=86400, must-revalidate'); response.status(204); return undefined; }
+    response.setHeader('Cache-Control', 'private, max-age=2592000, must-revalidate');
+    if ('notModified' in picture) {
+      response.setHeader('ETag', picture.etag);
+      response.status(304);
+      return undefined;
+    }
+    if (picture.etag) response.setHeader('ETag', picture.etag);
     return new StreamableFile(picture.stream, { type: picture.mimeType, disposition: 'inline' });
   }
   @Get(':id/messages')

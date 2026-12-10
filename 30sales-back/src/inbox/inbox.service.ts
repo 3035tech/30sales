@@ -256,14 +256,29 @@ export class InboxService {
     let parsed: URL;
     try { parsed = new URL(rawUrl) } catch { return null }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    let resolvedAddress: string;
-    try { resolvedAddress = (await lookup(parsed.hostname)).address } catch { return null }
-    if (isPrivateIp(resolvedAddress)) return null;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5_000);
-    let html: string;
-    try {
-      const response = await fetch(rawUrl, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; bot/1.0)', Accept: 'text/html' }, redirect: 'follow' });
+    // Follow redirects manually so every hop is DNS-resolved and private-IP-checked.
+    // redirect:'follow' would re-resolve without our check, allowing DNS rebinding attacks.
+    let currentUrl = rawUrl;
+    let html: string | null = null;
+    for (let hop = 0; hop <= 5; hop++) {
+      let hopParsed: URL;
+      try { hopParsed = new URL(currentUrl) } catch { return null }
+      if (hopParsed.protocol !== 'http:' && hopParsed.protocol !== 'https:') return null;
+      let resolvedAddress: string;
+      try { resolvedAddress = (await lookup(hopParsed.hostname)).address } catch { return null }
+      if (isPrivateIp(resolvedAddress)) return null;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5_000);
+      let response: Response;
+      try {
+        response = await fetch(currentUrl, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; bot/1.0)', Accept: 'text/html' }, redirect: 'manual' });
+      } catch { return null } finally { clearTimeout(timer) }
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location) return null;
+        try { currentUrl = new URL(location, currentUrl).href } catch { return null }
+        continue;
+      }
       if (!response.ok) return null;
       const contentType = response.headers.get('content-type') ?? '';
       if (!contentType.includes('text/html')) return null;
@@ -280,12 +295,14 @@ export class InboxService {
         await reader.cancel().catch(() => undefined);
       }
       html = chunk;
-    } catch { return null } finally { clearTimeout(timer) }
+      break;
+    }
+    if (!html) return null;
     const title = extractOgTag(html, 'og:title') ?? extractHtmlTitle(html);
     const description = extractOgTag(html, 'og:description') ?? extractMetaName(html, 'description');
     const rawImage = extractOgTag(html, 'og:image');
     let image: string | null = null;
-    if (rawImage) { try { const imgUrl = new URL(rawImage, rawUrl); if (imgUrl.protocol === 'http:' || imgUrl.protocol === 'https:') image = imgUrl.href } catch { /* ignore */ } }
+    if (rawImage) { try { const imgUrl = new URL(rawImage, currentUrl); if (imgUrl.protocol === 'http:' || imgUrl.protocol === 'https:') image = imgUrl.href } catch { /* ignore */ } }
     return new LinkPreviewDto(rawUrl, title, description, image);
   }
   async claim(request: ApiRequestDto, conversationId: string) {
@@ -454,37 +471,43 @@ export class InboxService {
     const result = await this.repository.addTag(new ConversationTagMutationDto(context.organizationId, conversationId, context.userId, input.name, input.color, request.correlationId, context.isPlatformOrganizationContext));
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can add tags.' });
-    const target = await this.repository.getEvolutionTagSyncTarget(context.organizationId, conversationId, result.id, context.userId, context.isPlatformOrganizationContext);
-    if (!target || target.provider !== CHANNEL_PROVIDER.evolution || !target.phone || !target.ciphertext || !target.iv || !target.authTag) return result;
-    try {
-      const credentials = await this.credentialResolver.resolve(context.organizationId, target.channelId, { ciphertext: target.ciphertext, iv: target.iv, authTag: target.authTag });
-      if (credentials.provider !== CHANNEL_PROVIDER.evolution) return result;
-      const labels = await this.evolutionLabels.list(target.instanceName, credentials);
-      const matchedLabel = labels.find((label) => label.name.trim().toLocaleLowerCase('en-US') === result.name.trim().toLocaleLowerCase('en-US'));
-      if (!matchedLabel) return result;
-      await this.evolutionLabels.apply(target.instanceName, target.phone.replace(/\D/g, ''), matchedLabel.id, true, credentials);
-      await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'provider_accepted', matchedLabel.id);
-      return new ConversationTagDto(result.id, result.name, result.color, 'both', 'provider_accepted');
-    } catch {
-      await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'failed', null);
-      return new ConversationTagDto(result.id, result.name, result.color, 'local', 'failed');
-    }
+    // Sync to Evolution asynchronously — tag is already saved locally, response is immediate
+    void this.repository.getEvolutionTagSyncTarget(context.organizationId, conversationId, result.id, context.userId, context.isPlatformOrganizationContext).then(async (target) => {
+      if (!target || target.provider !== CHANNEL_PROVIDER.evolution || !target.phone || !target.ciphertext || !target.iv || !target.authTag) return;
+      try {
+        const credentials = await this.credentialResolver.resolve(context.organizationId, target.channelId, { ciphertext: target.ciphertext, iv: target.iv, authTag: target.authTag });
+        if (credentials.provider !== CHANNEL_PROVIDER.evolution) return;
+        const labels = await this.evolutionLabels.list(target.instanceName, credentials);
+        const matchedLabel = labels.find((label) => label.name.trim().toLocaleLowerCase('en-US') === result.name.trim().toLocaleLowerCase('en-US'));
+        if (!matchedLabel) return;
+        await this.evolutionLabels.apply(target.instanceName, target.phone.replace(/\D/g, ''), matchedLabel.id, true, credentials);
+        await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'provider_accepted', matchedLabel.id);
+      } catch {
+        await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'failed', null).catch(() => undefined);
+      }
+    }).catch(() => undefined);
+    return result;
   }
   async removeTag(request: ApiRequestDto, conversationId: string, tagId: string) {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    // Fetch sync target before removal — the tag row is gone after removeTag
     const target = await this.repository.getEvolutionTagSyncTarget(context.organizationId, conversationId, tagId, context.userId, context.isPlatformOrganizationContext);
-    if (target?.provider === CHANNEL_PROVIDER.evolution && target.labelId && target.origin !== 'local' && target.phone && target.ciphertext && target.iv && target.authTag) {
-      try {
-        const credentials = await this.credentialResolver.resolve(context.organizationId, target.channelId, { ciphertext: target.ciphertext, iv: target.iv, authTag: target.authTag });
-        if (credentials.provider === CHANNEL_PROVIDER.evolution) await this.evolutionLabels.apply(target.instanceName, target.phone.replace(/\D/g, ''), target.labelId, false, credentials);
-      } catch {
-        await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, tagId, 'failed', target.labelId);
-        throw new ServiceUnavailableException({ code: 'EVOLUTION_LABEL_SYNC_FAILED', message: 'A etiqueta permaneceu na conversa porque a Evolution não confirmou a solicitação.' });
-      }
-    }
     const result = await this.repository.removeTag(new ConversationTagRemoveDto(context.organizationId, conversationId, tagId, context.userId, request.correlationId, context.isPlatformOrganizationContext));
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can remove tags.' });
+    // Sync removal to Evolution asynchronously — tag is already removed locally
+    if (target?.provider === CHANNEL_PROVIDER.evolution && target.labelId && target.origin !== 'local' && target.phone && target.ciphertext && target.iv && target.authTag && target.channelId && target.instanceName) {
+      // Destructure narrowed values before the async closure — TS loses narrowing inside async IIFEs
+      const { channelId, instanceName, phone, ciphertext, iv, authTag, labelId } = target;
+      void (async () => {
+        try {
+          const credentials = await this.credentialResolver.resolve(context.organizationId, channelId, { ciphertext, iv, authTag });
+          if (credentials.provider === CHANNEL_PROVIDER.evolution) await this.evolutionLabels.apply(instanceName, phone.replace(/\D/g, ''), labelId, false, credentials);
+        } catch (err) {
+          this.logger.warn(JSON.stringify({ event: 'evolution_tag_remove_sync', outcome: 'failed', conversationId, tagId, reason: err instanceof Error ? err.message.slice(0, 120) : 'unknown' }));
+        }
+      })();
+    }
     return { success: true };
   }
 }

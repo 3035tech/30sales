@@ -159,6 +159,14 @@ export function PipelineWorkspace() {
     return [stage.key, label]
   })), [i18n.language, stageSettings.stages, summary])
   const activeStages = stageSettings.stages.filter((stage) => stage.isActive)
+  const opportunitiesByStage = useMemo(() => {
+    const map: Record<string, OpportunityDto[]> = {}
+    for (const opp of opportunities) {
+      const key = opp.stage === 'custom' ? (opp.pipelineStageKey ?? '') : opp.stage
+      ;(map[key] ??= []).push(opp)
+    }
+    return map
+  }, [opportunities])
   const hasAdvancedFilters = Boolean(forecastCategory || lossReasonCategory || closedAfter || closedBefore)
   const hasActiveFilters = Boolean(search || stageFilter || ownerFilter || deadlineFilter !== 'any' || hasAdvancedFilters)
   const hasReadOnlyOpportunities = view === 'all' && opportunities.some((opportunity) => !opportunity.canUpdate)
@@ -218,7 +226,7 @@ export function PipelineWorkspace() {
         </div>
       </div>
       <div className="pipeline-board" ref={pipelineBoardRef} onScroll={syncPipelineStageHeaderScroll}>
-      {activeStages.map((stage) => <PipelineColumn key={stage.key} stage={stage} count={stageCounts[stage.key] ?? 0} opportunities={opportunities.filter((item) => stage.isSystem ? item.stage === stage.stage : item.stage === 'custom' && item.pipelineStageKey === stage.key)} allStages={activeStages} pipelines={pipelines?.pipelines ?? []} canManagePipeline={pipelines?.canManage ?? false} assignableClosers={assignableClosers} onUpdated={() => void refresh()} onDrop={(opportunityId, stageKey) => setDropEvent({ opportunityId, stageKey })} onDropHandled={() => setDropEvent(null)} dropEvent={dropEvent} />)}
+      {activeStages.map((stage) => <PipelineColumn key={stage.key} stage={stage} count={stageCounts[stage.key] ?? 0} opportunities={opportunitiesByStage[stage.isSystem ? stage.stage : stage.key] ?? []} allStages={activeStages} pipelines={pipelines?.pipelines ?? []} canManagePipeline={pipelines?.canManage ?? false} assignableClosers={assignableClosers} onUpdated={() => void refresh()} onDrop={(opportunityId, stageKey) => setDropEvent({ opportunityId, stageKey })} onDropHandled={() => setDropEvent(null)} dropEvent={dropEvent} />)}
       </div>
     </>}
     {mode === 'board' && hasMore && <Button className="pipeline-load-more" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? t('common.loading') : t('pipeline.loadMore')}</Button>}

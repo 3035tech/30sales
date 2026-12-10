@@ -119,6 +119,7 @@ export function CloserQueueWorkspace({ onOpenPipeline, onOpenInbox, onOpenTask }
 
   useEffect(() => {
     let active = true
+    let completed = false
     if (queueLoadInProgressRef.current) {
       pendingRefreshRef.current = true
       return () => { active = false }
@@ -140,6 +141,7 @@ export function CloserQueueWorkspace({ onOpenPipeline, onOpenInbox, onOpenTask }
       setQueueLoadFailed(true)
       setError(t('closerQueue.loadFailed'))
     }).finally(() => {
+      completed = true
       queueLoadInProgressRef.current = false
       if (active) {
         hasLoadedQueueRef.current = true
@@ -151,7 +153,7 @@ export function CloserQueueWorkspace({ onOpenPipeline, onOpenInbox, onOpenTask }
         requestRefresh()
       }
     })
-    return () => { active = false }
+    return () => { active = false; if (!completed) queueLoadInProgressRef.current = false }
   }, [businessLineId, kindFilter, debouncedQuery, sortKey, sortDirection, limit, offset, refresh, t, requestRefresh])
 
   const acceptHandoff = async (handoff: HandoffDto) => {

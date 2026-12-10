@@ -44,6 +44,7 @@ export function HandoffsWorkspace() {
   const [leadOptionsState, setLeadOptionsState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [acceptingId, setAcceptingId] = useState('')
   const [error, setError] = useState('')
   const [leadId, setLeadId] = useState('')
   const [reason, setReason] = useState('')
@@ -97,9 +98,11 @@ export function HandoffsWorkspace() {
     finally { setSaving(false) }
   }
   const accept = async (handoff: HandoffDto) => {
-    setError('')
+    if (acceptingId) return
+    setAcceptingId(handoff.id); setError('')
     try { await api.handoffs.accept(handoff.id); setRefreshTick((tick) => tick + 1) }
     catch { setError(t('errors.acceptHandoff')) }
+    finally { setAcceptingId('') }
   }
   const returnHandoff = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -163,7 +166,7 @@ export function HandoffsWorkspace() {
         </div>
         {handoff.acceptedAt && <div className="handoff-response-clock"><strong>{handoff.firstActivityAt ? t('handoffTiming.firstActivity') : t('handoffTiming.waitingForActivity')}</strong><span>{handoff.firstActivityAt ? t('handoffTiming.firstActivityElapsed', { duration: elapsed(handoff.acceptedAt, handoff.firstActivityAt) }) : t('handoffTiming.waitingElapsed', { duration: elapsed(handoff.acceptedAt) })}</span><small>{t('handoffTiming.acceptedAt', { date: dateLabel(handoff.acceptedAt) })}</small></div>}
         <div className="handoff-card-foot"><span>{t('handoffs.requestedBy', { name: handoff.requestedByName })}{handoff.closerName ? ` · ${t('handoffs.closer', { name: handoff.closerName })}` : ''}</span>
-          {handoff.status === 'requested' && <Button type="button" className="handoff-action" onClick={() => void accept(handoff)}><Check size={16} />{t('handoffs.accept')}</Button>}
+          {handoff.status === 'requested' && <Button type="button" className="handoff-action" disabled={Boolean(acceptingId)} onClick={() => void accept(handoff)}><Check size={16} />{t('handoffs.accept')}</Button>}
           {handoff.status === 'accepted' && <Button type="button" className="handoff-return-trigger" onClick={() => setReturningId(returningId === handoff.id ? '' : handoff.id)}><ArrowDownLeft size={16} />{t('handoffs.return')}</Button>}
         </div>
         {handoff.returnReason && <p className="handoff-return-reason"><strong>{t('handoffs.returnReason')}</strong> {handoff.returnReason}</p>}

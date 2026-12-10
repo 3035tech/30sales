@@ -10,8 +10,8 @@ import type { JsonValue } from '../db/schema';
 const auditActor = alias(user, 'audit_actor');
 @Injectable()
 export class AuditRepository {
-  async record(input: { organizationId: string; actorUserId: string; action: string; entityType: string; entityId: string; correlationId: string | null; beforeState?: JsonValue; afterState?: JsonValue }): Promise<void> {
-    await database.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: input.action, entityType: input.entityType, entityId: input.entityId, correlationId: input.correlationId, beforeState: input.beforeState, afterState: input.afterState });
+  async record(input: { organizationId: string; actorUserId: string; isPlatformOrganizationContext?: boolean; action: string; entityType: string; entityId: string; correlationId: string | null; beforeState?: JsonValue; afterState?: JsonValue }): Promise<void> {
+    await database.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: input.action, entityType: input.entityType, entityId: input.entityId, correlationId: input.correlationId, beforeState: input.beforeState, afterState: input.afterState });
   }
 
   async list(input: AuditRepositoryListDto): Promise<AuditEventsPageDto> {

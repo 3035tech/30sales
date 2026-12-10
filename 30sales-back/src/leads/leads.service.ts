@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { z } from 'zod';
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from '../agents/assistant-language-model.service';
 import { ApiRequestDto } from '../common/api-request.dto';
@@ -29,6 +29,7 @@ const qualificationSuggestionTool = {
 
 @Injectable()
 export class LeadsService {
+  private readonly logger = new Logger(LeadsService.name);
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: LeadsRepository, private readonly assistantModel: AssistantLanguageModelService, private readonly companyNameService: CompanyNamePreparationService) {}
   private access(organizationId: string, userId: string, role: string): LeadRepositoryAccessDto {
     const isCloser = hasOrganizationRole(role, ORGANIZATION_CLOSER_ROLES);
@@ -75,7 +76,8 @@ export class LeadsService {
         seen.add(dedupeKey);
         return [new QualificationSuggestionResultDto(suggestion.factKey, suggestion.value, suggestion.state, suggestion.evidence, suggestion.sourceMessageId, source.occurredAt, suggestion.confidence)];
       });
-      await this.repository.recordQualificationSuggestionRun(new QualificationSuggestionAuditDto(context.organizationId, leadId, context.userId, suggestionContext.model, suggestions.map((suggestion) => suggestion.sourceMessageId), suggestions.length, execution.usageInputTokens, execution.usageOutputTokens, execution.latencyMs, request.correlationId));
+      await this.repository.recordQualificationSuggestionRun(new QualificationSuggestionAuditDto(context.organizationId, leadId, context.userId, suggestionContext.model, suggestions.map((suggestion) => suggestion.sourceMessageId), suggestions.length, execution.usageInputTokens, execution.usageOutputTokens, execution.latencyMs, request.correlationId))
+        .catch((error: unknown) => { this.logger.warn(JSON.stringify({ event: 'leads_qualification_suggestion_audit', outcome: 'failed', organizationId: context.organizationId, leadId, reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' })) });
       return suggestions;
     } catch (error) {
       if (error instanceof AssistantRuntimeModelError) throw new ServiceUnavailableException({ code: error.code, message: 'Qualification suggestions are temporarily unavailable.' });

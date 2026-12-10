@@ -2,7 +2,7 @@ import { Button, CalendarField, CheckboxField, IconButton, SelectField, TextFiel
 import { InboxConversationAvatar, InboxLinkPreview, InboxMessageBody, InboxPollCard, InboxTranscript, extractFirstUrl, getGroupClass, getGroupConversationName } from './MessagePresentation'
 import { formatAudioTime, InboxAudioPlayer, InboxMediaAttachment } from './MessageMedia'
 import { PhoneField } from '../../components/ui/PhoneField'
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Pencil, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
@@ -60,6 +60,7 @@ function InboxConversationSearch({ initialValue, resetVersion, onSearch }: { ini
   const [draft, setDraft] = useState(initialValue)
 
   useEffect(() => { setDraft('') }, [resetVersion])
+  useEffect(() => { setDraft(initialValue) }, [initialValue])
   useEffect(() => {
     const timer = window.setTimeout(() => onSearch(draft.trim()), 250)
     return () => window.clearTimeout(timer)
@@ -85,7 +86,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const globalBusinessLineId = searchParams.get('businessLineId') ?? ''
   const [conversations, setConversations] = useState<ConversationDto[]>([])
   const [selectedId, setSelectedId] = useState('')
-  const selected = conversations.find((conversation) => conversation.id === selectedId)
+  const selected = useMemo(() => conversations.find((conversation) => conversation.id === selectedId), [conversations, selectedId])
   const [groupParticipants, setGroupParticipants] = useState<Awaited<ReturnType<typeof api.inbox.groupParticipants>> | null>(null)
   const [groupParticipantsLoading, setGroupParticipantsLoading] = useState(false)
   const [groupParticipantsFailed, setGroupParticipantsFailed] = useState(false)
@@ -565,7 +566,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       void refreshRef.current(true)
       refreshMessagesRef.current()
     }
-    const safetyRefresh = window.setInterval(refreshOnConnect, INBOX_REALTIME_REFRESH_INTERVAL_MS)
+    // Fire only when SSE is not delivering events — avoids redundant fetches while connected
+    const safetyRefresh = window.setInterval(() => {
+      if (stream && stream.readyState === EventSource.OPEN) return
+      refreshOnConnect()
+    }, INBOX_REALTIME_REFRESH_INTERVAL_MS)
     const refreshOnConversationUpdate = (event: Event) => {
       if (document.visibilityState !== 'visible') return
       void refreshRef.current(true)

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { auditEvents, opportunities, pipelineStages, pipelines } from '../db/schema';
 import { DEFAULT_PIPELINE_STAGES } from './opportunities.constants';
@@ -109,8 +109,10 @@ export class PipelineStagesRepository {
   }
 
   private async persistOrder(transaction: Parameters<Parameters<typeof database.transaction>[0]>[0], organizationId: string, pipelineId: string, stageKeys: string[]): Promise<void> {
-    for (const [index, key] of stageKeys.entries()) {
-      await transaction.update(pipelineStages).set({ position: index * 100, updatedAt: new Date() }).where(and(eq(pipelineStages.organizationId, organizationId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.key, key), eq(pipelineStages.isActive, true)));
-    }
+    if (stageKeys.length === 0) return;
+    const caseExpr = sql.join(stageKeys.map((key, index) => sql`WHEN ${pipelineStages.key} = ${key} THEN ${index * 100}`), sql` `);
+    await transaction.update(pipelineStages)
+      .set({ position: sql`CASE ${caseExpr} END`, updatedAt: new Date() })
+      .where(and(eq(pipelineStages.organizationId, organizationId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.isActive, true), inArray(pipelineStages.key, stageKeys)));
   }
 }

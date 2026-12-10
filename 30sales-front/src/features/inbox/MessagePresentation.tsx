@@ -168,6 +168,7 @@ export function InboxLinkPreview({ url }: { url: string }) {
     return () => { active = false }
   }, [url])
   if (!preview?.title) return null
+  if (!preview.url.startsWith('http://') && !preview.url.startsWith('https://')) return null
   const host = getDisplayHost(preview.url)
   return <a className="inbox-link-preview" href={preview.url} target="_blank" rel="noopener noreferrer">
     {preview.image && <img className="inbox-link-preview-image" src={preview.image} alt="" loading="lazy" />}

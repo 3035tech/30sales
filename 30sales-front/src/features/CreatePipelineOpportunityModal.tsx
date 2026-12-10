@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, type LeadDto, type PipelineStageDto, type PipelinesDto } from '../lib/api'
 import { instantFromOperationDateTimeInput } from '../lib/dateTime'
@@ -30,7 +30,7 @@ export function CreatePipelineOpportunityModal({ open, onOpenChange, pipeline, s
   const [loadingLeads, setLoadingLeads] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const openStages = stages.filter((stage) => stage.isActive && stage.stage !== 'won' && stage.stage !== 'lost')
+  const openStages = useMemo(() => stages.filter((stage) => stage.isActive && stage.stage !== 'won' && stage.stage !== 'lost'), [stages])
 
   useEffect(() => { const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250); return () => window.clearTimeout(timer) }, [search])
 

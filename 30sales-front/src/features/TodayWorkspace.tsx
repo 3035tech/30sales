@@ -1,5 +1,5 @@
 import { Button } from '../components/ui/FormControls'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, CalendarClock, CheckCircle2, Clock3, MessageCircle, RefreshCw, Target, UserRoundCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
@@ -59,9 +59,11 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
   const [oldestWaitingSince, setOldestWaitingSince] = useState<string | null>(null)
   const [waitingChannel, setWaitingChannel] = useState<ChannelDto | null>(null)
   const [clockNow, setClockNow] = useState(() => Date.now())
+  const refreshRevision = useRef(0)
   useEffect(() => { const timer = window.setInterval(() => setClockNow(Date.now()), 30_000); return () => window.clearInterval(timer) }, [])
 
   const refresh = useCallback(async () => {
+    const revision = ++refreshRevision.current
     setLoading(true); setPartial(false); setFailed(false)
     const today = operationDayBoundary()
     const loadIfAllowed = <T,>(allowed: boolean, load: () => Promise<T>): Promise<T | null> => allowed ? load() : Promise.resolve(null)
@@ -79,6 +81,7 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
     const overdue = value(overdueResult), dueToday = value(dueTodayResult), handoffs = value(handoffsResult), responded = value(respondedResult), unassignedResponded = value(unassignedRespondedResult), opportunities = value(opportunitiesResult)
     const waiting = value(waitingResult)
     const waitingChannels = value(waitingChannelsResult)
+    if (revision !== refreshRevision.current) return
     if (waiting) {
       setWaitingForMyReply(waiting.pagination.total)
       setOldestWaitingSince(waiting.data[0]?.awaitingHumanReplySince ?? null)

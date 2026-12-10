@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundExce
 import { createHash, randomUUID } from 'node:crypto';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../leads/tenant-access.service';
-import { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, OpportunityAssigneeDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, type OpportunityCommitmentDto, type OpportunityConversationContextDto, OpportunityHistoryRecordDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, PipelineRepositoryArchiveDto, PipelineRepositoryCreateDto, PipelineRepositoryUpdateDto, PipelineStageRepositoryArchiveDto, PipelineStageRepositoryCreateDto, PipelineStageRepositoryReorderDto, PipelineStageRepositoryUpdateDto, PipelineStagesDto, PipelinesDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdatePipelineDto, UpdatePipelineStageDto, type GenerateProposalDto, type CreateOpportunityDto } from './opportunities.dto';
+import { AssignOpportunityOwnerDto, CreatePipelineDto, CreatePipelineStageDto, ListOpportunitiesQueryDto, OpportunityAssigneeDto, OpportunityAttachmentDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, type OpportunityCommitmentDto, type OpportunityConversationContextDto, OpportunityHistoryRecordDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, PipelineRepositoryArchiveDto, PipelineRepositoryCreateDto, PipelineRepositoryUpdateDto, PipelineStageRepositoryArchiveDto, PipelineStageRepositoryCreateDto, PipelineStageRepositoryReorderDto, PipelineStageRepositoryUpdateDto, PipelineStagesDto, PipelinesDto, ReorderPipelineStagesDto, TransitionOpportunityDto, UpdatePipelineDto, UpdatePipelineStageDto, type GenerateProposalDto, type CreateOpportunityDto } from './opportunities.dto';
 import { OpportunitiesRepository } from './opportunities.repository';
 import { ActivityRecordDto, ActivityRepositoryCreateDto, ActivityRepositoryDeleteDto, ActivityRepositoryListDto, CreateActivityDto } from './activities.dto';
 import { OpportunityActivitiesRepository } from './activities.repository';
@@ -17,6 +17,8 @@ import type { UpdateOpportunityNextActionInputDto } from './opportunities.dto';
 import { renderProposalPdf } from './proposal-pdf';
 import type { JsonValue } from '../db/schema';
 const PROPOSAL_FILE_MAX_BYTES = 16 * 1024 * 1024;
+const OPPORTUNITY_ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
+const OPPORTUNITY_ATTACHMENT_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'] as const;
 const PDF_MIME_TYPE = 'application/pdf';
 const PROPOSAL_LOGO_MAX_BYTES = 2 * 1024 * 1024;
 function toJsonValue(value: unknown): JsonValue {
@@ -134,6 +136,51 @@ export class OpportunitiesService {
     if (!proposal) throw new NotFoundException({ code: 'OPPORTUNITY_PROPOSAL_NOT_FOUND', message: 'Proposal was not found in the active business line.' });
     try { if (!await this.storage.exists(proposal.storageKey)) throw new Error('Missing proposal'); return { stream: await this.storage.read(proposal.storageKey), fileName: proposal.fileName, mimeType: proposal.mimeType }; }
     catch { throw new ServiceUnavailableException({ code: 'OPPORTUNITY_PROPOSAL_UNAVAILABLE', message: 'The proposal content is temporarily unavailable.' }); }
+  }
+  async opportunityAttachments(request: ApiRequestDto, opportunityId: string): Promise<OpportunityAttachmentDto[]> {
+    const context = await this.tenantAccess.require(request, 'read', 'pipeline');
+    this.requireOpportunityRecordAccess(context.role);
+    const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    const canViewBusinessLine = hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES);
+    const attachments = await this.repository.listAttachments({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll, canViewBusinessLine });
+    if (!attachments) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
+    return attachments;
+  }
+  async addOpportunityAttachment(request: ApiRequestDto, opportunityId: string, file: IncomingMediaFile | undefined): Promise<OpportunityAttachmentDto> {
+    const context = await this.tenantAccess.require(request, 'update', 'pipeline');
+    this.requireOpportunityRecordAccess(context.role);
+    await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
+    if (!file?.buffer?.byteLength) throw new BadRequestException({ code: 'OPPORTUNITY_ATTACHMENT_REQUIRED', message: 'Choose a PDF, JPEG, or PNG file to attach.' });
+    if (file.buffer.byteLength > OPPORTUNITY_ATTACHMENT_MAX_BYTES) throw new PayloadTooLargeException({ code: 'OPPORTUNITY_ATTACHMENT_TOO_LARGE', message: 'Opportunity attachments must be 15 MiB or smaller.' });
+    const mimeType = this.detectOpportunityAttachmentMime(file.buffer);
+    if (!mimeType || file.mimetype && file.mimetype !== mimeType) throw new BadRequestException({ code: 'OPPORTUNITY_ATTACHMENT_TYPE_INVALID', message: 'The file content must match a supported PDF, JPEG, or PNG type.' });
+    const id = randomUUID();
+    let storageKey: string;
+    try { storageKey = await this.storage.put(context.organizationId, id, file.buffer, mimeType); }
+    catch { throw new ServiceUnavailableException({ code: 'OPPORTUNITY_ATTACHMENT_STORAGE_UNAVAILABLE', message: 'The attachment could not be stored. Try again.' }); }
+    const fileName = file.originalname.replace(/[\\/\r\n"\u0000-\u001f]/g, '_').slice(0, 160) || 'attachment';
+    let created: OpportunityAttachmentDto | null;
+    try { created = await this.repository.createAttachment({ organizationId: context.organizationId, opportunityId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), canViewBusinessLine: hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), fileName, mimeType, fileSize: file.buffer.byteLength, storageKey, correlationId: request.correlationId ?? undefined }); }
+    catch { await this.storage.remove(storageKey).catch(() => undefined); throw new ServiceUnavailableException({ code: 'OPPORTUNITY_ATTACHMENT_SAVE_FAILED', message: 'Attachment details could not be saved. Try again.' }); }
+    if (!created) {
+      await this.storage.remove(storageKey).catch(() => undefined);
+      throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active business line.' });
+    }
+    return created;
+  }
+  private detectOpportunityAttachmentMime(buffer: Buffer): typeof OPPORTUNITY_ATTACHMENT_MIME_TYPES[number] | null {
+    if (buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf';
+    if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
+    if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+    return null;
+  }
+  async downloadOpportunityAttachment(request: ApiRequestDto, opportunityId: string, attachmentId: string) {
+    const context = await this.tenantAccess.require(request, 'read', 'pipeline');
+    this.requireOpportunityRecordAccess(context.role);
+    const attachment = await this.repository.attachmentContent({ organizationId: context.organizationId, opportunityId, attachmentId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), canViewBusinessLine: hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), correlationId: request.correlationId ?? undefined });
+    if (!attachment) throw new NotFoundException({ code: 'OPPORTUNITY_ATTACHMENT_NOT_FOUND', message: 'Attachment was not found in the active business line.' });
+    try { if (!await this.storage.exists(attachment.storageKey)) throw new Error('Missing attachment'); return { stream: await this.storage.read(attachment.storageKey), fileName: attachment.fileName, mimeType: attachment.mimeType }; }
+    catch { throw new ServiceUnavailableException({ code: 'OPPORTUNITY_ATTACHMENT_UNAVAILABLE', message: 'The attachment content is temporarily unavailable.' }); }
   }
   async pipelines(request: ApiRequestDto): Promise<PipelinesDto> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
@@ -277,7 +324,8 @@ export class OpportunitiesService {
     const context = await this.tenantAccess.require(request, 'update', 'pipeline');
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'CLOSER_ROLE_REQUIRED', message: 'Only closers and sales managers can update opportunity stages.' });
     await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
-    if ((dto.expectedStage === 'won' || dto.expectedStage === 'lost') && (dto.stage !== dto.expectedStage || dto.pipelineId !== dto.expectedPipelineId)) throw new ConflictException({ code: 'OPPORTUNITY_TERMINAL', message: 'A closed opportunity cannot be moved.' });
+    if (dto.expectedStage === 'won' && (dto.stage !== dto.expectedStage || dto.pipelineId !== dto.expectedPipelineId)) throw new ConflictException({ code: 'OPPORTUNITY_TERMINAL', message: 'A won opportunity cannot be moved.' });
+    if (dto.expectedStage === 'lost' && dto.stage !== 'lost' && !dto.reason?.trim()) throw new ConflictException({ code: 'OPPORTUNITY_REOPEN_REASON_REQUIRED', message: 'A reason is required to reopen a lost opportunity.' });
     if (dto.pipelineId && dto.expectedPipelineId && dto.pipelineId !== dto.expectedPipelineId && !hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'PIPELINE_TRANSFER_FORBIDDEN', message: 'Only sales managers can move opportunities between pipelines.' });
     await this.pipelinesRepository.ensureDefault(context.organizationId);
     if (dto.pipelineId && dto.expectedPipelineId && dto.pipelineId !== dto.expectedPipelineId) {

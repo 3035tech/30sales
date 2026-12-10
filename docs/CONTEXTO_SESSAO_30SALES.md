@@ -1,5 +1,13 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Reabertura de oportunidades perdidas e anexos — 10/12/2026
+
+- Closer e gestão podem reabrir uma oportunidade perdida pelo menu de etapa ou arrastando o card para uma etapa ativa; motivo obrigatório de ao menos 3 caracteres é salvo no histórico. O estado ganho continua bloqueado e cards ativos mantêm a autorização de movimentação original.
+- Aba Anexos no card: upload, listagem e download de PDF/JPEG/PNG, até 15 MiB. Arquivos no storage privado; banco mantém organização, oportunidade, autor, tipo/tamanho e auditoria de upload/download. Consultas e operações revalidam organização e acesso à linha no backend.
+- Polimento do upload: erros de carregamento e gravação são separados, campo de arquivo limpa após sucesso, MIME vazio do navegador não impede o upload quando a extensão é permitida (assinatura é validada no servidor) e arquivos no storage são removidos se a persistência dos metadados falhar.
+- Migration aditiva `0140_google_connections_and_opportunity_attachments.sql` gerada pelo Drizzle; ainda não aplicada. Ela também inclui tabelas de groundwork OAuth Google ainda sem fluxo de conexão montado.
+- Builds de frontend e backend passaram; `git diff --check` passou. Testes automatizados não foram executados e a migration não foi aplicada. Próximo: completar o fluxo de conexão OAuth Google; o groundwork atual só cria configuração, tabelas e serviços auxiliares, sem endpoints nem interface de conexão.
+
 ## Ordenação e data das conversas no Inbox — 09/12/2026
 
 - A lista agora permite manter a prioridade atual (conversas aguardando resposta primeiro), ordenar por mensagens mais recentes ou por mais antigas. A ordenação é aplicada no backend antes da paginação e continua consistente ao carregar mais itens; prioridade continua sendo o padrão.

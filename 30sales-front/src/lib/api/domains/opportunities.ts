@@ -1,9 +1,14 @@
 import { request, requestBlob } from '../request';
 import { z } from 'zod';
-import { type ActivityType, type OpportunityStage, type ProposalEditorNode, activitySchema, opportunityAssigneeSchema, opportunityCommitmentSchema, opportunityConversationContextSchema, opportunityHistorySchema, opportunityTimelineTaskSchema, opportunityPageSchema, opportunityPipelineSummarySchema, opportunityProposalSchema, opportunityProposalTemplateSchema, opportunitySchema, pipelineStagesSchema, pipelinesSchema } from '../contracts';
+import { type ActivityType, type OpportunityStage, type ProposalEditorNode, activitySchema, opportunityAssigneeSchema, opportunityAttachmentSchema, opportunityCommitmentSchema, opportunityConversationContextSchema, opportunityHistorySchema, opportunityTimelineTaskSchema, opportunityPageSchema, opportunityPipelineSummarySchema, opportunityProposalSchema, opportunityProposalTemplateSchema, opportunitySchema, pipelineStagesSchema, pipelinesSchema } from '../contracts';
 
 
 export const opportunitiesApi = {
+    attachments: {
+      list: (opportunityId: string) => request(`/api/v1/opportunities/${encodeURIComponent(opportunityId)}/attachments`, z.array(opportunityAttachmentSchema)),
+      add: (opportunityId: string, file: File) => { const form = new FormData(); form.append('file', file); return request(`/api/v1/opportunities/${encodeURIComponent(opportunityId)}/attachments`, opportunityAttachmentSchema, { method: 'POST', body: form }); },
+      download: (opportunityId: string, attachmentId: string) => requestBlob(`/api/v1/opportunities/${encodeURIComponent(opportunityId)}/attachments/${encodeURIComponent(attachmentId)}/content`),
+    },
     create: (input: { leadId: string; pipelineId: string; pipelineStageKey: string; name: string; nextAction: string; nextActionAt: string; estimatedCloseDate: string; forecastCategory: 'pipeline' | 'best_case' | 'commit' | 'omitted'; amount?: string; currency?: string; planInterest?: 'starter' | 'pro' | 'enterprise'; sourceOrigin?: 'outbound_whatsapp' | 'referral' | 'direct_contact' }) => request('/api/v1/opportunities', z.object({ id: z.string().uuid() }), { method: 'POST', body: JSON.stringify(input) }),
     pipelines: {
       list: () => request('/api/v1/opportunities/pipelines', pipelinesSchema),

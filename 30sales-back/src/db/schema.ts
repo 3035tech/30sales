@@ -432,6 +432,23 @@ export const opportunityProposals = pgTable('opportunity_proposals', {
   check('opportunity_proposals_file_size_check', sql`${table.fileSize} > 0`),
 ]);
 
+export const opportunityAttachments = pgTable('opportunity_attachments', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  opportunityId: uuid('opportunity_id').notNull(),
+  createdByUserId: uuid('created_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  fileSize: integer('file_size').notNull(),
+  storageKey: text('storage_key').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'opportunity_attachments_opportunity_tenant_fk', columns: [table.opportunityId, table.organizationId], foreignColumns: [opportunities.id, opportunities.organizationId] }).onDelete('cascade'),
+  check('opportunity_attachments_file_size_check', sql`${table.fileSize} > 0 and ${table.fileSize} <= 15728640`),
+  check('opportunity_attachments_mime_type_check', sql`${table.mimeType} in ('application/pdf', 'image/jpeg', 'image/png')`),
+  index('opportunity_attachments_org_opportunity_created_idx').on(table.organizationId, table.opportunityId, table.createdAt),
+]);
+
 export const opportunityStageHistory = pgTable('opportunity_stage_history', {
   id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
   organizationId: uuid('organization_id').notNull(),
@@ -1287,6 +1304,32 @@ export const platformEvolutionConfiguration = pgTable('platform_evolution_config
   updatedByUserId: uuid('updated_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [check('platform_evolution_configuration_id_check', sql`${table.id} = 'default'`)]);
+
+export const googleCalendarConnections = pgTable('google_calendar_connections', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => authUser.id, { onDelete: 'cascade' }),
+  googleSubject: text('google_subject').notNull(),
+  googleEmail: text('google_email').notNull(),
+  refreshTokenCiphertext: text('refresh_token_ciphertext').notNull(),
+  refreshTokenIv: text('refresh_token_iv').notNull(),
+  refreshTokenAuthTag: text('refresh_token_auth_tag').notNull(),
+  scopes: text('scopes').notNull(),
+  connectedAt: timestamp('connected_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('google_calendar_connections_org_user_unique').on(table.organizationId, table.userId),
+  unique('google_calendar_connections_google_subject_unique').on(table.organizationId, table.googleSubject),
+  index('google_calendar_connections_org_user_idx').on(table.organizationId, table.userId),
+]);
+
+export const googleOAuthStates = pgTable('google_oauth_states', {
+  stateHash: text('state_hash').primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => authUser.id, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index('google_oauth_states_expiry_idx').on(table.expiresAt)]);
 
 export const platformAuditEvents = pgTable('platform_audit_events', {
   id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),

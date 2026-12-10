@@ -1,7 +1,29 @@
 # Backlog de Melhorias de Produto
 
 > Foco: acelerar e ajudar closers e vendedores (SDR/BDR) no dia a dia comercial.
-> Última revisão: 2026-11-26
+> Última revisão: 2026-12-10
+
+## Anexos nas oportunidades — prioridade alta
+
+**Perfil:** Closer / gestor
+
+**Proposta:** permitir anexar, listar e baixar documentos diretamente no card da oportunidade, com controle tenant-aware e registro de auditoria.
+
+## Integração Google Calendar e Google Meet — prioridade alta
+
+**Perfil:** Closer / SDR
+
+**Problema:** agendar uma conversa com o cliente exige criar a sala no Google Meet manualmente, copiar o link e voltar ao Inbox para enviar a mensagem.
+
+**Proposta:** cada usuário conecta a própria conta Google por OAuth. O 30Sales cria um evento no calendário autorizado com data, hora e fuso definidos pelo usuário, solicita uma nova conferência Google Meet e apresenta o link para revisão. A próxima etapa usa o link e os dados do compromisso para preparar uma mensagem no Inbox do WhatsApp, sempre sujeita à confirmação do usuário antes do envio.
+
+**Escopo em etapas:** (1) consentimento, conexão, status e revogação da conta; (2) criação idempotente do evento com Meet e persistência do vínculo à oportunidade; (3) composição da mensagem no Inbox; (4) envio explícito pelo usuário e registro da atividade. Tokens ficam criptografados no backend, com autorização por usuário e organização.
+
+**Fora da primeira etapa:** envio automático de WhatsApp, leitura de calendário, seleção de calendário e sincronização bidirecional.
+
+**Impacto:** reduzir o trabalho manual para agendar reuniões e compartilhar links sem perder controle do usuário sobre a conta e a mensagem.
+
+---
 
 ---
 

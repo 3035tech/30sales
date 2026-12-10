@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, SQL, sql, sum } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, activities, auditEvents, businessLineMembers, businessLineProposalTemplates, businessLines, leads, opportunities, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
+import { accounts, activities, auditEvents, businessLineMembers, businessLineProposalTemplates, businessLines, leads, opportunities, opportunityAttachments, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
 import { member, user } from '../db/auth-schema';
-import { OpportunityAssigneeDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityProposalTemplateDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto, type ProposalEditorNode, type CreateOpportunityDto } from './opportunities.dto';
+import { OpportunityAttachmentDto, OpportunityAssigneeDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityProposalTemplateDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto, type ProposalEditorNode, type CreateOpportunityDto } from './opportunities.dto';
 import { ORGANIZATION_CLOSER_ROLES } from '../auth/authorization.constants';
 import { TERMINAL_OPPORTUNITY_STAGES } from './opportunities.constants';
 
@@ -163,6 +163,46 @@ export class OpportunitiesRepository {
     const [row] = await database.select({ storageKey: opportunityProposals.storageKey, fileName: opportunityProposals.fileName, mimeType: opportunityProposals.mimeType }).from(opportunityProposals).innerJoin(opportunities, and(eq(opportunities.id, opportunityProposals.opportunityId), eq(opportunities.organizationId, opportunityProposals.organizationId))).innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId))).innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId))).where(and(...conditions, eq(businessLines.status, 'active'))).limit(1);
     if (!row) return null;
     await database.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: 'opportunity.proposal_downloaded', entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, afterState: { proposalId: input.proposalId } });
+    return row;
+  }
+
+  async listAttachments(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean; canViewBusinessLine: boolean }) {
+    const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId)];
+    if (!input.canManageAll) {
+      if (!input.canViewBusinessLine) conditions.push(eq(opportunities.ownerUserId, input.userId));
+      conditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
+    }
+    const [accessible] = await database.select({ id: opportunities.id }).from(opportunities).innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId))).innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId))).where(and(...conditions, eq(businessLines.status, 'active'))).limit(1);
+    if (!accessible) return null;
+    const rows = await database.select({ id: opportunityAttachments.id, fileName: opportunityAttachments.fileName, mimeType: opportunityAttachments.mimeType, fileSize: opportunityAttachments.fileSize, createdAt: opportunityAttachments.createdAt, createdByName: user.name }).from(opportunityAttachments).innerJoin(user, eq(user.id, opportunityAttachments.createdByUserId)).where(and(eq(opportunityAttachments.organizationId, input.organizationId), eq(opportunityAttachments.opportunityId, input.opportunityId))).orderBy(desc(opportunityAttachments.createdAt));
+    return rows.map((row) => new OpportunityAttachmentDto(row.id, row.fileName, row.mimeType, row.fileSize, row.createdByName, row.createdAt.toISOString()));
+  }
+
+  async createAttachment(input: { organizationId: string; opportunityId: string; userId: string; canManageAll: boolean; canViewBusinessLine: boolean; fileName: string; mimeType: string; fileSize: number; storageKey: string; correlationId?: string }) {
+    return database.transaction(async (transaction) => {
+      const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active')];
+      if (!input.canManageAll) {
+        if (!input.canViewBusinessLine) conditions.push(eq(opportunities.ownerUserId, input.userId));
+        conditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
+      }
+      const [opportunity] = await transaction.select({ id: opportunities.id }).from(opportunities).innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId))).innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId))).where(and(...conditions)).for('update', { of: [opportunities] }).limit(1);
+      if (!opportunity) return null;
+      const [row] = await transaction.insert(opportunityAttachments).values({ organizationId: input.organizationId, opportunityId: input.opportunityId, createdByUserId: input.userId, fileName: input.fileName, mimeType: input.mimeType, fileSize: input.fileSize, storageKey: input.storageKey }).returning();
+      const [actor] = await transaction.select({ name: user.name }).from(user).where(eq(user.id, input.userId)).limit(1);
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: 'opportunity.attachment_added', entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, afterState: { attachmentId: row.id, fileName: row.fileName, mimeType: row.mimeType, fileSize: row.fileSize } });
+      return new OpportunityAttachmentDto(row.id, row.fileName, row.mimeType, row.fileSize, actor?.name ?? '', row.createdAt.toISOString());
+    });
+  }
+
+  async attachmentContent(input: { organizationId: string; opportunityId: string; attachmentId: string; userId: string; canManageAll: boolean; canViewBusinessLine: boolean; correlationId?: string }) {
+    const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(opportunityAttachments.id, input.attachmentId), eq(opportunityAttachments.opportunityId, input.opportunityId), eq(opportunityAttachments.organizationId, input.organizationId), eq(businessLines.status, 'active')];
+    if (!input.canManageAll) {
+      if (!input.canViewBusinessLine) conditions.push(eq(opportunities.ownerUserId, input.userId));
+      conditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
+    }
+    const [row] = await database.select({ storageKey: opportunityAttachments.storageKey, fileName: opportunityAttachments.fileName, mimeType: opportunityAttachments.mimeType }).from(opportunityAttachments).innerJoin(opportunities, and(eq(opportunities.id, opportunityAttachments.opportunityId), eq(opportunities.organizationId, opportunityAttachments.organizationId))).innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId))).innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId))).where(and(...conditions)).limit(1);
+    if (!row) return null;
+    await database.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: 'opportunity.attachment_downloaded', entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, afterState: { attachmentId: input.attachmentId } });
     return row;
   }
   private conditions(input: OpportunityRepositoryListDto): SQL[] {
@@ -427,7 +467,8 @@ export class OpportunitiesRepository {
       if (!current || current.stage !== input.input.expectedStage || current.pipelineStageKey !== (input.input.expectedPipelineStageKey ?? null) || (input.input.expectedPipelineId && current.pipelineId !== input.input.expectedPipelineId)) return null;
       if (!input.canManageAll && !await this.lockLineMembership(transaction, input.organizationId, current.businessLineId, input.actorUserId)) return null;
       const detailsOnly = input.input.stage === current.stage && (input.input.pipelineId ?? current.pipelineId) === current.pipelineId && (input.input.pipelineStageKey ?? null) === current.pipelineStageKey;
-      if ((current.stage === 'won' || current.stage === 'lost') && !detailsOnly) return null;
+      if (current.stage === 'won' && !detailsOnly) return null;
+      if (current.stage === 'lost' && !detailsOnly && (!input.input.reason || input.input.reason.trim().length < 3)) return null;
       const targetPipelineId = input.input.pipelineId ?? current.pipelineId;
       if (!targetPipelineId) return null;
       const [targetPipeline] = await transaction.select({ id: pipelines.id, businessLineId: pipelines.businessLineId }).from(pipelines)

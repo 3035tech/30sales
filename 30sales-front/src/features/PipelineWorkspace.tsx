@@ -1,15 +1,15 @@
 import { Tabs } from '../components/ui/TabList'
 import { PaginationPages } from '../components/ui/PaginationPages'
-import { Button, CalendarField, CurrencyField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
+import { Button, CalendarField, CurrencyField, FileField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, CircleX, Clock3, Eye, FileText, Filter, History, Layers3, LayoutGrid, List, LockKeyhole, Mail, MessageSquarePlus, Phone, Plus, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, CircleX, Clock3, Download, Eye, FileText, Filter, History, Layers3, LayoutGrid, List, LockKeyhole, Mail, MessageSquarePlus, Paperclip, Phone, Plus, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
-import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityPipelineSummaryDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode } from '../lib/api'
+import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityAttachmentDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityPipelineSummaryDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode } from '../lib/api'
 import { dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey, operationDayBoundary } from '../lib/dateTime'
 import './Pipeline.css'
 import './ActivityTimeline.css'
@@ -21,9 +21,9 @@ type PipelineView = 'mine' | 'all' | 'unassigned' | 'no_next_action' | 'overdue'
 type PipelineMode = 'board' | 'list'
 type PipelineSortBy = 'nextActionAt' | 'accountName' | 'contactName' | 'stageChangedAt' | 'opportunityName' | 'stage' | 'ownerName'
 type DeadlineFilter = 'any' | 'no_action' | 'overdue' | 'today' | 'next7'
-type OpportunityModalTab = 'overview' | 'history' | 'proposals' | 'edit' | 'move'
-const OPPORTUNITY_MODAL_TAB = { overview: 'overview', history: 'history', proposals: 'proposals', edit: 'edit', move: 'move' } as const satisfies Record<OpportunityModalTab, OpportunityModalTab>
-const OPPORTUNITY_MODAL_TAB_ORDER: readonly OpportunityModalTab[] = ['overview', 'history', 'proposals', 'edit', 'move']
+type OpportunityModalTab = 'overview' | 'history' | 'proposals' | 'attachments' | 'edit' | 'move'
+const OPPORTUNITY_MODAL_TAB = { overview: 'overview', history: 'history', proposals: 'proposals', attachments: 'attachments', edit: 'edit', move: 'move' } as const satisfies Record<OpportunityModalTab, OpportunityModalTab>
+const OPPORTUNITY_MODAL_TAB_ORDER: readonly OpportunityModalTab[] = ['overview', 'history', 'proposals', 'attachments', 'edit', 'move']
 const pipelineSortOptions = ['nextActionAt', 'accountName', 'contactName', 'stageChangedAt', 'opportunityName', 'stage', 'ownerName'] as const satisfies readonly PipelineSortBy[]
 const deadlineFilters = ['any', 'no_action', 'overdue', 'today', 'next7'] as const satisfies readonly DeadlineFilter[]
 const terminal = (stage: OpportunityStage) => stage === 'won' || stage === 'lost'
@@ -393,6 +393,44 @@ function OpportunityProposals({ opportunity, onUpdated }: { opportunity: Opportu
   </section><Modal open={previewUrl !== null} onOpenChange={(open) => { if (!open) setPreviewUrl(null) }} title={t('proposalEditor.previewTitle')} description={t('proposalEditor.previewHint')} closeLabel={t('common.close')} className="proposal-preview-modal">{previewUrl && <iframe className="proposal-preview-frame" title={t('proposalEditor.previewTitle')} src={previewUrl} />}</Modal></>
 }
 
+function OpportunityAttachments({ opportunity, canAdd }: { opportunity: OpportunityDto; canAdd: boolean }) {
+  const { t, i18n } = useTranslation()
+  const [attachments, setAttachments] = useState<OpportunityAttachmentDto[] | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const [uploadError, setUploadError] = useState(false)
+  const [fileError, setFileError] = useState<'invalid' | 'tooLarge' | null>(null)
+  const [downloadError, setDownloadError] = useState(false)
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
+  const load = useCallback(() => { setLoadError(false); return api.opportunities.attachments.list(opportunity.id).then(setAttachments).catch(() => setLoadError(true)) }, [opportunity.id])
+  useEffect(() => { void load() }, [load])
+  const upload = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!file) return
+    setBusy(true); setUploadError(false)
+    try { const added = await api.opportunities.attachments.add(opportunity.id, file); setAttachments((current) => [added, ...(current ?? [])]); setFile(null); setFileError(null); if (fileInputRef.current) fileInputRef.current.value = '' }
+    catch { setUploadError(true) }
+    finally { setBusy(false) }
+  }
+  const download = async (attachment: OpportunityAttachmentDto) => {
+    setDownloadingId(attachment.id); setDownloadError(false)
+    try { const blob = await api.opportunities.attachments.download(opportunity.id, attachment.id); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = attachment.fileName; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000) }
+    catch { setDownloadError(true) }
+    finally { setDownloadingId(null) }
+  }
+  return <section className="opportunity-attachments">
+    <header><div><h3>{t('pipeline.attachments.title')}</h3><p>{t('pipeline.attachments.hint')}</p></div><Paperclip size={18} aria-hidden="true" /></header>
+    {canAdd && <form className="opportunity-attachment-upload" onSubmit={(event) => void upload(event)}><label>{t('pipeline.attachments.chooseFile')}<FileField ref={fileInputRef} accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(event) => { const selected = event.target.files?.[0] ?? null; setFileError(null); if (selected && selected.size > 15 * 1024 * 1024) { setFile(null); setFileError('tooLarge'); event.target.value = ''; return } const extension = selected?.name.match(/\.(pdf|jpe?g|png)$/i)?.[1]?.toLowerCase(); const expectedType = extension === 'pdf' ? 'application/pdf' : extension === 'png' ? 'image/png' : extension ? 'image/jpeg' : null; if (selected && (!selected.size || !expectedType || selected.type && selected.type !== expectedType)) { setFile(null); setFileError('invalid'); event.target.value = ''; return } setFile(selected) }} /><small>{file?.name ?? t('pipeline.attachments.fileHint')}</small></label><Button className="primary" type="submit" disabled={!file || busy}>{busy ? t('common.saving') : t('pipeline.attachments.add')}</Button></form>}
+    {fileError && <p className="error" role="alert">{t(`pipeline.attachments.errors.${fileError}`)}</p>}
+    {uploadError && <p className="error" role="alert">{t('pipeline.attachments.uploadFailed')}</p>}
+    {loadError && <p className="error" role="alert">{t('pipeline.attachments.failed')} <Button type="button" onClick={() => void load()}>{t('platform.retry')}</Button></p>}
+    {downloadError && <p className="error" role="alert">{t('pipeline.attachments.downloadFailed')}</p>}
+    {attachments === null && !loadError ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : attachments && attachments.length === 0 ? <p className="opportunity-attachments-empty">{t('pipeline.attachments.empty')}</p> : attachments && <ul>{attachments.map((attachment) => <li key={attachment.id}><div><strong>{attachment.fileName}</strong><small>{new Intl.NumberFormat(i18n.language).format(attachment.fileSize / 1024)} KB · {attachment.createdByName} · {formatOperationDateTime(attachment.createdAt, i18n.language)}</small></div><Button type="button" aria-label={t('pipeline.attachments.downloadFile', { fileName: attachment.fileName })} disabled={downloadingId === attachment.id} onClick={() => void download(attachment)}><Download size={15} aria-hidden="true" />{downloadingId === attachment.id ? t('common.loading') : t('pipeline.attachments.download')}</Button></li>)}</ul>}
+  </section>
+}
+
 function OpportunityCard({ opportunity, stages: availableStages, pipelines, canManagePipeline, assignableClosers, onUpdated, drop, onDropHandled }: { opportunity: OpportunityDto; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; drop?: { opportunityId: string; stageKey: string } | null; onDropHandled?: () => void }) {
   const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -456,8 +494,8 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const opportunityClosers = opportunityBusinessLineId ? assignableClosers?.filter((closer) => closer.businessLineIds.includes(opportunityBusinessLineId)) ?? [] : []
   const currentOwnerIsEligible = Boolean(opportunity.ownerUserId && opportunityClosers.some((closer) => closer.id === opportunity.ownerUserId))
   const allowedStages = targetStages
-  const canMove = !terminal(opportunity.stage) && (targetPipelineId === opportunity.pipelineId || canManagePipeline && pipelines.length > 1) && opportunity.canUpdate
   const canEditDetails = opportunity.canEditDetails
+  const canMove = (opportunity.stage === 'lost' ? canEditDetails : opportunity.canUpdate && !terminal(opportunity.stage)) && (targetPipelineId === opportunity.pipelineId || canManagePipeline && pipelines.length > 1)
   const dueAt = opportunity.nextActionAt ? new Date(opportunity.nextActionAt) : null
   const overdue = Boolean(dueAt && dueAt.getTime() < Date.now() && !terminal(opportunity.stage))
   const stale = Date.now() - new Date(opportunity.stageChangedAt).getTime() > 7 * 86400000 && !terminal(opportunity.stage)
@@ -649,12 +687,12 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
 
   useEffect(() => {
     if (!drop || drop.opportunityId !== opportunity.id) return
-    if (drop.stageKey === currentKey || !opportunity.canUpdate) { onDropHandled?.(); return }
+    if (drop.stageKey === currentKey || !(opportunity.canUpdate || opportunity.stage === 'lost' && opportunity.canEditDetails)) { onDropHandled?.(); return }
     const nextStage = availableStages.find((item) => item.key === drop.stageKey)
     if (!nextStage?.isActive) { onDropHandled?.(); return }
     setPendingDropKey(drop.stageKey); setTargetKey(drop.stageKey); setEditing(true); setActiveTab(OPPORTUNITY_MODAL_TAB.move); setOpen(true)
     onDropHandled?.()
-  }, [availableStages, currentKey, drop, onDropHandled, opportunity.canUpdate, opportunity.id, opportunity.stage])
+  }, [availableStages, currentKey, drop, onDropHandled, opportunity.canEditDetails, opportunity.canUpdate, opportunity.id, opportunity.stage])
 
   const details = <article className={`opportunity-card opportunity-card-detail${overdue ? ' at-risk' : ''}`}>
     <div className="opportunity-summary-highlights">
@@ -712,7 +750,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
       </div>
       {targetStage === 'won' ? <div className="pipeline-conditional pipeline-conditional-triple"><label>{t('pipeline.amount')}<CurrencyField currency={currency} min={0.01} max={999_999_999_999.99} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase())} pattern="[A-Za-z]{3}" minLength={3} maxLength={3} required /></label><label>{t('pipeline.closedAt')}<CalendarField mode="datetime-local" value={closedAt} onValueChange={setClosedAt} required /></label></div> : targetStage === 'lost' ? <div className="pipeline-loss-fields"><label>{t('pipeline.lossReasonCategory')}<SelectField value={lossReasonCategory} onChange={(event) => { if (['timing', 'competitor', 'price', 'fit', 'priority', 'product', 'no_decision_maker', 'no_response', 'other'].includes(event.target.value)) setLossReasonCategory(event.target.value as typeof lossReasonCategory) }}>{(['timing', 'competitor', 'price', 'fit', 'priority', 'product', 'no_decision_maker', 'no_response', 'other'] as const).map((category) => <option key={category} value={category}>{t(`pipeline.lossReasonCategories.${category}`)}</option>)}</SelectField></label><label>{t('pipeline.lossReason')}<TextareaField value={lossReason} onChange={(event) => setLossReason(event.target.value)} minLength={3} maxLength={1000} required /></label></div> : <div className="pipeline-conditional pipeline-conditional-estimated"><label>{t('pipeline.nextActionAt')}<CalendarField mode="datetime-local" value={nextActionAt} onValueChange={setNextActionAt} required /></label><label>{t('pipeline.estimatedCloseDate')}<CalendarField mode="date" value={estimatedCloseDate} onValueChange={setEstimatedCloseDate} required /></label><label>{t('pipeline.forecastCategory')}<SelectField value={forecastCategory} onChange={(event) => { if (['pipeline', 'best_case', 'commit', 'omitted'].includes(event.target.value)) setForecastCategory(event.target.value as typeof forecastCategory) }}>{(['pipeline', 'best_case', 'commit', 'omitted'] as const).map((category) => <option key={category} value={category}>{t(`pipeline.forecastCategories.${category}`)}</option>)}</SelectField></label><label>{t('pipeline.estimatedAmount')}<CurrencyField currency={currency} min={0.01} max={999_999_999_999.99} value={amount} onValueChange={setAmount} /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase())} pattern="[A-Za-z]{3}" minLength={3} maxLength={3} /></label></div>}
       {terminal(targetStage) && activeTab !== OPPORTUNITY_MODAL_TAB.edit && <p className="opportunity-terminal-warning" role="note"><LockKeyhole size={15} aria-hidden="true" />{t('pipeline.terminalLockNotice')}</p>}
-      <label>{targetStage === opportunity.stage ? t('pipeline.updateReason') : t('pipeline.transitionNote')}<TextareaField value={reason} onChange={(event) => setReason(event.target.value)} minLength={targetStage === opportunity.stage ? 3 : undefined} maxLength={1000} required={targetStage === opportunity.stage} /></label>
+      <label>{opportunity.stage === 'lost' && targetStage !== 'lost' ? t('pipeline.reopenReason') : targetStage === opportunity.stage ? t('pipeline.updateReason') : t('pipeline.transitionNote')}<TextareaField value={reason} onChange={(event) => setReason(event.target.value)} minLength={targetStage === opportunity.stage || opportunity.stage === 'lost' && targetStage !== 'lost' ? 3 : undefined} maxLength={1000} required={targetStage === opportunity.stage || opportunity.stage === 'lost' && targetStage !== 'lost'} /></label>
       {targetPipelineId !== opportunity.pipelineId && targetStages.filter((stage) => stage.stage !== 'won' && stage.stage !== 'lost').length === 0 && <p className="pipeline-stage-required-hint">{t('pipelineStageSettings.addStageBeforeMove')}</p>}
       {error && <p className="error">{error}</p>}<Button className="primary" disabled={saving || transferLoading || !targetKey}>{saving ? t('common.saving') : targetStage === 'won' ? t('pipeline.confirmWon') : targetStage === 'lost' ? t('pipeline.confirmLost') : t(activeTab === OPPORTUNITY_MODAL_TAB.edit ? 'pipeline.saveOpportunityDetails' : 'pipeline.saveTransition')}<Save size={14} /></Button>
     </form> : null
@@ -769,7 +807,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     ? `${overdue ? `${t('pipeline.viewsList.overdue')} · ` : ''}${opportunity.nextAction ?? t('pipeline.actionMissing')} · ${formatDate(opportunity.nextActionAt)}`
     : t('pipeline.actionMissing')
   return <>
-    <article className={`opportunity-card opportunity-card-compact${overdue ? ' at-risk' : ''}`} draggable={opportunity.canUpdate && !terminal(opportunity.stage)} onDragStart={(event) => { if ((event.target as HTMLElement).closest('button')) { event.preventDefault(); return } const card = event.currentTarget; const rect = card.getBoundingClientRect(); const ghost = card.cloneNode(true) as HTMLElement; ghost.style.cssText = `position:fixed;top:-1000px;left:-1000px;width:${rect.width}px;transform:rotate(-2deg) scale(1.03);box-shadow:0 18px 36px #0f172a35;border-radius:10px;opacity:.98`; document.body.append(ghost); event.dataTransfer.setDragImage(ghost, Math.min(36, rect.width / 2), 24); window.setTimeout(() => ghost.remove(), 0); card.classList.add('is-dragging'); event.dataTransfer.setData('text/opportunity-id', opportunity.id); event.dataTransfer.effectAllowed = 'move' }} onDragEnd={(event) => event.currentTarget.classList.remove('is-dragging')}>
+    <article className={`opportunity-card opportunity-card-compact${overdue ? ' at-risk' : ''}`} draggable={(opportunity.canUpdate || opportunity.stage === 'lost' && opportunity.canEditDetails) && opportunity.stage !== 'won'} onDragStart={(event) => { if ((event.target as HTMLElement).closest('button')) { event.preventDefault(); return } const card = event.currentTarget; const rect = card.getBoundingClientRect(); const ghost = card.cloneNode(true) as HTMLElement; ghost.style.cssText = `position:fixed;top:-1000px;left:-1000px;width:${rect.width}px;transform:rotate(-2deg) scale(1.03);box-shadow:0 18px 36px #0f172a35;border-radius:10px;opacity:.98`; document.body.append(ghost); event.dataTransfer.setDragImage(ghost, Math.min(36, rect.width / 2), 24); window.setTimeout(() => ghost.remove(), 0); card.classList.add('is-dragging'); event.dataTransfer.setData('text/opportunity-id', opportunity.id); event.dataTransfer.effectAllowed = 'move' }} onDragEnd={(event) => event.currentTarget.classList.remove('is-dragging')}>
       <Button type="button" className="opportunity-card-open" onClick={() => setOpen(true)}>
         <span className="opportunity-card-top"><strong>{opportunityName}</strong>{stale && <span className="stale-flag">{t('pipeline.stale')}</span>}</span>
         <span className="opportunity-card-compact-meta">{[accountName, contactName ?? t('pipelineWorklist.unknownContact')].filter(Boolean).join(' · ')}</span>
@@ -785,12 +823,13 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     <Modal open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); if (!nextOpen) { setPendingDropKey(null); setEditing(false); setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setActiveTab(OPPORTUNITY_MODAL_TAB.overview) } }} title={opportunityName} description={modalDescription || undefined} closeLabel={t('common.close')} className="pipeline-opportunity-modal">
       {pendingDropKey && <p className="pipeline-drop-confirmation">{t('pipeline.dropConfirmation', { stage: availableStages.find((item) => item.key === pendingDropKey)?.name ?? t(`opportunityStages.${targetStage}`) })}</p>}
       <Tabs className="opportunity-modal-tabs" role="tablist" aria-label={t('pipeline.tabsLabel')} onKeyDown={handleTabKeyDown}>
-        {availableModalTabs.map((tab) => <Button key={tab} type="button" id={`opportunity-${opportunity.id}-tab-${tab}`} role="tab" aria-selected={activeTab === tab} aria-controls={`opportunity-${opportunity.id}-panel`} tabIndex={activeTab === tab ? 0 : -1} className={activeTab === tab ? 'is-active' : ''} onClick={() => activateModalTab(tab)}>{tab === OPPORTUNITY_MODAL_TAB.overview ? <LayoutGrid size={15} aria-hidden="true" /> : tab === OPPORTUNITY_MODAL_TAB.history ? <History size={15} aria-hidden="true" /> : tab === OPPORTUNITY_MODAL_TAB.proposals ? <FileText size={15} aria-hidden="true" /> : tab === OPPORTUNITY_MODAL_TAB.edit ? <Save size={15} aria-hidden="true" /> : <TrendingUp size={15} aria-hidden="true" />}{tabTitle(tab)}</Button>)}
+        {availableModalTabs.map((tab) => <Button key={tab} type="button" id={`opportunity-${opportunity.id}-tab-${tab}`} role="tab" aria-selected={activeTab === tab} aria-controls={`opportunity-${opportunity.id}-panel`} tabIndex={activeTab === tab ? 0 : -1} className={activeTab === tab ? 'is-active' : ''} onClick={() => activateModalTab(tab)}>{tab === OPPORTUNITY_MODAL_TAB.overview ? <LayoutGrid size={15} aria-hidden="true" /> : tab === OPPORTUNITY_MODAL_TAB.history ? <History size={15} aria-hidden="true" /> : tab === OPPORTUNITY_MODAL_TAB.proposals ? <FileText size={15} aria-hidden="true" /> : tab === OPPORTUNITY_MODAL_TAB.attachments ? <Paperclip size={15} aria-hidden="true" /> : tab === OPPORTUNITY_MODAL_TAB.edit ? <Save size={15} aria-hidden="true" /> : <TrendingUp size={15} aria-hidden="true" />}{tabTitle(tab)}</Button>)}
       </Tabs>
       <section key={activeTab} className="opportunity-modal-panel" id={`opportunity-${opportunity.id}-panel`} role="tabpanel" aria-labelledby={`opportunity-${opportunity.id}-tab-${activeTab}`} tabIndex={0}>
         {activeTab === OPPORTUNITY_MODAL_TAB.overview && details}
         {activeTab === OPPORTUNITY_MODAL_TAB.history && (timelineLoading ? <WorkspaceState kind="loading" compact message={t('pipeline.timelineLoading')} /> : timelineError ? <WorkspaceState kind="error" compact message={t('errors.loadOpportunityHistory')}><Button onClick={() => void loadTimeline()}>{t('platform.retry')}</Button></WorkspaceState> : timelineContent)}
         {activeTab === OPPORTUNITY_MODAL_TAB.proposals && <OpportunityProposals opportunity={opportunity} onUpdated={onProposalRecorded} />}
+        {activeTab === OPPORTUNITY_MODAL_TAB.attachments && <OpportunityAttachments opportunity={opportunity} canAdd={canEditDetails} />}
         {activeTab === OPPORTUNITY_MODAL_TAB.edit && <div className="opportunity-move-panel">{moveForm}</div>}
         {activeTab === OPPORTUNITY_MODAL_TAB.move && <div className="opportunity-move-panel">{moveForm}</div>}
       </section>

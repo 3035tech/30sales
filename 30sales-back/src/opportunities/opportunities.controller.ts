@@ -81,6 +81,16 @@ export class OpportunitiesController {
   }
   @Get(':id/proposals')
   proposals(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) { return this.opportunitiesService.proposals(request, opportunityId); }
+  @Get(':id/attachments')
+  opportunityAttachments(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) { return this.opportunitiesService.opportunityAttachments(request, opportunityId); }
+  @Post(':id/attachments')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 0, parts: 1 } }))
+  addOpportunityAttachment(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @UploadedFile() file: IncomingMediaFile | undefined) { return this.opportunitiesService.addOpportunityAttachment(request, opportunityId, file); }
+  @Get(':id/attachments/:attachmentId/content')
+  async downloadOpportunityAttachment(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string, @Param('attachmentId', new ZodValidationPipe(opportunityIdSchema)) attachmentId: string) {
+    const result = await this.opportunitiesService.downloadOpportunityAttachment(request, opportunityId, attachmentId);
+    return new StreamableFile(result.stream, { type: result.mimeType, disposition: `attachment; filename*=UTF-8''${encodeURIComponent(result.fileName)}` });
+  }
   @Get(':id/proposals/template')
   proposalTemplate(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) { return this.opportunitiesService.proposalTemplate(request, opportunityId); }
   @Post(':id/proposals')

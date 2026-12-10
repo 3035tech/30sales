@@ -171,7 +171,7 @@ export class OpportunitiesRepository {
     if (input.query.businessLineId) conditions.push(inArray(opportunities.pipelineId, database.select({ id: pipelines.id }).from(pipelines).where(and(eq(pipelines.organizationId, input.organizationId), eq(pipelines.businessLineId, input.query.businessLineId)))));
     if (input.query.opportunityId) conditions.push(eq(opportunities.id, input.query.opportunityId));
     if (input.query.pipelineId) conditions.push(eq(opportunities.pipelineId, input.query.pipelineId));
-    if (input.query.view !== 'all') conditions.push(notInArray(opportunities.stage, ['won', 'lost']));
+    if (input.query.view !== 'all' || input.query.forecastCategory) conditions.push(notInArray(opportunities.stage, ['won', 'lost']));
     if (input.query.stage) conditions.push(eq(opportunities.stage, input.query.stage));
     if (input.query.pipelineStageKey) conditions.push(eq(opportunities.pipelineStageKey, input.query.pipelineStageKey));
     if (input.query.assignedToUserId === 'unassigned') conditions.push(isNull(opportunities.ownerUserId));
@@ -187,7 +187,6 @@ export class OpportunitiesRepository {
     else if (input.query.lossReasonCategory) conditions.push(eq(opportunities.lossReasonCategory, input.query.lossReasonCategory));
     if (input.query.closedAfter) conditions.push(gte(opportunities.closedAt, new Date(input.query.closedAfter)));
     if (input.query.closedBefore) conditions.push(lt(opportunities.closedAt, new Date(input.query.closedBefore)));
-    if (input.query.forecastCategory) conditions.push(notInArray(opportunities.stage, ['won', 'lost']));
     if (input.query.view === 'mine') conditions.push(eq(opportunities.ownerUserId, input.userId));
     if (input.query.view === 'unassigned') conditions.push(isNull(opportunities.ownerUserId));
     if (input.query.view === 'no_next_action') conditions.push(isNull(opportunities.nextActionAt));

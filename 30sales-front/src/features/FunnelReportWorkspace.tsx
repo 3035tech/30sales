@@ -1,6 +1,6 @@
 import { Tabs } from '../components/ui/TabList'
 import { Button, CalendarField } from '../components/ui/FormControls'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AlertTriangle, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
@@ -29,6 +29,17 @@ type LossReportFilter = { lossReasonCategory: 'timing' | 'competitor' | 'price' 
 const reportTabs: ReportTab[] = Object.values(REPORT_TAB)
 
 const leadStatuses: LeadStatus[] = ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']
+const salesMetrics = [
+  { key: 'leads', label: 'leadsCreated', className: 'leads', read: (day: FunnelReportDto['salesTrend'][number]) => day.leadsCreated },
+  { key: 'opportunities', label: 'opportunitiesCreated', className: 'opportunities', read: (day: FunnelReportDto['salesTrend'][number]) => day.opportunitiesCreated },
+  { key: 'won', label: 'won', className: 'won', read: (day: FunnelReportDto['salesTrend'][number]) => day.won },
+  { key: 'lost', label: 'lost', className: 'lost', read: (day: FunnelReportDto['salesTrend'][number]) => day.lost },
+] as const
+const cohortMetrics = [
+  { key: 'responded', label: 'responded', count: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.respondedCount, rate: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.respondedRate, className: 'responded' },
+  { key: 'convertedToSdr', label: 'convertedToSdr', count: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.convertedToSdrCount, rate: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.convertedToSdrRate, className: 'converted-to-sdr' },
+  { key: 'opportunity', label: 'opportunity', count: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.opportunityCount, rate: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.opportunityRate, className: 'opportunity' },
+] as const
 type FunnelSection = 'overview' | 'leads' | 'pipeline'
 function reportSectionForTab(tab: ReportTab): FunnelSection | null {
   if (tab === REPORT_TAB.overview || tab === REPORT_TAB.leads || tab === REPORT_TAB.pipeline) return tab
@@ -164,10 +175,10 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
   const winRate = report && closedCount ? Math.round((report.wonInPeriodCount / closedCount) * 100) : null
   const pendingOpportunityCount = (report?.openWithoutNextActionCount ?? 0) + (report?.overdueNextActionCount ?? 0)
   const pendingOpportunityRate = report?.currentOpenCount ? Math.round((pendingOpportunityCount / report.currentOpenCount) * 100) : 0
-  const currentLeadCount = report?.leadCountsByStatus.reduce((total, item) => total + item.count, 0) ?? 0
+  const currentLeadCount = useMemo(() => report?.leadCountsByStatus.reduce((total, item) => total + item.count, 0) ?? 0, [report])
   const money = (currency: string, amount: string) => new Intl.NumberFormat(i18n.language, { style: 'currency', currency, maximumFractionDigits: 0 }).format(Number(amount))
   const dateLabel = (value: string) => formatOperationDate(value, i18n.language)
-  const aiDays = Object.values((aiUsage?.points ?? []).reduce<Record<string, { date: string; generations: number; transcriptions: number; failures: number; pending: number; latencyTotal: number; latencyCount: number; cost: number; pricedRuns: number; unpricedRuns: number }>>((days, point) => {
+  const aiDays = useMemo(() => Object.values((aiUsage?.points ?? []).reduce<Record<string, { date: string; generations: number; transcriptions: number; failures: number; pending: number; latencyTotal: number; latencyCount: number; cost: number; pricedRuns: number; unpricedRuns: number }>>((days, point) => {
     const day = days[point.date] ?? { date: point.date, generations: 0, transcriptions: 0, failures: 0, pending: 0, latencyTotal: 0, latencyCount: 0, cost: 0, pricedRuns: 0, unpricedRuns: 0 }
     if (point.status === ASSISTANT_RUN_STATUS.completed) {
       if (point.operation === ASSISTANT_RUN_OPERATION.replyGeneration) day.generations += point.runCount
@@ -180,29 +191,12 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
     if (point.averageLatencyMs !== null && point.latencySampleCount > 0) { day.latencyTotal += point.averageLatencyMs * point.latencySampleCount; day.latencyCount += point.latencySampleCount }
     days[point.date] = day
     return days
-  }, {})).sort((left, right) => left.date.localeCompare(right.date))
-  const maxAiRuns = Math.max(1, ...aiDays.map((day) => day.generations + day.transcriptions + day.failures + day.pending))
-  const maxSalesEvents = Math.max(1, ...report?.salesTrend.flatMap((day) => [day.leadsCreated, day.opportunitiesCreated, day.won, day.lost]) ?? [])
-  const salesMetrics = [
-    { key: 'leads', label: 'leadsCreated', className: 'leads', read: (day: FunnelReportDto['salesTrend'][number]) => day.leadsCreated },
-    { key: 'opportunities', label: 'opportunitiesCreated', className: 'opportunities', read: (day: FunnelReportDto['salesTrend'][number]) => day.opportunitiesCreated },
-    { key: 'won', label: 'won', className: 'won', read: (day: FunnelReportDto['salesTrend'][number]) => day.won },
-    { key: 'lost', label: 'lost', className: 'lost', read: (day: FunnelReportDto['salesTrend'][number]) => day.lost },
-  ] as const
-  const stageAgingRows = (report?.stageAging ?? []).map((item) => {
-    return { ...item, label: item.stage === OPPORTUNITY_STAGE.custom ? item.pipelineStageName ?? item.pipelineStageKey ?? t(`opportunityStages.${item.stage}`) : t(`opportunityStages.${item.stage}`) }
-  })
-  const stageSnapshotRows = (report?.currentStages ?? []).map((item) => {
-    return { ...item, label: item.stage === OPPORTUNITY_STAGE.custom ? item.pipelineStageName ?? item.pipelineStageKey ?? t(`opportunityStages.${item.stage}`) : t(`opportunityStages.${item.stage}`) }
-  })
-  const pipelineValueRows = (report?.pipelineValues ?? []).map((item) => {
-    return { ...item, label: item.stage === OPPORTUNITY_STAGE.custom ? item.pipelineStageName ?? item.pipelineStageKey ?? t(`opportunityStages.${item.stage}`) : t(`opportunityStages.${item.stage}`) }
-  })
-  const cohortMetrics = [
-    { key: 'responded', label: 'responded', count: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.respondedCount, rate: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.respondedRate, className: 'responded' },
-    { key: 'convertedToSdr', label: 'convertedToSdr', count: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.convertedToSdrCount, rate: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.convertedToSdrRate, className: 'converted-to-sdr' },
-    { key: 'opportunity', label: 'opportunity', count: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.opportunityCount, rate: (cohort: FunnelReportDto['leadCohorts'][number]) => cohort.opportunityRate, className: 'opportunity' },
-  ] as const
+  }, {})).sort((left, right) => left.date.localeCompare(right.date)), [aiUsage])
+  const maxAiRuns = useMemo(() => Math.max(1, ...aiDays.map((day) => day.generations + day.transcriptions + day.failures + day.pending)), [aiDays])
+  const maxSalesEvents = useMemo(() => Math.max(1, ...report?.salesTrend.flatMap((day) => [day.leadsCreated, day.opportunitiesCreated, day.won, day.lost]) ?? []), [report])
+  const stageAgingRows = useMemo(() => (report?.stageAging ?? []).map((item) => ({ ...item, label: item.stage === OPPORTUNITY_STAGE.custom ? item.pipelineStageName ?? item.pipelineStageKey ?? t(`opportunityStages.${item.stage}`) : t(`opportunityStages.${item.stage}`) })), [report, t])
+  const stageSnapshotRows = useMemo(() => (report?.currentStages ?? []).map((item) => ({ ...item, label: item.stage === OPPORTUNITY_STAGE.custom ? item.pipelineStageName ?? item.pipelineStageKey ?? t(`opportunityStages.${item.stage}`) : t(`opportunityStages.${item.stage}`) })), [report, t])
+  const pipelineValueRows = useMemo(() => (report?.pipelineValues ?? []).map((item) => ({ ...item, label: item.stage === OPPORTUNITY_STAGE.custom ? item.pipelineStageName ?? item.pipelineStageKey ?? t(`opportunityStages.${item.stage}`) : t(`opportunityStages.${item.stage}`) })), [report, t])
   const selectAdjacentReportTab = (current: ReportTab, direction: -1 | 1) => {
     const index = reportTabs.indexOf(current)
     return reportTabs[(index + direction + reportTabs.length) % reportTabs.length]

@@ -6,7 +6,7 @@ import { assistantRuns, businessLineMembers, businessLines, channelAssistantSche
 import { member, user as authUser } from '../db/auth-schema';
 import { LEAD_STATUS } from '../leads/constants';
 import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
-import { businessMinutesBetween, localDateAt } from '../channels/channel-business-time';
+import { businessMinutesBetween, isDuringBusinessTime, localDateAt } from '../channels/channel-business-time';
 import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportForecastValueDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportSellerDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, ResponseWaitReportDto, ResponseWaitRepositoryQueryDto, SalesTrendPointDto } from './reports.dto';
 
 const terminalStages = ['won', 'lost'] as const;
@@ -94,7 +94,7 @@ export class ReportsRepository {
           const inPeriod = localDate >= input.query.from && localDate <= input.query.to;
           if (!inPeriod) waitingSince = null;
           else if (!hasHours) channelsWithoutHours.add(channelId);
-          else if ((businessMinutesBetween(event.occurredAt, new Date(event.occurredAt.getTime() + 60_000), schedule, timeZone, exceptionsByChannel.get(channelId)) ?? 0) > 0) waitingSince = event.occurredAt;
+          else if (isDuringBusinessTime(event.occurredAt, schedule, timeZone, exceptionsByChannel.get(channelId))) waitingSince = event.occurredAt;
         } else if (waitingSince) {
           const minutes = businessMinutesBetween(waitingSince, event.occurredAt, schedule, timeZone, exceptionsByChannel.get(channelId)) ?? 0;
           if (hasHours) getRow(channelId, event.actorUserId, event.actorName, channelName, phoneNumber, false).answered.push(minutes);

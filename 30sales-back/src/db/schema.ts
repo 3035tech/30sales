@@ -797,6 +797,7 @@ export const conversations = pgTable('conversations', {
   index('conversations_org_status_last_message_idx').on(table.organizationId, table.status, table.lastMessageAt),
   index('conversations_org_owner_last_message_idx').on(table.organizationId, table.ownerUserId, table.lastMessageAt),
   index('conversations_org_channel_last_message_idx').on(table.organizationId, table.channelId, table.lastMessageAt),
+  index('conversations_org_type_automation_idx').on(table.organizationId, table.conversationType, table.automationMode),
 ]);
 
 export const conversationGroupParticipants = pgTable('conversation_group_participants', {

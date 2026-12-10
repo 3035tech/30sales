@@ -5,6 +5,7 @@ type TimeInterval = { start: number; end: number; origin: string }
 
 const dateFormatCache = new Map<string, Intl.DateTimeFormat>()
 const timeFormatCache = new Map<string, Intl.DateTimeFormat>()
+const instantFormatCache = new Map<string, Intl.DateTimeFormat>()
 function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
   let fmt = dateFormatCache.get(timeZone)
   if (!fmt) { fmt = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }); dateFormatCache.set(timeZone, fmt) }
@@ -13,6 +14,11 @@ function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
 function getTimeFormatter(timeZone: string): Intl.DateTimeFormat {
   let fmt = timeFormatCache.get(timeZone)
   if (!fmt) { fmt = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); timeFormatCache.set(timeZone, fmt) }
+  return fmt
+}
+function getInstantFormatter(timeZone: string): Intl.DateTimeFormat {
+  let fmt = instantFormatCache.get(timeZone)
+  if (!fmt) { fmt = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); instantFormatCache.set(timeZone, fmt) }
   return fmt
 }
 function minutesOf(time: string): number { const [h, m] = time.split(':').map(Number); return h * 60 + m }
@@ -116,8 +122,9 @@ function localTimeToInstant(localDate: string, time: string, timeZone: string): 
   const [hour, minute] = time.split(':').map(Number)
   const desired = Date.UTC(year, month - 1, day, hour, minute)
   let result = desired
+  const fmt = getInstantFormatter(timeZone)
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(result))
+    const parts = fmt.formatToParts(new Date(result))
     const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((item) => item.type === type)?.value)
     result += desired - Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'))
   }

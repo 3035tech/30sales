@@ -22,6 +22,7 @@ import { CloserEventsService } from './closer-events.service';
 const QUEUE_PAGE_SIZE = 100;
 const QUEUE_PAGE_BATCH_SIZE = 4;
 const MAX_OPPORTUNITY_PAGES = 20;
+const MAX_QUEUE_PAGES = 10;
 const ACTIVE_CONVERSATION_STATUSES = ['open', 'pending', 'snoozed'] as const;
 const TERMINAL_OPPORTUNITY_STAGES = ['won', 'lost'] as const;
 const HANDOFF_EVENT_TYPES = ['qualified_handoff', 'human_requested'] as const;
@@ -163,7 +164,7 @@ export class CloserQueueService {
   }
 
   private async listHandoffs(request: ApiRequestDto, businessLineId?: string): Promise<HandoffRecordDto[]> {
-    const results = await Promise.all((['requested', 'accepted'] as const).map((status: HandoffStatus) => collectPages((offset) => this.handoffs.listPage(request, listHandoffsSchema.parse({ status, businessLineId, limit: QUEUE_PAGE_SIZE, offset })))));
+    const results = await Promise.all((['requested', 'accepted'] as const).map((status: HandoffStatus) => collectPages((offset) => this.handoffs.listPage(request, listHandoffsSchema.parse({ status, businessLineId, limit: QUEUE_PAGE_SIZE, offset })), MAX_QUEUE_PAGES)));
     return results.flat();
   }
 
@@ -172,15 +173,15 @@ export class CloserQueueService {
   }
 
   private async listEvents(request: ApiRequestDto, businessLineId?: string): Promise<CloserEventDto[]> {
-    return collectPages((offset) => this.closerEvents.list(request, listCloserEventsSchema.parse({ businessLineId, limit: QUEUE_PAGE_SIZE, offset })));
+    return collectPages((offset) => this.closerEvents.list(request, listCloserEventsSchema.parse({ businessLineId, limit: QUEUE_PAGE_SIZE, offset })), MAX_QUEUE_PAGES);
   }
 
   private async listTasks(request: ApiRequestDto, businessLineId?: string): Promise<TaskRecordDto[]> {
-    return collectPages((offset) => this.leads.listTasksPage(request, listTasksSchema.parse({ businessLineId, status: 'open', sortBy: 'dueAt', sortDirection: 'asc', limit: QUEUE_PAGE_SIZE, offset })));
+    return collectPages((offset) => this.leads.listTasksPage(request, listTasksSchema.parse({ businessLineId, status: 'open', sortBy: 'dueAt', sortDirection: 'asc', limit: QUEUE_PAGE_SIZE, offset })), MAX_QUEUE_PAGES);
   }
 
   private async listUnreadConversations(request: ApiRequestDto, businessLineId?: string): Promise<ConversationListItemDto[]> {
-    return collectPages((offset) => this.inbox.list(request, listConversationsSchema.parse({ businessLineId, unreadOnly: 'true', limit: QUEUE_PAGE_SIZE, offset })));
+    return collectPages((offset) => this.inbox.list(request, listConversationsSchema.parse({ businessLineId, unreadOnly: 'true', limit: QUEUE_PAGE_SIZE, offset })), MAX_QUEUE_PAGES);
   }
 
   private matchesFilter(item: CloserQueueItemDto, query: ListCloserQueueQueryDto): boolean {

@@ -10,7 +10,6 @@ import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { EVOLUTION_STATUS_RECONCILIATION, PROVIDER_MESSAGE_STATUS_EVENT, WEBHOOK_EVENT_PROCESSING_STATE } from '../webhooks/provider-webhook-events.constants';
 import { MEDIA_ATTACHMENT_STALE_AFTER_MS } from '../attachments/media-attachment.constants';
-import { assistantSchedulesOverlap } from '../agents/assistant-profile-schedule';
 import { CAMPAIGN_DRAFT_STATUS, CAMPAIGN_OUTBOX_STATUS, CAMPAIGN_OUTREACH_EVENT } from '../campaigns/campaigns.constants';
 
 function channelMembershipCondition(organizationId: string, userId: string, canManageAllLines: boolean) {
@@ -188,7 +187,7 @@ export class ChannelsRepository {
     }
   }
 
-  async update(input: ChannelRepositoryUpdateDto): Promise<ChannelRecordDto | null | 'schedule_required' | 'profile_mismatch' | 'reply_schedule_overlap'> {
+  async update(input: ChannelRepositoryUpdateDto): Promise<ChannelRecordDto | null | 'schedule_required' | 'profile_mismatch'> {
     return database.transaction(async (transaction) => {
       const locked = await this.lockAccessibleChannel(transaction, input.organizationId, input.channelId, input.actorUserId, input.canManageAllLines);
       if (!locked) return null;
@@ -223,15 +222,6 @@ export class ChannelsRepository {
       const inboundReplyId = input.input.inboundAssistantProfileId === undefined ? before.inboundAssistantProfileId : input.input.inboundAssistantProfileId;
       const assignedReplyIds = [inboundReplyId, prospectingReplyId, campaignReplyId].filter((id): id is string => id !== null);
       if (new Set(assignedReplyIds).size !== assignedReplyIds.length) return 'profile_mismatch';
-      if (assignedReplyIds.length > 1) {
-        const replyProfiles = await transaction.select({ id: assistantProfiles.id, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday }).from(assistantProfiles)
-          .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, before.businessLineId!), inArray(assistantProfiles.id, assignedReplyIds)));
-        for (let leftIndex = 0; leftIndex < replyProfiles.length; leftIndex += 1) {
-          for (let rightIndex = leftIndex + 1; rightIndex < replyProfiles.length; rightIndex += 1) {
-            if (assistantSchedulesOverlap(replyProfiles[leftIndex], replyProfiles[rightIndex])) return 'reply_schedule_overlap';
-          }
-        }
-      }
       const existingHours = await transaction.select({ dayOfWeek: channelBusinessHours.dayOfWeek, startTime: channelBusinessHours.startTime, endTime: channelBusinessHours.endTime }).from(channelBusinessHours)
         .where(and(eq(channelBusinessHours.organizationId, input.organizationId), eq(channelBusinessHours.channelId, input.channelId)));
       const effectiveMode = input.input.operationMode ?? before.operationMode;

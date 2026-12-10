@@ -7,11 +7,6 @@ export interface AssistantProfileSchedule {
   readonly outreachRespectHolidayCalendar?: boolean;
 }
 
-export function assistantSchedulesOverlap(left: AssistantProfileSchedule, right: AssistantProfileSchedule): boolean {
-  if (left.outreachTimeZone !== right.outreachTimeZone) return true;
-  return left.outreachWindowStart < right.outreachWindowEnd && right.outreachWindowStart < left.outreachWindowEnd;
-}
-
 export function isAssistantProfileAllowedAt(input: { schedule: AssistantProfileSchedule; at: Date; isHoliday: boolean }): boolean {
   const { schedule, at, isHoliday } = input;
   if (schedule.outreachRespectHolidayCalendar && isHoliday) return false;

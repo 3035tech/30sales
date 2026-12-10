@@ -223,6 +223,14 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         stopReason: execution.stopReason,
       });
       assistantModelCompleted = true;
+      if (!execution.result.shouldReply) {
+        this.logger.log(JSON.stringify({ event: 'assistant_reply_suppressed', outcome: 'skipped', reason: 'model_decision', organizationId: context.event.organizationId, conversationId: context.event.conversationId, messageId: context.event.messageId, intent: execution.result.intent }));
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRunDelivery;
+        await this.repository.completeAssistantRunDelivery({ organizationId: context.event.organizationId, runId: assistantRunId, outboundMessageId: null, deliveryState: null, skipped: true });
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeQueueEvent;
+        await this.repository.completeEvent(queueEvent);
+        return;
+      }
       if (execution.result.followUp.action === 'confirm' && context.followUpProposal) {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyConversationPreflight;
         const scheduled = await this.repository.scheduleConfirmedFollowUp({ context, result: execution.result });

@@ -45,7 +45,6 @@ export class ChannelsService {
     if (!result) throw new NotFoundException({ code: 'CHANNEL_NOT_FOUND', message: 'The channel was not found in the active organization.' });
     if (result === 'schedule_required') throw new BadRequestException({ code: 'CHANNEL_SCHEDULE_REQUIRED', message: 'Configure at least one business-hours window before enabling scheduled assistant replies.' });
     if (result === 'profile_mismatch') throw new BadRequestException({ code: 'ASSISTANT_PROFILE_CHANNEL_MISMATCH', message: 'Assistant profiles must match the channel business line and direction.' });
-    if (result === 'reply_schedule_overlap') throw new ConflictException({ code: 'ASSISTANT_REPLY_SCHEDULE_OVERLAP', message: 'Reply assistant schedules assigned to the same number cannot overlap.' });
     return result;
   }
   async transferBusinessLine(request: ApiRequestDto, channelId: string, input: TransferChannelBusinessLineDto): Promise<ChannelRecordDto> {

@@ -188,11 +188,26 @@ export class AssistantRuntimeRepository {
       const [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, channelId: conversations.channelId, personId: conversations.personId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode })
         .from(conversations).where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.channelId, event.channelId))).for('update').limit(1);
       if (!conversation?.personId) return false;
+      if (conversation.ownerUserId || conversation.automationMode === 'human') return false;
+      if (conversation.automationMode === 'paused') {
+        if (conversation.origin !== 'campaign') return false;
+        const [manualPause] = await transaction.select({ id: auditEvents.id }).from(auditEvents)
+          .where(and(
+            eq(auditEvents.organizationId, event.organizationId),
+            eq(auditEvents.entityType, 'conversation'),
+            eq(auditEvents.entityId, conversation.id),
+            eq(auditEvents.action, 'conversation.assistant_paused'),
+            inArray(auditEvents.actorType, ['user', 'platform']),
+          )).limit(1);
+        if (manualPause) return false;
+      } else if (conversation.automationMode !== 'assistant') {
+        return false;
+      }
       const [latestInbound] = await transaction.select({ id: messages.id, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
         .where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, event.conversationId), eq(messages.direction, 'inbound')))
         .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
       if (latestInbound?.id !== event.messageId) return false;
-      if (conversation.automationMode === 'assistant' && !conversation.ownerUserId) return true;
+      if (conversation.automationMode === 'assistant') return true;
 
       const [updated] = await transaction.update(conversations).set({ ownerUserId: null, automationMode: 'assistant', updatedAt: new Date() })
         .where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, event.organizationId))).returning({ id: conversations.id });

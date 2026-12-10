@@ -209,7 +209,7 @@ export function AssistantSettingsWorkspace() {
       setProfileEditingId(null)
       notifySystemAlert(SYSTEM_ALERT_KIND.success, t('assistantSettings.profileSaved'))
     } catch (requestError) {
-      notifySystemAlert(SYSTEM_ALERT_KIND.error, requestError instanceof ApiError && requestError.code === 'ASSISTANT_PROFILE_CONTEXT_IN_USE' ? t('assistantSettings.profileContextInUse') : requestError instanceof ApiError && requestError.code === 'ASSISTANT_REPLY_SCHEDULE_OVERLAP' ? t('assistantSettings.replyScheduleOverlap') : requestError instanceof ApiError && requestError.code === 'ASSISTANT_RUNTIME_NOT_CONFIGURED' ? t('assistantSettings.runtimeMissing') : requestError instanceof ApiError && requestError.code === 'ASSISTANT_TRANSCRIPTION_NOT_CONFIGURED' ? t('assistantSettings.transcriptionMissing') : requestError instanceof ApiError && requestError.status === 409 ? t('assistantSettings.profileNameConflict') : profileDraft.enabled && profileDraft.agentType !== ASSISTANT_AGENT_TYPE.firstContact && profileDraft.systemPrompt.trim().length < 100 ? t('assistantSettings.promptRequired') : t('assistantSettings.profileSaveFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, requestError instanceof ApiError && requestError.code === 'ASSISTANT_PROFILE_CONTEXT_IN_USE' ? t('assistantSettings.profileContextInUse') : requestError instanceof ApiError && requestError.code === 'ASSISTANT_RUNTIME_NOT_CONFIGURED' ? t('assistantSettings.runtimeMissing') : requestError instanceof ApiError && requestError.code === 'ASSISTANT_TRANSCRIPTION_NOT_CONFIGURED' ? t('assistantSettings.transcriptionMissing') : requestError instanceof ApiError && requestError.status === 409 ? t('assistantSettings.profileNameConflict') : profileDraft.enabled && profileDraft.agentType !== ASSISTANT_AGENT_TYPE.firstContact && profileDraft.systemPrompt.trim().length < 100 ? t('assistantSettings.promptRequired') : t('assistantSettings.profileSaveFailed'))
     } finally { setProfileSaving(false) }
   }
 
@@ -247,7 +247,7 @@ export function AssistantSettingsWorkspace() {
       setAssignmentChannelId('')
       notifySystemAlert(SYSTEM_ALERT_KIND.success, t('assistantSettings.profileAssigned'))
     } catch (error) {
-      notifySystemAlert(SYSTEM_ALERT_KIND.error, error instanceof ApiError && error.code === 'ASSISTANT_REPLY_SCHEDULE_OVERLAP' ? t('assistantSettings.replyScheduleOverlap') : t('assistantSettings.profileAssignmentFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSettings.profileAssignmentFailed'))
     } finally {
       setProfileAssignmentSaving(false)
     }

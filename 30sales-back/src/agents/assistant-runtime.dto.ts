@@ -24,7 +24,14 @@ export const assistantAgentResponseSchema = z.object({
   nextStep: z.string().trim().min(1).max(500),
 }).strict();
 export const assistantFollowUpDecisionSchema = z.object({ action: z.enum(['none', 'clarify', 'propose', 'confirm', 'cancel']), dueAt: z.string().datetime({ offset: true }).nullable(), title: z.string().trim().min(2).max(240).nullable(), evidenceQuote: z.string().trim().min(2).max(500).nullable() }).strict();
-export const assistantRuntimeResponseSchema = assistantAgentResponseSchema.extend({ followUp: assistantFollowUpDecisionSchema });
+export const assistantRuntimeResponseSchema = assistantAgentResponseSchema.extend({ replyText: z.string().trim().max(4096), shouldReply: z.boolean(), followUp: assistantFollowUpDecisionSchema }).superRefine((response, context) => {
+  if (response.shouldReply && !response.replyText) {
+    context.addIssue({ code: 'custom', path: ['replyText'], message: 'A reply is required when shouldReply is true.' });
+  }
+  if (!response.shouldReply && response.replyText) {
+    context.addIssue({ code: 'custom', path: ['replyText'], message: 'replyText must be empty when shouldReply is false.' });
+  }
+});
 export const assistantConversationSummarySchema = z.object({
   summary: z.string().trim().min(1).max(1000),
   confirmedFacts: z.array(z.object({ fact: z.string().trim().min(1).max(300), evidence: z.array(z.object({ messageId: z.string().trim().min(1).max(120), quote: z.string().trim().min(1).max(500) }).strict()).min(1).max(3) }).strict()).max(12),

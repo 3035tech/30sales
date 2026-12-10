@@ -134,6 +134,7 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
         .from(conversations)
         .leftJoin(inboxReplyAssessments, and(eq(inboxReplyAssessments.organizationId, conversations.organizationId), eq(inboxReplyAssessments.conversationId, conversations.id), eq(inboxReplyAssessments.inboundMessageId, latestWaitingMessageId)))
         .where(and(
+          eq(conversations.conversationType, 'direct'),
           eq(conversations.automationMode, 'human'),
           inArray(conversations.status, ['open', 'pending']),
           sql`${latestWaitingMessageId} is not null`,
@@ -181,10 +182,10 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
     const payload = replyAssessmentPayloadSchema.safeParse(event.payload);
     if (!payload.success || payload.data.conversationId !== event.aggregateId) return null;
     const { inboundMessageId, conversationId } = payload.data;
-    const [conversation] = await database.select({ id: conversations.id, automationMode: conversations.automationMode, status: conversations.status, assessmentMessageId: inboxReplyAssessments.inboundMessageId })
+    const [conversation] = await database.select({ id: conversations.id, automationMode: conversations.automationMode, status: conversations.status, conversationType: conversations.conversationType, assessmentMessageId: inboxReplyAssessments.inboundMessageId })
       .from(conversations).innerJoin(inboxReplyAssessments, and(eq(inboxReplyAssessments.conversationId, conversations.id), eq(inboxReplyAssessments.organizationId, conversations.organizationId)))
       .where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, event.organizationId), eq(inboxReplyAssessments.inboundMessageId, inboundMessageId), eq(inboxReplyAssessments.outcome, 'pending'))).limit(1);
-    if (!conversation || conversation.automationMode !== 'human' || !['open', 'pending'].includes(conversation.status)) return null;
+    if (!conversation || conversation.automationMode !== 'human' || !['open', 'pending'].includes(conversation.status) || conversation.conversationType !== 'direct') return null;
     const [latestInbound] = await database.select({ id: messages.id }).from(messages).where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, conversationId), eq(messages.direction, 'inbound'))).orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
     if (latestInbound?.id !== inboundMessageId) return null;
     const history = await database.select({ id: messages.id, direction: messages.direction, bodyText: messages.bodyText, transcriptText: messages.transcriptText, reactionEmoji: sql<string | null>`${messages.providerMetadata}->'evolution'->'reaction'->>'emoji'` })

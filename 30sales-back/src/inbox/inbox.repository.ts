@@ -595,6 +595,7 @@ export class InboxRepository {
         eq(messages.organizationId, input.organizationId),
         eq(messages.conversationId, conversations.id),
         eq(messages.direction, 'inbound'),
+        eq(conversations.conversationType, 'direct'),
         eq(conversations.automationMode, 'human'),
         inArray(conversations.status, ['open', 'pending']),
         sql`not exists (
@@ -921,11 +922,11 @@ export class InboxRepository {
 
   async restoreReplyAssessment(input: ConversationReplyAssessmentRestoreDto): Promise<{ id: string; outcome: 'needs_reply' } | 'not_owner' | 'not_found' | 'not_restorable'> {
     return database.transaction(async (transaction) => {
-      const [conversation] = await transaction.select({ id: conversations.id, status: conversations.status, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId })
+      const [conversation] = await transaction.select({ id: conversations.id, status: conversations.status, automationMode: conversations.automationMode, conversationType: conversations.conversationType, ownerUserId: conversations.ownerUserId })
         .from(conversations).where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
       if (!conversation || !await this.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
       if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.actorUserId) return 'not_owner';
-      if (!['open', 'pending'].includes(conversation.status) || conversation.automationMode !== 'human') return 'not_restorable';
+      if (!['open', 'pending'].includes(conversation.status) || conversation.automationMode !== 'human' || conversation.conversationType !== 'direct') return 'not_restorable';
 
       const [latestWaitingInbound] = await transaction.select({ id: messages.id }).from(messages)
         .where(and(

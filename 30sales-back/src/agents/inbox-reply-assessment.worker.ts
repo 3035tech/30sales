@@ -8,6 +8,7 @@ import { AssistantLanguageModelService, AssistantRuntimeModelError } from './ass
 import type { AssistantRuntimeMessageDto } from './assistant-runtime.dto';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from './assistant-runtime.constants';
 import { NotificationsRepository } from '../notifications/notifications.repository';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY, INBOX_REPLY_ASSESSMENT_MODEL, INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_ERROR, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_QUOTA_ERROR, INBOX_REPLY_ASSESSMENT_QUOTA_RETRY_DELAY_MINUTES, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
 const maximumHistoryMessages = 30;
@@ -68,7 +69,7 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
       this.logger.log(JSON.stringify({ event: 'inbox_reply_assessment', outcome, organizationId: event.organizationId, conversationId: event.aggregateId, messageId: context.inboundMessageId, provider: 'anthropic', model: INBOX_REPLY_ASSESSMENT_MODEL, confidence: result.result.confidence, historyComplete: context.historyComplete, contextTurnCount: context.messages.length, contextCharacters: context.messages.reduce((total, message) => total + message.content.length, 0), opaqueInboundAttachmentCount: context.opaqueInboundAttachmentCount, usageInputTokens: result.usageInputTokens, usageOutputTokens: result.usageOutputTokens, estimatedCostUsd: result.usageInputTokens === null || result.usageOutputTokens === null ? null : estimateAssistantTokenCostUsd(INBOX_REPLY_ASSESSMENT_MODEL, result.usageInputTokens, result.usageOutputTokens), pricingVersion: ASSISTANT_PRICING_VERSION, latencyMs: result.latencyMs }));
     } catch (error) {
       if (!event) {
-        this.logger.warn(`Inbox reply assessment polling failed: ${error instanceof Error ? error.name : 'UnknownError'}`);
+        this.logger.warn(JSON.stringify({ event: 'inbox_reply_assessment', outcome: 'polling_failed', ...safeErrorDiagnostics(error) }));
         return;
       }
       const failedEvent = event;
@@ -286,6 +287,6 @@ export class InboxReplyAssessmentWorker implements OnModuleInit, OnModuleDestroy
   }
 
   private logUnexpectedFailure(stage: string, error: unknown): void {
-    this.logger.error(JSON.stringify({ event: 'inbox_reply_assessment', outcome: 'worker_error', stage, errorType: error instanceof Error ? error.name.slice(0, 80) : 'UnknownError' }));
+    this.logger.error(JSON.stringify({ event: 'inbox_reply_assessment', outcome: 'worker_error', stage, ...safeErrorDiagnostics(error) }));
   }
 }

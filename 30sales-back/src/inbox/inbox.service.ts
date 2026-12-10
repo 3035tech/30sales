@@ -3,6 +3,7 @@ import { lookup } from 'dns/promises';
 import type { MessageEvent } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { ApiRequestDto } from '../common/api-request.dto';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 import { TenantAccessService } from '../leads/tenant-access.service';
 import { AssignConversationDto, ConversationAssignDto, ConversationAutomationMode, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, ConversationFollowUpCreateDto, CreateConversationNoteDto, CreateConversationTagDto, LinkPreviewDto, ListConversationsQueryDto, MarkConversationReadInputDto, MessageRecordDto, SendConversationMessageDto, SendConversationMediaDto, SendConversationContactDto, type ConversationStatusUpdateInputDto, type ReconcileConversationContactInputDto, type CreateConversationOpportunityInputDto, type CreateConversationFollowUpInputDto, type ConversationTypingPresenceInputDto, type UpdateConversationContactDetailsInputDto, type StartLeadConversationInputDto, type SendLeadFirstMessageInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
@@ -472,20 +473,36 @@ export class InboxService {
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can add tags.' });
     // Sync to Evolution asynchronously — tag is already saved locally, response is immediate
+    const syncContext = { event: 'evolution_tag_add_sync', organizationId: context.organizationId, conversationId, tagId: result.id, correlationId: request.correlationId };
     void this.repository.getEvolutionTagSyncTarget(context.organizationId, conversationId, result.id, context.userId, context.isPlatformOrganizationContext).then(async (target) => {
       if (!target || target.provider !== CHANNEL_PROVIDER.evolution || !target.phone || !target.ciphertext || !target.iv || !target.authTag) return;
+      let stage = 'credential_resolution';
       try {
         const credentials = await this.credentialResolver.resolve(context.organizationId, target.channelId, { ciphertext: target.ciphertext, iv: target.iv, authTag: target.authTag });
         if (credentials.provider !== CHANNEL_PROVIDER.evolution) return;
+        stage = 'provider_label_lookup';
         const labels = await this.evolutionLabels.list(target.instanceName, credentials);
         const matchedLabel = labels.find((label) => label.name.trim().toLocaleLowerCase('en-US') === result.name.trim().toLocaleLowerCase('en-US'));
-        if (!matchedLabel) return;
+        if (!matchedLabel) {
+          this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'skipped', reason: 'provider_label_not_found', channelId: target.channelId }));
+          return;
+        }
+        stage = 'provider_apply';
         await this.evolutionLabels.apply(target.instanceName, target.phone.replace(/\D/g, ''), matchedLabel.id, true, credentials);
+        stage = 'provider_state_persist';
         await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'provider_accepted', matchedLabel.id);
-      } catch {
-        await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'failed', null).catch(() => undefined);
+        this.logger.log(JSON.stringify({ ...syncContext, outcome: 'completed', channelId: target.channelId }));
+      } catch (error: unknown) {
+        this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'failed', stage, channelId: target.channelId, ...safeErrorDiagnostics(error) }));
+        try {
+          await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'failed', null);
+        } catch (stateError: unknown) {
+          this.logger.error(JSON.stringify({ ...syncContext, outcome: 'failure_state_persist_failed', channelId: target.channelId, ...safeErrorDiagnostics(stateError) }));
+        }
       }
-    }).catch(() => undefined);
+    }).catch((error: unknown) => {
+      this.logger.error(JSON.stringify({ ...syncContext, outcome: 'target_lookup_failed', ...safeErrorDiagnostics(error) }));
+    });
     return result;
   }
   async removeTag(request: ApiRequestDto, conversationId: string, tagId: string) {
@@ -499,12 +516,13 @@ export class InboxService {
     if (target?.provider === CHANNEL_PROVIDER.evolution && target.labelId && target.origin !== 'local' && target.phone && target.ciphertext && target.iv && target.authTag && target.channelId && target.instanceName) {
       // Destructure narrowed values before the async closure — TS loses narrowing inside async IIFEs
       const { channelId, instanceName, phone, ciphertext, iv, authTag, labelId } = target;
+      const syncContext = { event: 'evolution_tag_remove_sync', organizationId: context.organizationId, conversationId, tagId, channelId, correlationId: request.correlationId };
       void (async () => {
         try {
           const credentials = await this.credentialResolver.resolve(context.organizationId, channelId, { ciphertext, iv, authTag });
           if (credentials.provider === CHANNEL_PROVIDER.evolution) await this.evolutionLabels.apply(instanceName, phone.replace(/\D/g, ''), labelId, false, credentials);
         } catch (err) {
-          this.logger.warn(JSON.stringify({ event: 'evolution_tag_remove_sync', outcome: 'failed', conversationId, tagId, reason: err instanceof Error ? err.message.slice(0, 120) : 'unknown' }));
+          this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'failed', stage: 'provider_apply', ...safeErrorDiagnostics(err) }));
         }
       })();
     }

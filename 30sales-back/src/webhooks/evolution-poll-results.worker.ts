@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ChannelCredentialResolverService } from '../channels/channel-credential-resolver.service';
 import { WebhooksRepository } from './webhooks.repository';
 import { EvolutionPollResultsProvider } from './evolution-poll-results.provider';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 @Injectable()
 export class EvolutionPollResultsWorker implements OnModuleInit, OnModuleDestroy {
@@ -41,17 +42,22 @@ export class EvolutionPollResultsWorker implements OnModuleInit, OnModuleDestroy
         await this.repository.setEvolutionPollResultsStatus({ organizationId: job.organizationId, pollMessageId: job.pollMessageId, status: 'unsupported' });
         await this.repository.completeEvolutionPollResultsRefresh(job);
       } else if (outcome.kind === 'retry') {
+        this.logger.warn(JSON.stringify({ event: 'evolution_poll_results', outcome: 'retry_scheduled', reason: outcome.reason,
+          organizationId: job.organizationId, jobId: job.id, pollMessageId: job.pollMessageId, attempt: job.attempts,
+          ...(outcome.httpStatus ? { httpStatus: outcome.httpStatus } : {}),
+          ...(outcome.errorType ? { errorType: outcome.errorType } : {}), ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
+          ...(outcome.causeType ? { causeType: outcome.causeType } : {}), ...(outcome.causeCode ? { causeCode: outcome.causeCode } : {}) }));
         await this.repository.failEvolutionPollResultsRefresh({ ...job, errorCode: 'EVOLUTION_POLL_RESULTS_UNAVAILABLE' });
       } else {
         await this.repository.setEvolutionPollResultsStatus({ organizationId: job.organizationId, pollMessageId: job.pollMessageId, status: 'available', results: outcome.results });
         await this.repository.completeEvolutionPollResultsRefresh(job);
       }
-    } catch {
+    } catch (error: unknown) {
       if (job) {
         try { await this.repository.failEvolutionPollResultsRefresh({ ...job, errorCode: 'EVOLUTION_POLL_RESULTS_FAILED' }); }
-        catch { this.logger.error('Evolution poll result job could not be scheduled for retry.'); }
+        catch (retryError: unknown) { this.logger.error(JSON.stringify({ event: 'evolution_poll_results', outcome: 'retry_persistence_failed', organizationId: job.organizationId, jobId: job.id, pollMessageId: job.pollMessageId, attempt: job.attempts, ...safeErrorDiagnostics(retryError) })); }
       }
-      this.logger.error('Evolution poll result job failed; retry policy applied.');
+      this.logger.error(JSON.stringify({ event: 'evolution_poll_results', outcome: 'worker_failed', ...(job ? { organizationId: job.organizationId, jobId: job.id, pollMessageId: job.pollMessageId, attempt: job.attempts } : {}), ...safeErrorDiagnostics(error) }));
     } finally {
       this.processing = false;
     }

@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { NotificationsRepository } from './notifications.repository';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 @Injectable()
 export class TaskNotificationWorker implements OnModuleInit, OnModuleDestroy {
@@ -25,18 +26,18 @@ export class TaskNotificationWorker implements OnModuleInit, OnModuleDestroy {
     try {
       try {
         await this.repository.processTaskReminderNotifications();
-      } catch (error) {
-        this.logger.error(`Task reminder polling failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      } catch (error: unknown) {
+        this.logger.error(JSON.stringify({ event: 'task_reminder_notification', outcome: 'polling_failed', ...safeErrorDiagnostics(error) }));
       }
       try {
         await this.repository.processOverdueTaskNotifications();
-      } catch (error) {
-        this.logger.error(`Overdue task notification polling failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      } catch (error: unknown) {
+        this.logger.error(JSON.stringify({ event: 'task_overdue_notification', outcome: 'polling_failed', ...safeErrorDiagnostics(error) }));
       }
       try {
         await this.repository.processOverdueConversationResponseNotifications();
-      } catch (error) {
-        this.logger.error(JSON.stringify({ event: 'response_sla_polling_failed', errorType: error instanceof Error ? error.name.slice(0, 80) : 'UnknownError', errorMessage: error instanceof Error ? error.message.slice(0, 240) : 'Unknown error', errorStack: error instanceof Error ? error.stack?.slice(0, 3000) : undefined }));
+      } catch (error: unknown) {
+        this.logger.error(JSON.stringify({ event: 'response_sla_polling_failed', ...safeErrorDiagnostics(error) }));
       }
     } finally {
       this.processing = false;

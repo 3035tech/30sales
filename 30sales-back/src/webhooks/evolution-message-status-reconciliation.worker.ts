@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { EVOLUTION_STATUS_RECONCILIATION } from './provider-webhook-events.constants';
 import { WebhooksRepository } from './webhooks.repository';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 @Injectable()
 export class EvolutionMessageStatusReconciliationWorker implements OnModuleInit, OnModuleDestroy {
@@ -34,15 +35,15 @@ export class EvolutionMessageStatusReconciliationWorker implements OnModuleInit,
         reviewEventCount: payloadErrors.length,
         reviewEvents: payloadErrors,
       }));
-      if (unmatchedExhausted.length > EVOLUTION_STATUS_RECONCILIATION.minimumResultCount) this.logger.debug(JSON.stringify({
+      if (unmatchedExhausted.length > EVOLUTION_STATUS_RECONCILIATION.minimumResultCount) this.logger.warn(JSON.stringify({
         event: 'evolution_message_status_reconciliation',
         outcome: 'review_required',
         reconciledCount: result.reconciled,
         reviewEventCount: unmatchedExhausted.length,
         reviewEvents: unmatchedExhausted,
       }));
-    } catch {
-      this.logger.error('Evolution message status reconciliation polling failed.');
+    } catch (error: unknown) {
+      this.logger.error(JSON.stringify({ event: 'evolution_message_status_reconciliation', outcome: 'polling_failed', ...safeErrorDiagnostics(error) }));
     } finally {
       this.processing = false;
     }

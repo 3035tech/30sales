@@ -9,6 +9,7 @@ import { AppModule } from './app.module';
 import { auth } from './auth/auth';
 import { env } from './config/env';
 import { WebhooksService } from './webhooks/webhooks.service';
+import { HttpErrorLoggingInterceptor } from './common/http-error-logging.interceptor';
 const JSON_BODY_SIZE_LIMIT = '256kb';
 const WEBHOOK_JSON_BODY_SIZE_LIMIT = '4mb';
 const EVOLUTION_WEBHOOK_JSON_BODY_SIZE_LIMIT = '140mb';
@@ -16,6 +17,7 @@ const captureRawBody = (request: Request, _response: Response, buffer: Buffer): 
 const captureEvolutionBodyHash = (request: Request, _response: Response, buffer: Buffer): void => { request.evolutionRawBodyHash = createHash('sha256').update(buffer).digest('hex'); };
 async function bootstrap() {
  const app = await NestFactory.create(AppModule, { bodyParser: false });
+ app.useGlobalInterceptors(new HttpErrorLoggingInterceptor());
  const logger = new Logger('EvolutionWebhookIngress');
  logger.log(JSON.stringify({ event: 'evolution_webhook_capacity_configured', maxConcurrency: env.EVOLUTION_WEBHOOK_MAX_CONCURRENCY }));
  app.enableCors({ origin: env.FRONTEND_URL, credentials: true });

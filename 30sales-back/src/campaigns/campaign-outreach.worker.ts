@@ -4,6 +4,7 @@ import { ChannelsService } from '../channels/channels.service';
 import { CHANNEL_HEALTH_STATUS } from '../channels/channels.dto';
 import { ChannelMessagingAdapterRegistry } from '../inbox/channel-messaging-adapter.registry';
 import { CampaignsRepository } from './campaigns.repository';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 @Injectable()
 export class CampaignOutreachWorker implements OnModuleInit, OnModuleDestroy {
@@ -51,9 +52,9 @@ export class CampaignOutreachWorker implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       if (outreach) {
         try { await this.repository.finishOutreach({ ...outreach, deliveryState: providerCallStarted ? 'unknown' : 'failed', externalMessageId: null }); }
-        catch { this.logger.error('Campaign outreach could not be recorded after an ambiguous provider outcome.'); }
+        catch (persistenceError: unknown) { this.logger.error(JSON.stringify({ event: 'campaign_outreach', outcome: 'delivery_state_persist_failed', organizationId: outreach.organizationId, campaignDraftId: outreach.campaignDraftId, leadId: outreach.leadId, providerCallStarted, ...safeErrorDiagnostics(persistenceError) })); }
       }
-      this.logger.error(`Campaign outreach stopped for manual review: ${error instanceof Error ? error.message : 'unknown error'}`);
+      this.logger.error(JSON.stringify({ event: 'campaign_outreach', outcome: 'stopped_for_manual_review', ...(outreach ? { organizationId: outreach.organizationId, campaignDraftId: outreach.campaignDraftId, leadId: outreach.leadId, channelId: outreach.channelId } : {}), providerCallStarted, ...safeErrorDiagnostics(error) }));
     } finally {
       this.processing = false;
     }

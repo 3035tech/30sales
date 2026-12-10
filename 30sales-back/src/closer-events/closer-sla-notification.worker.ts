@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { CloserEventsRepository } from './closer-events.repository';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 @Injectable()
 export class CloserSlaNotificationWorker implements OnModuleInit, OnModuleDestroy {
@@ -24,8 +25,8 @@ export class CloserSlaNotificationWorker implements OnModuleInit, OnModuleDestro
     this.processing = true;
     try {
       await this.repository.processOverdueSlaNotifications();
-    } catch (error) {
-      this.logger.error(`Closer SLA notification polling failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+    } catch (error: unknown) {
+      this.logger.error(JSON.stringify({ event: 'closer_sla_notification', outcome: 'polling_failed', ...safeErrorDiagnostics(error) }));
     } finally {
       this.processing = false;
     }

@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 import { interval, map, merge, Observable, Subject, Subscription } from 'rxjs';
 import { pool } from '../db';
 import { InboxRepository } from './inbox.repository';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 import { z } from 'zod';
 
 const channelName = 'sales_inbox_updates';
@@ -77,7 +78,7 @@ export class InboxRealtimeService implements OnModuleInit, OnModuleDestroy {
       this.listenerHeartbeat = setInterval(() => void this.pingListener(listener), listenerHeartbeatIntervalMs);
     } catch (error) {
       client?.release(error instanceof Error ? error : undefined);
-      this.logger.error(`Could not start PostgreSQL inbox event listener: ${error instanceof Error ? error.message : 'unknown error'}`);
+      this.logger.error(JSON.stringify({ event: 'inbox_realtime_listener', outcome: 'connect_failed', ...safeErrorDiagnostics(error) }));
       this.scheduleReconnect();
     } finally {
       this.connecting = false;
@@ -102,7 +103,7 @@ export class InboxRealtimeService implements OnModuleInit, OnModuleDestroy {
     if (this.listenerHeartbeat) clearInterval(this.listenerHeartbeat);
     this.listenerHeartbeat = null;
     this.heartbeatInFlight = false;
-    if (error) this.logger.warn(`PostgreSQL inbox event listener disconnected; reconnecting: ${error.message}`);
+    if (error) this.logger.warn(JSON.stringify({ event: 'inbox_realtime_listener', outcome: 'disconnected', reconnectScheduled: true, ...safeErrorDiagnostics(error) }));
     client.release(error);
     this.scheduleReconnect();
   }
@@ -117,17 +118,23 @@ export class InboxRealtimeService implements OnModuleInit, OnModuleDestroy {
 
   private handleNotification(channel: string | undefined, payload: string | undefined): void {
     if (channel !== channelName || !payload) return;
-    try {
-      const parsed: unknown = JSON.parse(payload);
-      const presence = inboxPresenceSchema.safeParse(parsed);
-      if (presence.success) {
-        void this.broadcastPresence(presence.data);
-        return;
-      }
-      const result = inboxUpdateSchema.safeParse(parsed);
-      if (!result.success) return;
-      void this.broadcastUpdate(result.data);
-    } catch { return }
+    let parsed: unknown;
+    try { parsed = JSON.parse(payload) as unknown; }
+    catch (error: unknown) {
+      this.logger.warn(JSON.stringify({ event: 'inbox_realtime_notification', outcome: 'discarded', reason: 'invalid_json', ...safeErrorDiagnostics(error) }));
+      return;
+    }
+    const presence = inboxPresenceSchema.safeParse(parsed);
+    if (presence.success) {
+      void this.broadcastPresence(presence.data);
+      return;
+    }
+    const result = inboxUpdateSchema.safeParse(parsed);
+    if (!result.success) {
+      this.logger.warn(JSON.stringify({ event: 'inbox_realtime_notification', outcome: 'discarded', reason: 'invalid_payload_schema' }));
+      return;
+    }
+    void this.broadcastUpdate(result.data);
   }
 
   private async resolveAccess(organizationId: string, conversationId: string, userIds: string[]): Promise<Set<string>> {
@@ -149,7 +156,7 @@ export class InboxRealtimeService implements OnModuleInit, OnModuleDestroy {
       const accessibleUsers = await this.resolveAccess(update.organizationId, update.conversationId, subscriberList.map(({ userId }) => userId));
       for (const subscriber of subscriberList) if (accessibleUsers.has(subscriber.userId)) subscriber.subject.next({ type: 'conversation.presence', data: update });
     } catch (error) {
-      this.logger.warn(`Could not route inbox presence: ${error instanceof Error ? error.message : 'unknown error'}`);
+      this.logger.warn(JSON.stringify({ event: 'inbox_realtime_presence', outcome: 'broadcast_failed', organizationId: update.organizationId, conversationId: update.conversationId, ...safeErrorDiagnostics(error) }));
     }
   }
 
@@ -160,7 +167,7 @@ export class InboxRealtimeService implements OnModuleInit, OnModuleDestroy {
       const accessibleUsers = await this.resolveAccess(update.organizationId, update.conversationId, subscriberList.map(({ userId }) => userId));
       for (const subscriber of subscriberList) if (accessibleUsers.has(subscriber.userId)) subscriber.subject.next({ type: 'conversation.updated', data: update });
     } catch (error) {
-      this.logger.warn(`Could not route inbox update: ${error instanceof Error ? error.message : 'unknown error'}`);
+      this.logger.warn(JSON.stringify({ event: 'inbox_realtime_update', outcome: 'broadcast_failed', organizationId: update.organizationId, conversationId: update.conversationId, ...safeErrorDiagnostics(error) }));
     }
   }
 }

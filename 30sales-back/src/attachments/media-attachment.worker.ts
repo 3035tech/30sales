@@ -6,6 +6,7 @@ import { MediaDownloadProvider } from './media-download.provider';
 import { MEDIA_STORAGE, type MediaStorage } from './media-storage';
 import { MAX_EVOLUTION_INBOUND_MEDIA_BYTES, MAX_META_CLOUD_INBOUND_MEDIA_BYTES } from './media-limits.constants';
 import { MEDIA_ATTACHMENT_ERROR_STAGE, MEDIA_ATTACHMENT_PROVIDER_REJECTED_ERROR } from './media-attachment.constants';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 const SAFE_ERROR_CODES = new Set(['MEDIA_SOURCE_INVALID', 'MEDIA_PROVIDER_UNAVAILABLE', 'MEDIA_PROVIDER_CIRCUIT_OPEN', MEDIA_ATTACHMENT_PROVIDER_REJECTED_ERROR, 'MEDIA_PROVIDER_RESPONSE_INVALID', 'MEDIA_SIZE_LIMIT_EXCEEDED', 'MEDIA_CHECKSUM_MISMATCH', 'MEDIA_PROVIDER_REDIRECT_INVALID', 'MEDIA_PROVIDER_URL_INVALID']);
 
@@ -35,8 +36,8 @@ export class MediaAttachmentWorker implements OnModuleInit, OnModuleDestroy {
     try {
       const batch = await this.repository.claimPending(1);
       for (const attachment of batch) await this.processOne(attachment);
-    } catch {
-      this.logger.error('Media attachment polling failed');
+    } catch (error: unknown) {
+      this.logger.error(JSON.stringify({ event: 'media_attachment', outcome: 'polling_failed', ...safeErrorDiagnostics(error) }));
     } finally {
       this.processing = false;
     }

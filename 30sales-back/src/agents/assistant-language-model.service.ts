@@ -106,6 +106,7 @@ export type AssistantModelErrorDiagnostics = {
   readonly providerErrorParam?: string | null;
   readonly providerHttpStatus?: number;
   readonly providerErrorDetail?: 'history_must_end_with_user' | 'context_limit' | 'schema_complexity' | 'unsupported_schema' | 'unsupported_parameter' | 'other';
+  readonly providerResponseIssue?: 'invalid_json' | 'invalid_envelope' | 'missing_tool_use' | 'invalid_tool_input';
   readonly requestMessageCount?: number;
   readonly requestMessageChars?: number;
   readonly requestSystemPromptChars?: number;
@@ -327,13 +328,20 @@ export class AssistantLanguageModelService {
         requestToolSchemaBytes: Buffer.byteLength(JSON.stringify(tool.input_schema), 'utf8'),
       });
     }
-    const parsed = responseSchema.safeParse(await response.json().catch(() => null));
-    if (!parsed.success) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false);
+    const responseDiagnostics = (providerResponseIssue: NonNullable<AssistantModelErrorDiagnostics['providerResponseIssue']>): AssistantModelErrorDiagnostics => ({
+      provider: 'anthropic', providerRequestId: response.headers.get('request-id')?.slice(0, 120) ?? null,
+      providerErrorType: null, providerErrorCategory: 'invalid_response', providerHttpStatus: response.status, providerResponseIssue,
+    });
+    let responsePayload: unknown;
+    try { responsePayload = await response.json() as unknown; }
+    catch { throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('invalid_json')); }
+    const parsed = responseSchema.safeParse(responsePayload);
+    if (!parsed.success) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('invalid_envelope'));
     if (parsed.data.stop_reason === 'refusal') throw new AssistantRuntimeModelError('ASSISTANT_MODEL_REFUSED', false);
     const toolResult = parsed.data.content.find((block) => block.type === ASSISTANT_RESPONSE_BLOCK_TYPE.toolUse && block.name === input.tool.name);
-    if (!toolResult) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false);
+    if (!toolResult) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('missing_tool_use'));
     const result = input.resultSchema.safeParse(toolResult.input);
-    if (!result.success) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false);
+    if (!result.success) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('invalid_tool_input'));
     const providerStopReason = parsed.data.stop_reason;
     const stopReason: AssistantStopReason = ASSISTANT_STOP_REASON_VALUES.find((reason) => reason !== ASSISTANT_STOP_REASONS.other && reason === providerStopReason) ?? ASSISTANT_STOP_REASONS.other;
     return {

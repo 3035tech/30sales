@@ -4,6 +4,7 @@ import { AssistantRuntimeModelError } from './assistant-language-model.service';
 import { AssistantAudioTranscriptionService } from './assistant-audio-transcription.service';
 import { OutboundAudioTranscriptionRepository, type OutboundAudioTranscriptionQueueEvent } from './outbound-audio-transcription.repository';
 import { NotificationsRepository } from '../notifications/notifications.repository';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 const payloadSchema = z.object({ organizationId: z.string().uuid(), conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict();
 
@@ -109,19 +110,26 @@ export class OutboundAudioTranscriptionWorker implements OnModuleInit, OnModuleD
       }));
     } catch (error) {
       if (!event) {
-        this.logger.error(JSON.stringify({ event: 'outbound_audio_transcription', outcome: 'polling_failed', errorType: error instanceof Error ? error.name : 'UNKNOWN' }));
+        this.logger.error(JSON.stringify({ event: 'outbound_audio_transcription', outcome: 'polling_failed', ...safeErrorDiagnostics(error) }));
         return;
       }
       const claimedEvent = event;
       const code = error instanceof AssistantRuntimeModelError ? error.code : 'OUTBOUND_AUDIO_TRANSCRIPTION_FAILED';
       const retryable = error instanceof AssistantRuntimeModelError ? error.retryable : true;
-      const reviewRequired = await this.repository.fail(claimedEvent, code, retryable).catch(() => false);
+      let reviewRequired: boolean;
+      try {
+        reviewRequired = await this.repository.fail(claimedEvent, code, retryable);
+      } catch (persistenceError: unknown) {
+        this.logger.error(JSON.stringify({ event: 'outbound_audio_transcription', outcome: 'failure_state_persist_failed', eventId: claimedEvent.id,
+          organizationId: claimedEvent.organizationId, attempt: claimedEvent.attempts, errorCode: code, retryable, ...safeErrorDiagnostics(persistenceError) }));
+        return;
+      }
       const modelDiagnostics = error instanceof AssistantRuntimeModelError ? error.diagnostics : null;
       if (modelDiagnostics?.providerErrorCategory === 'quota' && modelDiagnostics.provider) {
         const payload = payloadSchema.safeParse(claimedEvent.payload);
         if (payload.success && payload.data.organizationId === claimedEvent.organizationId) {
-          await this.notifications.notifyAssistantProviderQuotaExhausted({ organizationId: claimedEvent.organizationId, conversationId: payload.data.conversationId, provider: modelDiagnostics.provider }).catch(() => {
-            this.logger.warn(JSON.stringify({ event: 'assistant_provider_quota_notification_failed', eventId: claimedEvent.id, organizationId: claimedEvent.organizationId, provider: modelDiagnostics.provider }));
+          await this.notifications.notifyAssistantProviderQuotaExhausted({ organizationId: claimedEvent.organizationId, conversationId: payload.data.conversationId, provider: modelDiagnostics.provider }).catch((notificationError: unknown) => {
+            this.logger.warn(JSON.stringify({ event: 'assistant_provider_quota_notification_failed', eventId: claimedEvent.id, organizationId: claimedEvent.organizationId, provider: modelDiagnostics.provider, ...safeErrorDiagnostics(notificationError) }));
           });
         }
       }

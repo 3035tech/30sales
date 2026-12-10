@@ -37,6 +37,7 @@ export class AgentsService {
         providerHttpStatus: diagnostics?.providerHttpStatus,
         providerErrorCategory: diagnostics?.providerErrorCategory,
         providerErrorDetail: diagnostics?.providerErrorDetail,
+        providerResponseIssue: diagnostics?.providerResponseIssue,
         requestMessageCount: diagnostics?.requestMessageCount,
         requestMessageChars: diagnostics?.requestMessageChars,
         requestSystemPromptChars: diagnostics?.requestSystemPromptChars,

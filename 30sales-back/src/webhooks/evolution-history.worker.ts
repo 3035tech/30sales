@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { WebhooksRepository } from './webhooks.repository';
 import { WebhooksService } from './webhooks.service';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 @Injectable()
 export class EvolutionHistoryWorker implements OnModuleInit, OnModuleDestroy {
@@ -23,8 +24,9 @@ export class EvolutionHistoryWorker implements OnModuleInit, OnModuleDestroy {
   private async processNext(): Promise<void> {
     if (this.processing) return;
     this.processing = true;
+    let batch: Awaited<ReturnType<WebhooksRepository['claimEvolutionHistoryBatch']>> = null;
     try {
-      const batch = await this.repository.claimEvolutionHistoryBatch();
+      batch = await this.repository.claimEvolutionHistoryBatch();
       if (!batch) return;
       try {
         await this.webhooks.processEvolutionHistoryBatch(batch);
@@ -32,10 +34,10 @@ export class EvolutionHistoryWorker implements OnModuleInit, OnModuleDestroy {
       } catch (error) {
         const code = error instanceof Error && error.message === 'EVOLUTION_HISTORY_PAYLOAD_INVALID' ? error.message : 'EVOLUTION_HISTORY_BATCH_FAILED';
         await this.repository.failEvolutionHistoryBatch(batch, code);
-        this.logger.error(`Evolution history batch failed (${code}); batch ${batch.id} will follow its retry policy.`);
+        this.logger.error(JSON.stringify({ event: 'evolution_history', outcome: 'batch_failed', organizationId: batch.organizationId, batchId: batch.id, errorCode: code, ...safeErrorDiagnostics(error) }));
       }
     } catch (error) {
-      this.logger.error(`Evolution history polling failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      this.logger.error(JSON.stringify({ event: 'evolution_history', outcome: batch ? 'batch_state_persist_failed' : 'polling_failed', ...(batch ? { organizationId: batch.organizationId, batchId: batch.id } : {}), ...safeErrorDiagnostics(error) }));
     } finally {
       this.processing = false;
     }

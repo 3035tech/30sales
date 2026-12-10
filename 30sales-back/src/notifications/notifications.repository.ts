@@ -122,7 +122,7 @@ export class NotificationsRepository {
 
   async processOverdueConversationResponseNotifications(limitPerOrganization = 500): Promise<number> {
     const organizations = await database.selectDistinct({ organizationId: conversations.organizationId }).from(conversations)
-      .where(and(eq(conversations.automationMode, 'human'), inArray(conversations.status, ['open', 'pending'])));
+      .where(and(eq(conversations.conversationType, 'direct'), eq(conversations.automationMode, 'human'), inArray(conversations.status, ['open', 'pending'])));
     let createdCount = 0;
     for (const { organizationId } of organizations) {
       const waitingMessageId = sql<string | null>`(
@@ -167,6 +167,7 @@ export class NotificationsRepository {
         .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
         .where(and(
           eq(conversations.organizationId, organizationId),
+          eq(conversations.conversationType, 'direct'),
           eq(conversations.automationMode, 'human'),
           inArray(conversations.status, ['open', 'pending']),
           isNotNull(conversations.channelId),

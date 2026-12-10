@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, LogOut, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from './components/ui/WorkspaceState'
+import { WorkspaceErrorBoundary } from './components/ui/AppLoadErrorBoundary'
 import { Button } from './components/ui/Button'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from './components/ui/DropdownMenu'
 import { SelectField } from './components/ui/FormControls'
@@ -511,6 +512,7 @@ export default function App() {
           <Button type="button" onClick={() => navigateToPage('businessLines')}>{t(allBusinessLines.length === 0 ? 'businessLines.homeSetupAction' : 'businessLines.homeInactiveAction')}<ArrowRight size={15} aria-hidden="true" /></Button>
         </section>}
         <div key={page} className="workspace-transition">
+        <WorkspaceErrorBoundary>
         <Suspense fallback={<WorkspaceState kind="loading" compact message={t('common.loading')} />}>
         {page === 'profile' ? <UserProfileWorkspace user={current.user} onUserNameUpdated={(name) => setCurrent((session) => session ? { ...session, user: { ...session.user, name } } : session)} />
           : page === 'closerSla' ? <CloserSlaSettingsWorkspace />
@@ -531,6 +533,7 @@ export default function App() {
                   : page === 'imports' ? <ImportsWorkspace />
             : <TodayWorkspace userId={current.user.id} navigate={navigateToPage} allowedPages={current.platformOrganizationContext ? Object.keys(pagePaths) as Page[] : allowedPages} />}
         </Suspense>
+        </WorkspaceErrorBoundary>
         </div>
       </div>
     </section>

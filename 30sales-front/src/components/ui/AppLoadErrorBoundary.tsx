@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from './Button'
+import { WorkspaceState } from './WorkspaceState'
 import './AppLoadErrorBoundary.css'
 
 type BoundaryState = { hasError: boolean }
@@ -29,9 +30,36 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
   }
 }
 
+type WorkspaceBoundaryProps = { children: ReactNode; title: string; description: string; tryAgainLabel: string }
+
+class WorkspaceBoundary extends Component<WorkspaceBoundaryProps, BoundaryState> {
+  state: BoundaryState = { hasError: false }
+
+  static getDerivedStateFromError(): BoundaryState {
+    return { hasError: true }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return <WorkspaceState kind="error" message={this.props.title} detail={this.props.description}>
+        <Button type="button" onClick={() => this.setState({ hasError: false })}>{this.props.tryAgainLabel}</Button>
+      </WorkspaceState>
+    }
+
+    return this.props.children
+  }
+}
+
 export function AppLoadErrorBoundary({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   return <Boundary title={t('common.loadErrorTitle')} description={t('common.loadErrorDescription')} reloadLabel={t('common.reloadPage')}>
     {children}
   </Boundary>
+}
+
+export function WorkspaceErrorBoundary({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
+  return <WorkspaceBoundary title={t('common.workspaceErrorTitle')} description={t('common.workspaceErrorDescription')} tryAgainLabel={t('common.tryAgain')}>
+    {children}
+  </WorkspaceBoundary>
 }

@@ -20,12 +20,20 @@ export function instantFromOperationDateTimeInput(value: string): string {
   return Temporal.PlainDateTime.from(value).toZonedDateTime(OPERATION_TIME_ZONE).toInstant().toString()
 }
 
+const dtfCache = new Map<string, Intl.DateTimeFormat>()
+function getCachedFormatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}\0${JSON.stringify(options)}`
+  let fmt = dtfCache.get(key)
+  if (!fmt) { fmt = new Intl.DateTimeFormat(locale, options); dtfCache.set(key, fmt) }
+  return fmt
+}
+
 export function formatOperationDateTime(value: string | Date, locale: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }): string {
-  return new Intl.DateTimeFormat(locale, { ...options, timeZone: OPERATION_TIME_ZONE }).format(typeof value === 'string' ? new Date(value) : value)
+  return getCachedFormatter(locale, { ...options, timeZone: OPERATION_TIME_ZONE }).format(typeof value === 'string' ? new Date(value) : value)
 }
 
 export function formatOperationDate(value: string, locale: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }): string {
-  return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`))
+  return getCachedFormatter(locale, { ...options, timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`))
 }
 
 export function operationDateKey(value: string): string {

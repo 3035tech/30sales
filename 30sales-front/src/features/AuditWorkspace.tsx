@@ -1,5 +1,5 @@
 import { Button, CalendarField, SelectField, TextField } from '../components/ui/FormControls'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
@@ -25,18 +25,22 @@ export function AuditWorkspace() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [selectedEvent, setSelectedEvent] = useState<AuditEventDto | null>(null)
+  const loadRevision = useRef(0)
 
   const refresh = useCallback(async () => {
-    setLoading(true)
-    setError(false)
+    const revision = ++loadRevision.current
+    setLoading(true); setError(false)
     try {
-      setPage(await api.audit.list({ action: action.trim() || undefined, entityType: entityType || undefined, from: from ? new Date(from).toISOString() : undefined, to: to ? new Date(to).toISOString() : undefined, sortBy, sortDirection, limit, offset }))
-    } catch { setError(true) }
-    finally { setLoading(false) }
+      const result = await api.audit.list({ action: action.trim() || undefined, entityType: entityType || undefined, from: from ? new Date(from).toISOString() : undefined, to: to ? new Date(to).toISOString() : undefined, sortBy, sortDirection, limit, offset })
+      if (revision !== loadRevision.current) return
+      setPage(result)
+    } catch { if (revision === loadRevision.current) setError(true) }
+    finally { if (revision === loadRevision.current) setLoading(false) }
   }, [action, entityType, from, to, sortBy, sortDirection, limit, offset])
 
   useEffect(() => { void refresh() }, [refresh])
-  const dateLabel = (value: string) => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  const dateFormatter = useMemo(() => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }), [i18n.language])
+  const dateLabel = (value: string) => dateFormatter.format(new Date(value))
   const entityLabel = (value: string) => value === 'messaging_channel' ? t('channels.columns.name') : t(`audit.entities.${value}`, { defaultValue: value })
   const actionLabel = (value: string) => t(`audit.actions.${value}`, { defaultValue: value })
   const formatState = (value: unknown) => value == null ? '—' : JSON.stringify(value, null, 2) ?? '—'

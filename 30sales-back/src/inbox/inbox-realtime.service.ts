@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 const channelName = 'sales_inbox_updates';
 const listenerHeartbeatIntervalMs = 60_000;
+const ACCESS_CACHE_TTL_MS = 30_000;
 const inboxUpdateSchema = z.object({ organizationId: z.string().uuid(), conversationId: z.string().uuid(), occurredAt: z.string().datetime() }).strict();
 const inboxPresenceSchema = z.object({ type: z.literal('presence'), organizationId: z.string().uuid(), conversationId: z.string().uuid(), state: z.enum(['composing', 'recording', 'paused', 'available', 'unavailable']), participantId: z.string().max(250).nullable(), occurredAt: z.string().datetime() }).strict();
 type InboxUpdate = z.infer<typeof inboxUpdateSchema>;
@@ -17,6 +18,7 @@ type InboxSubscriber = { readonly subject: Subject<MessageEvent>; readonly userI
 export class InboxRealtimeService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(InboxRealtimeService.name);
   private readonly subscribers = new Map<string, Set<InboxSubscriber>>();
+  private readonly accessCache = new Map<string, { result: Set<string>; expiresAt: number }>();
   private listener: PoolClient | null = null;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private listenerHeartbeat: NodeJS.Timeout | null = null;
@@ -128,11 +130,23 @@ export class InboxRealtimeService implements OnModuleInit, OnModuleDestroy {
     } catch { return }
   }
 
+  private async resolveAccess(organizationId: string, conversationId: string, userIds: string[]): Promise<Set<string>> {
+    if (userIds.length === 0) return new Set();
+    const key = `${organizationId}:${conversationId}:${[...userIds].sort().join(',')}`;
+    const now = Date.now();
+    const cached = this.accessCache.get(key);
+    if (cached && cached.expiresAt > now) return cached.result;
+    const result = await this.repository.listUsersWithConversationAccess(organizationId, conversationId, userIds);
+    this.accessCache.set(key, { result, expiresAt: now + ACCESS_CACHE_TTL_MS });
+    if (this.accessCache.size > 500) for (const [k, v] of this.accessCache) if (v.expiresAt <= now) this.accessCache.delete(k);
+    return result;
+  }
+
   private async broadcastPresence(update: z.infer<typeof inboxPresenceSchema>): Promise<void> {
     try {
       const subscribers = this.subscribers.get(update.organizationId) ?? [];
       const subscriberList = [...subscribers];
-      const accessibleUsers = await this.repository.listUsersWithConversationAccess(update.organizationId, update.conversationId, subscriberList.map(({ userId }) => userId));
+      const accessibleUsers = await this.resolveAccess(update.organizationId, update.conversationId, subscriberList.map(({ userId }) => userId));
       for (const subscriber of subscriberList) if (accessibleUsers.has(subscriber.userId)) subscriber.subject.next({ type: 'conversation.presence', data: update });
     } catch (error) {
       this.logger.warn(`Could not route inbox presence: ${error instanceof Error ? error.message : 'unknown error'}`);
@@ -143,7 +157,7 @@ export class InboxRealtimeService implements OnModuleInit, OnModuleDestroy {
     try {
       const subscribers = this.subscribers.get(update.organizationId) ?? [];
       const subscriberList = [...subscribers];
-      const accessibleUsers = await this.repository.listUsersWithConversationAccess(update.organizationId, update.conversationId, subscriberList.map(({ userId }) => userId));
+      const accessibleUsers = await this.resolveAccess(update.organizationId, update.conversationId, subscriberList.map(({ userId }) => userId));
       for (const subscriber of subscriberList) if (accessibleUsers.has(subscriber.userId)) subscriber.subject.next({ type: 'conversation.updated', data: update });
     } catch (error) {
       this.logger.warn(`Could not route inbox update: ${error instanceof Error ? error.message : 'unknown error'}`);

@@ -12,6 +12,8 @@ import { INBOX_ACTIVE_CONVERSATION_STATUSES } from '../inbox/inbox.constants';
 import { EVOLUTION_STATUS_RECONCILIATION, META_EXTERNAL_RECORD_TYPE, PROVIDER_EVENT_FAMILY, PROVIDER_MESSAGE_DELIVERY_STATES, PROVIDER_MESSAGE_STATUS_EVENT, WEBHOOK_EVENT_PROCESSING_STATE } from './provider-webhook-events.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
+import { channelOperationModeSchema } from '../channels/channels.dto';
+import { selectAssistantReplyProfileId } from '../agents/assistant-profile-routing';
 import { applyPendingEvolutionMessageStatuses } from './pending-message-statuses';
 import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
@@ -612,7 +614,7 @@ export class WebhooksRepository {
         .onConflictDoNothing({ target: [inboxEvents.organizationId, inboxEvents.provider, inboxEvents.externalEventId] }).returning({ id: inboxEvents.id });
       if (!event) return 'duplicate';
 
-      const [channel] = await transaction.select({ operationMode: messagingChannels.operationMode, businessLineId: messagingChannels.businessLineId, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId }).from(messagingChannels)
+      const [channel] = await transaction.select({ operationMode: messagingChannels.operationMode, businessLineId: messagingChannels.businessLineId, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, campaignReplyAssistantProfileId: messagingChannels.campaignReplyAssistantProfileId, outboundReplyAssistantProfileId: messagingChannels.outboundReplyAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId }).from(messagingChannels)
         .where(and(eq(messagingChannels.id, input.channelId), eq(messagingChannels.organizationId, input.organizationId))).limit(1);
       if (!channel) throw new Error('Inbound message channel is unavailable in the active organization.');
 
@@ -694,7 +696,13 @@ export class WebhooksRepository {
       let opportunityId = conversation?.opportunityId ?? lead?.opportunityId ?? null;
       if (!conversationId) {
         const outboundMode = channel.operationMode === 'outbound';
-        const selectedProfileId = outboundMode ? channel.outboundAssistantProfileId : channel.inboundAssistantProfileId;
+        const selectedProfileId = selectAssistantReplyProfileId({
+          origin: 'inbox',
+          operationMode: channelOperationModeSchema.parse(channel.operationMode),
+          inboundAssistantProfileId: channel.inboundAssistantProfileId,
+          campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId,
+          outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId,
+        });
         const [profile] = selectedProfileId ? await transaction.select({ enabled: assistantProfiles.enabled }).from(assistantProfiles)
           .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId ?? ''))).limit(1) : [];
         const [lineAgent] = !selectedProfileId && !outboundMode && channel.businessLineId ? await transaction.select({ enabled: agentSettings.enabled }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.businessLineId, channel.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
@@ -735,7 +743,7 @@ export class WebhooksRepository {
           sizeBytes: input.media.sizeBytes,
           sha256: input.media.sha256,
         });
-        await transaction.update(conversations).set({ status: 'open', ...(channel.operationMode === 'outbound' && conversation?.origin !== 'campaign' && !conversation?.ownerUserId ? { automationMode: 'paused' as const } : {}), lastMessageAt: sql`greatest(coalesce(${conversations.lastMessageAt}, ${input.occurredAt}), ${input.occurredAt})`, updatedAt: new Date() })
+        await transaction.update(conversations).set({ status: 'open', lastMessageAt: sql`greatest(coalesce(${conversations.lastMessageAt}, ${input.occurredAt}), ${input.occurredAt})`, updatedAt: new Date() })
           .where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, input.organizationId)));
         await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId, occurredAt: input.occurredAt.toISOString() })})`);
         await transaction.insert(outboxEvents).values({

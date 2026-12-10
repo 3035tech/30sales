@@ -13,6 +13,7 @@ import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channel
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
 import { isAssistantProfileAllowedAt, type AssistantProfileSchedule } from './assistant-profile-schedule';
+import { selectAssistantReplyProfileId } from './assistant-profile-routing';
 import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_ERROR, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
 type AgentSendChannel = { channelId: string; provider: AssistantInboundEventDto['provider']; providerChannelId: string; recipientPhone: string; credentials: { ciphertext: string; iv: string; authTag: string } };
@@ -99,7 +100,13 @@ export class AssistantRuntimeRepository {
       .where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.channelId, event.channelId))).limit(1);
     if (!context || context.provider !== event.provider || !context.channelActive || (context.businessLineId && context.businessLineStatus !== 'active')) return null;
     const operationMode = channelOperationModeSchema.parse(context.operationMode);
-    const selectedProfileId = context.origin === 'campaign' ? context.campaignReplyAssistantProfileId : operationMode === 'outbound' ? context.outboundReplyAssistantProfileId : context.inboundAssistantProfileId;
+    const selectedProfileId = selectAssistantReplyProfileId({
+      origin: context.origin,
+      operationMode,
+      inboundAssistantProfileId: context.inboundAssistantProfileId,
+      campaignReplyAssistantProfileId: context.campaignReplyAssistantProfileId,
+      outboundReplyAssistantProfileId: context.outboundReplyAssistantProfileId,
+    });
     const [profileAgent] = selectedProfileId ? await database.select({ enabled: assistantProfiles.enabled, model: assistantProfiles.model, transcribeAudio: assistantProfiles.transcribeAudio, systemPrompt: assistantProfiles.systemPrompt, updatedByUserId: assistantProfiles.updatedByUserId, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday, outreachRespectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
       .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, event.organizationId), eq(assistantProfiles.businessLineId, context.businessLineId ?? ''))).limit(1) : [];
     const [lineAgent] = !selectedProfileId && context.businessLineId ? await database.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)
@@ -190,7 +197,9 @@ export class AssistantRuntimeRepository {
       if (!conversation?.personId) return false;
       if (conversation.ownerUserId || conversation.automationMode === 'human') return false;
       if (conversation.automationMode === 'paused') {
-        if (conversation.origin !== 'campaign') return false;
+        const [channel] = await transaction.select({ operationMode: messagingChannels.operationMode }).from(messagingChannels)
+          .where(and(eq(messagingChannels.id, event.channelId), eq(messagingChannels.organizationId, event.organizationId))).limit(1);
+        if (conversation.origin !== 'campaign' && channel?.operationMode !== 'outbound') return false;
         const [manualPause] = await transaction.select({ id: auditEvents.id }).from(auditEvents)
           .where(and(
             eq(auditEvents.organizationId, event.organizationId),
@@ -293,7 +302,13 @@ export class AssistantRuntimeRepository {
         .limit(1);
       if (!channel?.isActive || (channel.businessLineId && channel.lineStatus !== 'active') || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || channel.provider !== input.context.event.provider) return { skipped: true };
       const outboundMode = channelOperationModeSchema.parse(channel.operationMode) === 'outbound';
-      const selectedProfileId = conversation.origin === 'campaign' ? channel.campaignReplyAssistantProfileId : outboundMode ? channel.outboundReplyAssistantProfileId : channel.inboundAssistantProfileId;
+      const selectedProfileId = selectAssistantReplyProfileId({
+        origin: conversation.origin,
+        operationMode: channelOperationModeSchema.parse(channel.operationMode),
+        inboundAssistantProfileId: channel.inboundAssistantProfileId,
+        campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId,
+        outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId,
+      });
       const [profileAgent] = selectedProfileId ? await transaction.select({ enabled: assistantProfiles.enabled, model: assistantProfiles.model, transcribeAudio: assistantProfiles.transcribeAudio, systemPrompt: assistantProfiles.systemPrompt, updatedByUserId: assistantProfiles.updatedByUserId, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday, outreachRespectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
         .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, conversation.organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId ?? ''))).limit(1) : [];
       const [lineAgent] = !selectedProfileId && channel.businessLineId ? await transaction.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)

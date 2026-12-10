@@ -4,3 +4,10 @@ export const ASSISTANT_AGENT_TYPES = [ASSISTANT_AGENT_TYPE.firstContact, ASSISTA
 export const ASSISTANT_CONVERSATION_ASSIST_MODES = ['summary', 'question'] as const
 export const ASSISTANT_CONVERSATION_ASSIST_MODE = { summary: 'summary', question: 'question' } as const
 export const ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH = 1200
+export const ASSISTANT_CONVERSATION_ASSIST_ERROR = {
+  historyEmpty: 'CONVERSATION_HISTORY_EMPTY',
+  assistantUnavailable: 'ASSISTANT_NOT_AVAILABLE',
+  conversationNotHandedOff: 'CONVERSATION_NOT_HANDED_OFF',
+  conversationOwnerRequired: 'CONVERSATION_OWNER_REQUIRED',
+  generationFailed: 'ASSISTANT_GENERATION_FAILED',
+} as const

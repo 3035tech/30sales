@@ -12,8 +12,8 @@ import { businessMinutesBetween } from '../../lib/businessTime'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Modal } from '../../components/ui/Modal'
 import i18n from '../../lib/i18n'
-import { formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationCalendarDate, operationDateKey, operationDayBoundary } from '../../lib/dateTime'
-import { ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH, ASSISTANT_CONVERSATION_ASSIST_MODE } from '../../lib/agentConstants'
+import { dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationCalendarDate, operationDateKey, operationDayBoundary } from '../../lib/dateTime'
+import { ASSISTANT_CONVERSATION_ASSIST_ERROR, ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH, ASSISTANT_CONVERSATION_ASSIST_MODE } from '../../lib/agentConstants'
 import { INBOX_ATTACHMENT_ACCEPT, INBOX_AUDIO_MIME_PREFIX, INBOX_AUDIO_PLAYER, INBOX_AUDIO_RECORDING, INBOX_COMPOSER_MODE, INBOX_COMPOSER_MODES, INBOX_DELIVERY_STATE, INBOX_REALTIME_REFRESH_INTERVAL_MS } from '../../lib/inboxConstants'
 import { z } from 'zod'
 import './InboxWorkspace.css'
@@ -24,6 +24,18 @@ const INBOX_COMPOSER_EMOJIS = ['😀', '😃', '😄', '😁', '😊', '🙂', '
 const INBOX_QUICK_VIEWS = ['all', 'mine', 'unassigned', 'unread', 'open', 'awaiting', 'awaitingMine'] as const
 type InboxQuickView = (typeof INBOX_QUICK_VIEWS)[number]
 type InboxConversationSort = 'priority' | 'newest' | 'oldest'
+
+function opportunitySummaryAiErrorKey(error: unknown): string {
+  if (!(error instanceof ApiError)) return 'unavailable'
+  switch (error.code) {
+    case ASSISTANT_CONVERSATION_ASSIST_ERROR.historyEmpty: return 'historyEmpty'
+    case ASSISTANT_CONVERSATION_ASSIST_ERROR.assistantUnavailable: return 'assistantUnavailable'
+    case ASSISTANT_CONVERSATION_ASSIST_ERROR.conversationNotHandedOff: return 'conversationNotHandedOff'
+    case ASSISTANT_CONVERSATION_ASSIST_ERROR.conversationOwnerRequired: return 'conversationOwnerRequired'
+    case ASSISTANT_CONVERSATION_ASSIST_ERROR.generationFailed: return 'generationFailed'
+    default: return 'unavailable'
+  }
+}
 
 function sortInboxConversations(conversations: ConversationDto[], sort: InboxConversationSort): ConversationDto[] {
   return [...conversations].sort((left, right) => {
@@ -307,6 +319,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [opportunityUnknowns, setOpportunityUnknowns] = useState<string[]>([])
   const [opportunityNextAction, setOpportunityNextAction] = useState('')
   const [opportunityDueAt, setOpportunityDueAt] = useState('')
+  const [opportunityDueAtMinimum, setOpportunityDueAtMinimum] = useState('')
   const [opportunityGenerating, setOpportunityGenerating] = useState(false)
   const [opportunitySaving, setOpportunitySaving] = useState(false)
   const [opportunityError, setOpportunityError] = useState('')
@@ -1047,7 +1060,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     if (!selected) return
     setOpportunityRequestKey(crypto.randomUUID())
     setLeadSearch(''); setLeadOptions([]); setReconcileLeadId(''); setReconcileLead(null)
-    setOpportunitySummary(''); setOpportunityFacts([]); setOpportunityUnknowns([]); setOpportunityNextAction(''); setOpportunityDueAt(''); setOpportunityError(''); setOpportunityOpen(true)
+    setOpportunitySummary(''); setOpportunityFacts([]); setOpportunityUnknowns([]); setOpportunityNextAction(''); setOpportunityDueAt(''); setOpportunityDueAtMinimum(dateTimeInputInOperationTimeZone(new Date(Date.now() + 60_000).toISOString())); setOpportunityError(''); setOpportunityOpen(true)
   }
   const openFollowUp = () => {
     if (!selected) return
@@ -1076,12 +1089,16 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     try {
       const result = await api.agents.assistConversation(selected.id, { mode: ASSISTANT_CONVERSATION_ASSIST_MODE.summary })
       setOpportunitySummary(result.summary); setOpportunityFacts(result.confirmedFacts); setOpportunityUnknowns(result.unknowns); setOpportunityNextAction(result.nextStep)
-    } catch { setOpportunityError(t('inbox.opportunityCreation.aiFailed')) }
+    } catch (error) { setOpportunityError(t(`inbox.opportunityCreation.aiErrors.${opportunitySummaryAiErrorKey(error)}`)) }
     finally { setOpportunityGenerating(false) }
   }
   const saveOpportunityFromConversation = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!selected || !reconcileLeadId || !opportunitySummary.trim() || !opportunityNextAction.trim() || !opportunityDueAt) return
+    if (new Date(instantFromOperationDateTimeInput(opportunityDueAt)).getTime() <= Date.now()) {
+      setOpportunityError(t('inbox.opportunityCreation.dueAtPast'))
+      return
+    }
     setOpportunitySaving(true); setOpportunityError('')
     try {
       await api.inbox.createOpportunity(selected.id, { requestKey: opportunityRequestKey || crypto.randomUUID(), leadId: reconcileLeadId, createOpportunity: true, summary: opportunitySummary.trim(), confirmedFacts: opportunityFacts, unknowns: opportunityUnknowns, nextAction: opportunityNextAction.trim(), nextActionAt: instantFromOperationDateTimeInput(opportunityDueAt) })
@@ -1335,11 +1352,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         {leadOptions.length > 0 && <div className="inbox-contact-reconcile-options" role="group" aria-label={t('inbox.contactReconciliation.results')}>{leadOptions.map((lead) => <Button key={lead.id} type="button" className={reconcileLeadId === lead.id ? 'active' : ''} aria-pressed={reconcileLeadId === lead.id} onClick={() => { setReconcileLeadId(lead.id); setReconcileLead(lead); setOpportunityError('') }}>{lead.accountName} · {lead.contactName ?? t('inbox.unknownContact')}</Button>)}</div>}
         {reconcileLead && <p className="inbox-contact-reconcile-selected"><strong>{t('inbox.contactReconciliation.selectedLead')}:</strong> {reconcileLead.accountName} · {reconcileLead.contactName ?? t('inbox.unknownContact')}</p>}
         <Button type="button" disabled={!reconcileLeadId || opportunityGenerating} onClick={() => void generateOpportunityContext()}><Sparkles size={15} />{opportunityGenerating ? t('inbox.opportunityCreation.generating') : t('inbox.opportunityCreation.generate')}</Button>
-        <label>{t('inbox.opportunityCreation.summary')}<TextareaField value={opportunitySummary} onChange={(event) => setOpportunitySummary(event.target.value)} maxLength={8000} /></label>
+        <label>{t('inbox.opportunityCreation.summary')}<TextareaField value={opportunitySummary} onChange={(event) => { setOpportunitySummary(event.target.value); setOpportunityError('') }} maxLength={8000} /></label>
         {opportunityFacts.length > 0 && <div><strong>{t('inbox.opportunityCreation.facts')}</strong><ul>{opportunityFacts.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
-        {opportunityUnknowns.length > 0 && <div><strong>{t('inbox.opportunityCreation.unknowns')}</strong><ul>{opportunityUnknowns.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
-        <label>{t('inbox.opportunityCreation.nextAction')}<TextField value={opportunityNextAction} onChange={(event) => setOpportunityNextAction(event.target.value)} maxLength={500} /></label>
-        <label>{t('inbox.opportunityCreation.dueAt')}<CalendarField mode="datetime-local" value={opportunityDueAt} onValueChange={setOpportunityDueAt} required /></label>
+        {opportunityUnknowns.length > 0 && <div><strong>{t('inbox.opportunityCreation.unknowns')}</strong><p className="inbox-opportunity-unknowns-hint">{t('inbox.opportunityCreation.unknownsHint')}</p><ul>{opportunityUnknowns.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
+        <label>{t('inbox.opportunityCreation.nextAction')}<TextField value={opportunityNextAction} onChange={(event) => { setOpportunityNextAction(event.target.value); setOpportunityError('') }} maxLength={500} /></label>
+        <label>{t('inbox.opportunityCreation.dueAt')}<CalendarField mode="datetime-local" min={opportunityDueAtMinimum} value={opportunityDueAt} onValueChange={(value) => { setOpportunityDueAt(value); setOpportunityError('') }} required /></label>
         {opportunityError && <WorkspaceState kind="error" compact message={opportunityError} />}
         <Button type="submit" disabled={opportunitySaving || !reconcileLeadId || opportunitySummary.trim().length < 10 || opportunityNextAction.trim().length < 3 || !opportunityDueAt}>{opportunitySaving ? t('common.saving') : t('inbox.opportunityCreation.save')}</Button>
       </form>

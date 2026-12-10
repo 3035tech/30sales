@@ -2,7 +2,7 @@ import { Tabs } from '../components/ui/TabList'
 import { PaginationPages } from '../components/ui/PaginationPages'
 import { Button, CalendarField, CurrencyField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, Clock3, Eye, FileText, Filter, History, Layers3, LayoutGrid, List, Mail, MessageSquarePlus, Phone, Plus, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, CircleX, Clock3, Eye, FileText, Filter, History, Layers3, LayoutGrid, List, LockKeyhole, Mail, MessageSquarePlus, Phone, Plus, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
@@ -475,6 +475,17 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     catch { setError(t('errors.loadPipeline')) } finally { setTransferLoading(false) }
   }
 
+  const beginTerminalTransition = (stage: 'won' | 'lost') => {
+    const terminalStage = availableStages.find((item) => item.isActive && item.stage === stage)
+    if (!terminalStage || !canMove) return
+    setTargetKey(terminalStage.key)
+    setTargetPipelineId(opportunity.pipelineId)
+    setTargetStages(availableStages)
+    setError('')
+    setEditing(true)
+    setActiveTab(OPPORTUNITY_MODAL_TAB.move)
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setError('')
     try {
@@ -672,7 +683,11 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     </section>
     {opportunity.lossReason && <p className="opportunity-loss">{t('pipeline.lossReason')}: {opportunity.lossReasonCategory ? `${t(`pipeline.lossReasonCategories.${opportunity.lossReasonCategory}`)} · ` : ''}{opportunity.lossReason}</p>}
     {opportunity.canUpdate && !terminal(opportunity.stage) && <Button className="opportunity-edit" onClick={() => { setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setEditing(true); setActiveTab(OPPORTUNITY_MODAL_TAB.edit) }}><Save size={14} />{t('pipeline.editDetails')}</Button>}
-    {canMove && <Button className="opportunity-edit" onClick={() => { setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setEditing(true); setActiveTab(OPPORTUNITY_MODAL_TAB.move) }}><TrendingUp size={14} />{t('pipeline.advance')}</Button>}
+    {canMove && <div className="opportunity-terminal-actions">
+      <Button className="opportunity-edit" onClick={() => { setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setEditing(true); setActiveTab(OPPORTUNITY_MODAL_TAB.move) }}><TrendingUp size={14} />{t('pipeline.advance')}</Button>
+      {availableStages.some((stage) => stage.isActive && stage.stage === 'won') && <Button className="opportunity-mark-won" onClick={() => beginTerminalTransition('won')}><CheckCircle2 size={14} aria-hidden="true" />{t('pipeline.markWon')}</Button>}
+      {availableStages.some((stage) => stage.isActive && stage.stage === 'lost') && <Button className="opportunity-mark-lost" onClick={() => beginTerminalTransition('lost')}><CircleX size={14} aria-hidden="true" />{t('pipeline.markLost')}</Button>}
+    </div>}
     {opportunity.canUpdate && <Button className="opportunity-history-toggle" onClick={openActivityForm}><MessageSquarePlus size={14} />{t('pipeline.logActivity')}</Button>}
     {error && !editing && <p className="error">{error}</p>}
   </article>
@@ -683,9 +698,10 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
         {!terminal(targetStage) && <label>{t('pipeline.nextAction')}<TextField value={nextAction} onChange={(event) => setNextAction(event.target.value)} minLength={3} maxLength={500} required /></label>}
       </div>
       {targetStage === 'won' ? <div className="pipeline-conditional pipeline-conditional-triple"><label>{t('pipeline.amount')}<CurrencyField currency={currency} min={0.01} max={999_999_999_999.99} value={amount} onValueChange={setAmount} required /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase())} pattern="[A-Za-z]{3}" minLength={3} maxLength={3} required /></label><label>{t('pipeline.closedAt')}<CalendarField mode="datetime-local" value={closedAt} onValueChange={setClosedAt} required /></label></div> : targetStage === 'lost' ? <div className="pipeline-loss-fields"><label>{t('pipeline.lossReasonCategory')}<SelectField value={lossReasonCategory} onChange={(event) => { if (['timing', 'competitor', 'price', 'fit', 'priority', 'product', 'no_decision_maker', 'no_response', 'other'].includes(event.target.value)) setLossReasonCategory(event.target.value as typeof lossReasonCategory) }}>{(['timing', 'competitor', 'price', 'fit', 'priority', 'product', 'no_decision_maker', 'no_response', 'other'] as const).map((category) => <option key={category} value={category}>{t(`pipeline.lossReasonCategories.${category}`)}</option>)}</SelectField></label><label>{t('pipeline.lossReason')}<TextareaField value={lossReason} onChange={(event) => setLossReason(event.target.value)} minLength={3} maxLength={1000} required /></label></div> : <div className="pipeline-conditional pipeline-conditional-estimated"><label>{t('pipeline.nextActionAt')}<CalendarField mode="datetime-local" value={nextActionAt} onValueChange={setNextActionAt} required /></label><label>{t('pipeline.estimatedCloseDate')}<CalendarField mode="date" value={estimatedCloseDate} onValueChange={setEstimatedCloseDate} required /></label><label>{t('pipeline.forecastCategory')}<SelectField value={forecastCategory} onChange={(event) => { if (['pipeline', 'best_case', 'commit', 'omitted'].includes(event.target.value)) setForecastCategory(event.target.value as typeof forecastCategory) }}>{(['pipeline', 'best_case', 'commit', 'omitted'] as const).map((category) => <option key={category} value={category}>{t(`pipeline.forecastCategories.${category}`)}</option>)}</SelectField></label><label>{t('pipeline.estimatedAmount')}<CurrencyField currency={currency} min={0.01} max={999_999_999_999.99} value={amount} onValueChange={setAmount} /></label><label>{t('pipeline.currency')}<TextField value={currency} onChange={(event) => setCurrency(event.target.value.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase())} pattern="[A-Za-z]{3}" minLength={3} maxLength={3} /></label></div>}
+      {terminal(targetStage) && <p className="opportunity-terminal-warning" role="note"><LockKeyhole size={15} aria-hidden="true" />{t('pipeline.terminalLockNotice')}</p>}
       <label>{targetStage === opportunity.stage ? t('pipeline.updateReason') : t('pipeline.transitionNote')}<TextareaField value={reason} onChange={(event) => setReason(event.target.value)} minLength={targetStage === opportunity.stage ? 3 : undefined} maxLength={1000} required={targetStage === opportunity.stage} /></label>
       {targetPipelineId !== opportunity.pipelineId && targetStages.filter((stage) => stage.stage !== 'won' && stage.stage !== 'lost').length === 0 && <p className="pipeline-stage-required-hint">{t('pipelineStageSettings.addStageBeforeMove')}</p>}
-      {error && <p className="error">{error}</p>}<Button className="primary" disabled={saving || transferLoading || !targetKey}>{saving ? t('common.saving') : t(activeTab === OPPORTUNITY_MODAL_TAB.edit ? 'pipeline.saveOpportunityDetails' : 'pipeline.saveTransition')}<Save size={14} /></Button>
+      {error && <p className="error">{error}</p>}<Button className="primary" disabled={saving || transferLoading || !targetKey}>{saving ? t('common.saving') : targetStage === 'won' ? t('pipeline.confirmWon') : targetStage === 'lost' ? t('pipeline.confirmLost') : t(activeTab === OPPORTUNITY_MODAL_TAB.edit ? 'pipeline.saveOpportunityDetails' : 'pipeline.saveTransition')}<Save size={14} /></Button>
     </form> : null
   const timelineContent = activities !== null && <div className="opportunity-timeline">
       {opportunity.canUpdate && <>

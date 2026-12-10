@@ -277,7 +277,7 @@ export class OpportunitiesService {
     const context = await this.tenantAccess.require(request, 'update', 'pipeline');
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'CLOSER_ROLE_REQUIRED', message: 'Only closers and sales managers can update opportunity stages.' });
     await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
-    if (dto.expectedStage === 'won' || dto.expectedStage === 'lost') throw new ConflictException({ code: 'OPPORTUNITY_TERMINAL', message: 'A closed opportunity cannot be moved.' });
+    if ((dto.expectedStage === 'won' || dto.expectedStage === 'lost') && (dto.stage !== dto.expectedStage || dto.pipelineId !== dto.expectedPipelineId)) throw new ConflictException({ code: 'OPPORTUNITY_TERMINAL', message: 'A closed opportunity cannot be moved.' });
     if (dto.pipelineId && dto.expectedPipelineId && dto.pipelineId !== dto.expectedPipelineId && !hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'PIPELINE_TRANSFER_FORBIDDEN', message: 'Only sales managers can move opportunities between pipelines.' });
     await this.pipelinesRepository.ensureDefault(context.organizationId);
     if (dto.pipelineId && dto.expectedPipelineId && dto.pipelineId !== dto.expectedPipelineId) {
@@ -289,7 +289,7 @@ export class OpportunitiesService {
     if (dto.expectedPipelineId !== dto.pipelineId && dto.expectedPipelineId && dto.pipelineId) {
       if (dto.stage === dto.expectedStage && !dto.reason?.trim()) throw new ConflictException({ code: 'PIPELINE_MOVE_REASON_REQUIRED', message: 'Explain why the opportunity is moving to another pipeline.' });
     }
-    const result = await this.repository.transition(new OpportunityRepositoryTransitionDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), dto, request.correlationId));
+    const result = await this.repository.transition(new OpportunityRepositoryTransitionDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), dto, request.correlationId, hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)));
     if (result === 'different_business_line') throw new ConflictException({ code: 'OPPORTUNITY_CROSS_BUSINESS_LINE_MOVE_FORBIDDEN', message: 'An opportunity cannot be moved to a pipeline from another business line.' });
     if (!result) throw new ConflictException({ code: 'OPPORTUNITY_CHANGED', message: 'The opportunity changed or is not assigned to you. Refresh the pipeline and retry.' });
     return result;

@@ -70,7 +70,16 @@ function InboxConversationSearch({ initialValue, resetVersion, onSearch }: { ini
 
 const inboxStreamUpdateSchema = z.object({ conversationId: z.string().uuid() }).passthrough()
 const inboxPresenceEventSchema = z.object({ conversationId: z.string().uuid(), state: z.enum(['composing', 'recording', 'paused', 'available', 'unavailable']) }).passthrough()
-export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, isPlatformOrganizationContext = false }: { initialSearch?: string; initialConversationId?: string; onConversationRead?: () => void; isPlatformOrganizationContext?: boolean }) {
+type InboxWorkspaceProps = {
+  initialSearch?: string
+  initialConversationId?: string
+  onConversationRead?: () => void
+  isPlatformOrganizationContext?: boolean
+  businessLines: BusinessLineDto[]
+  currentUserId: string
+}
+
+export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, isPlatformOrganizationContext = false, businessLines, currentUserId }: InboxWorkspaceProps) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const globalBusinessLineId = searchParams.get('businessLineId') ?? ''
@@ -251,10 +260,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [assistantConsultLoading, setAssistantConsultLoading] = useState(false)
   const [messageSendError, setMessageSendError] = useState('')
   const [channels, setChannels] = useState<ChannelDto[]>([])
-  const [businessLines, setBusinessLines] = useState<BusinessLineDto[]>([])
   const [assignees, setAssignees] = useState<Array<{ id: string; name: string; role: string }>>([])
   const [assigneeTarget, setAssigneeTarget] = useState('')
-  const [currentUserId, setCurrentUserId] = useState('')
   const [controlling, setControlling] = useState(false)
   const [channelFilter, setChannelFilter] = useState('')
   const [businessLineFilter, setBusinessLineFilter] = useState('')
@@ -478,10 +485,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations, conversationTotal, loadMoreConversations])
 
   useEffect(() => { api.inbox.channels().then(setChannels).catch(() => setChannels([])) }, [])
-  useEffect(() => { api.businessLines.list().then((result) => setBusinessLines(result.data.filter((line) => line.status === 'active'))).catch(() => setBusinessLines([])) }, [])
   useEffect(() => { api.inbox.tags().then(setTags).catch(() => setTags([])) }, [])
   useEffect(() => { api.inbox.assignees().then(setAssignees).catch(() => setAssignees([])) }, [])
-  useEffect(() => { api.session.get().then((session) => setCurrentUserId(session.user.id)).catch(() => setCurrentUserId('')) }, [])
   useEffect(() => { if (conversationItemsRef.current) conversationItemsRef.current.scrollTop = 0 }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => { isAtBottomRef.current = true; setShowScrollButton(false); setScrollAwayCount(0); prevMessageCountRef.current = 0; messageScrollRestoreKeyRef.current = '' }, [selectedId, messageSearch])

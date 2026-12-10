@@ -53,6 +53,8 @@ export function PipelineWorkspace() {
   const [summaryFailed, setSummaryFailed] = useState(false)
   const [pipelines, setPipelines] = useState<PipelinesDto | null>(null)
   const [selectedPipelineId, setSelectedPipelineId] = useState('')
+  const pipelinesRef = useRef<PipelinesDto | null>(null)
+  const selectedPipelineIdRef = useRef('')
   const selectedBusinessLineId = searchParams.get('businessLineId') ?? 'all'
   const forecastCategoryParam = searchParams.get('forecastCategory')
   const forecastCategory = ['pipeline', 'best_case', 'commit', 'omitted'].includes(forecastCategoryParam ?? '') ? forecastCategoryParam as 'pipeline' | 'best_case' | 'commit' | 'omitted' : undefined
@@ -115,13 +117,15 @@ export function PipelineWorkspace() {
     currency: forecastCurrency,
     ...deadlineRange,
   }), [deadlineRange, forecastCategory, expectedCloseFrom, expectedCloseTo, forecastCurrency, lossReasonCategory, closedAfter, closedBefore, ownerFilter, selectedStage?.isSystem, selectedStage?.key, selectedStage?.stage])
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (reloadPipelines = false) => {
     const revision = ++requestRevision.current
     setLoading(true); setLoadingMore(false); setError('')
     try {
-      const pipelineData = await api.opportunities.pipelines.list()
+      const pipelineData = reloadPipelines || !pipelinesRef.current
+        ? await api.opportunities.pipelines.list()
+        : pipelinesRef.current
       const scopedPipelines = selectedBusinessLineId === 'all' ? pipelineData.pipelines : pipelineData.pipelines.filter((item) => item.businessLineId === selectedBusinessLineId)
-      const preferredPipeline = scopedPipelines.find((item) => item.id === selectedPipelineId) ?? scopedPipelines.find((item) => item.id === pipelineData.defaultPipelineId) ?? scopedPipelines[0]
+      const preferredPipeline = scopedPipelines.find((item) => item.id === selectedPipelineIdRef.current) ?? scopedPipelines.find((item) => item.id === pipelineData.defaultPipelineId) ?? scopedPipelines[0]
       if (!preferredPipeline) throw new Error('No pipeline is available in this business line.')
       const pipelineId = preferredPipeline.id
       const [page, settings, nextSummary] = await Promise.all([
@@ -129,11 +133,11 @@ export function PipelineWorkspace() {
         api.opportunities.pipelineStages.list(pipelineId),
         api.opportunities.summary({ ...listFilters, pipelineId, view, search: debouncedSearch || undefined }).then((result) => ({ result, failed: false as const })).catch(() => ({ result: null, failed: true as const })),
       ])
-      if (revision === requestRevision.current) { setPipelines(pipelineData); setSelectedPipelineId(pipelineId); setOpportunities(page.data); setTotal(page.pagination.total); setHasMore(page.pagination.hasNextPage); setStageSettings(settings); setSummary(nextSummary.result); setSummaryFailed(nextSummary.failed); if (nextSummary.result) setViewCounts(nextSummary.result.viewCounts) }
+      if (revision === requestRevision.current) { pipelinesRef.current = pipelineData; setPipelines(pipelineData); selectedPipelineIdRef.current = pipelineId; setSelectedPipelineId(pipelineId); setOpportunities(page.data); setTotal(page.pagination.total); setHasMore(page.pagination.hasNextPage); setStageSettings(settings); setSummary(nextSummary.result); setSummaryFailed(nextSummary.failed); if (nextSummary.result) setViewCounts(nextSummary.result.viewCounts) }
     }
     catch { if (revision === requestRevision.current) setError(t('errors.loadPipeline')) }
     finally { if (revision === requestRevision.current) setLoading(false) }
-  }, [debouncedSearch, deadlineRange, listFilters, mode, opportunityId, pageOffset, pageSize, selectedBusinessLineId, selectedPipelineId, sortBy, sortDirection, view, t])
+  }, [debouncedSearch, deadlineRange, listFilters, mode, opportunityId, pageOffset, pageSize, selectedBusinessLineId, sortBy, sortDirection, view, t])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => {
     if (!pipelines?.canManage) { setAssignableClosers(null); return }
@@ -187,7 +191,7 @@ export function PipelineWorkspace() {
   const clearFilters = () => { setSearch(''); setStageFilter(''); setOwnerFilter(''); setDeadlineFilter('any'); setSearchParams((current) => { const next = new URLSearchParams(current); for (const key of ['stage', 'assignedToUserId', 'forecastCategory', 'forecastCurrency', 'expectedCloseFrom', 'expectedCloseTo', 'lossReasonCategory', 'closedAfter', 'closedBefore', 'opportunityId']) next.delete(key); return next }); }
 
   return <section className="leads-page pipeline-page">
-    <header className="leads-heading"><div><h2>{t('pipeline.title')}</h2></div><div className="pipeline-header-actions"><div className="pipeline-mode-toggle" role="group" aria-label={t('pipelineWorklist.mode')}><Button type="button" className={mode === 'board' ? 'selected' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')}><LayoutGrid size={15} />{t('pipelineWorklist.boardMode')}</Button><Button type="button" className={mode === 'list' ? 'selected' : ''} aria-pressed={mode === 'list'} onClick={() => setMode('list')}><List size={15} />{t('pipelineWorklist.listMode')}</Button></div>{pipelines && <label className="pipeline-select-label">{t('pipeline.selectPipeline')}<SelectField value={selectedPipelineId} onChange={(event) => { const nextPipeline = visiblePipelines.find((item) => item.id === event.target.value); if (!nextPipeline) return; setSelectedPipelineId(nextPipeline.id); updateBusinessLineFilter(nextPipeline.businessLineId ?? 'all'); setStageFilter(''); setPageOffset(0) }}>{visiblePipelines.map((item) => <option key={item.id} value={item.id}>{item.name}{item.isDefault ? ` · ${t('pipeline.defaultPipeline')}` : ''}</option>)}</SelectField></label>}<Button type="button" disabled={!selectedPipeline} onClick={() => setCreateOpportunityOpen(true)}><Plus size={15} />{t('opportunityCreate.add')}</Button>{stageSettings.canManage && <Button type="button" onClick={() => navigate('/settings/pipeline')}>{t('pipelineStageSettings.openSettings')}</Button>}<Button className="refresh" onClick={() => void refresh()} aria-label={t('pipeline.refresh')}><RefreshCw size={16} /></Button></div></header>
+    <header className="leads-heading"><div><h2>{t('pipeline.title')}</h2></div><div className="pipeline-header-actions"><div className="pipeline-mode-toggle" role="group" aria-label={t('pipelineWorklist.mode')}><Button type="button" className={mode === 'board' ? 'selected' : ''} aria-pressed={mode === 'board'} onClick={() => setMode('board')}><LayoutGrid size={15} />{t('pipelineWorklist.boardMode')}</Button><Button type="button" className={mode === 'list' ? 'selected' : ''} aria-pressed={mode === 'list'} onClick={() => setMode('list')}><List size={15} />{t('pipelineWorklist.listMode')}</Button></div>{pipelines && <label className="pipeline-select-label">{t('pipeline.selectPipeline')}<SelectField value={selectedPipelineId} onChange={(event) => { const nextPipeline = visiblePipelines.find((item) => item.id === event.target.value); if (!nextPipeline) return; selectedPipelineIdRef.current = nextPipeline.id; setSelectedPipelineId(nextPipeline.id); updateBusinessLineFilter(nextPipeline.businessLineId ?? 'all'); setStageFilter(''); setPageOffset(0) }}>{visiblePipelines.map((item) => <option key={item.id} value={item.id}>{item.name}{item.isDefault ? ` · ${t('pipeline.defaultPipeline')}` : ''}</option>)}</SelectField></label>}<Button type="button" disabled={!selectedPipeline} onClick={() => setCreateOpportunityOpen(true)}><Plus size={15} />{t('opportunityCreate.add')}</Button>{stageSettings.canManage && <Button type="button" onClick={() => navigate('/settings/pipeline')}>{t('pipelineStageSettings.openSettings')}</Button>}<Button className="refresh" onClick={() => void refresh(true)} aria-label={t('pipeline.refresh')}><RefreshCw size={16} /></Button></div></header>
     {hasAdvancedFilters && <div className="pipeline-filter-summary" role="status"><div className="pipeline-filter-summary-copy"><Filter size={15} aria-hidden="true" /><div><strong>{t('pipeline.filterApplied')}</strong><span>{forecastCategory ? t('pipeline.forecastFilter', { category: t(`pipeline.forecastCategories.${forecastCategory}`), from: expectedCloseFrom ? formatOperationDate(expectedCloseFrom, i18n.language) : '', to: expectedCloseTo ? formatOperationDate(expectedCloseTo, i18n.language) : '', currency: forecastCurrency ?? '' }) : lossReasonCategory ? t('pipeline.lossFilter', { category: t(`pipeline.lossReasonCategories.${lossReasonCategory}`) }) : t('pipelineWorklist.closedPeriodFilter', { from: closedAfter ? formatOperationDate(closedAfter, i18n.language) : '', to: closedBefore ? formatOperationDate(closedBefore, i18n.language) : '' })}</span></div></div><Button type="button" onClick={clearFilters}>{t('pipelineWorklist.clearFilters')}</Button></div>}
     {summaryFailed && <WorkspaceState kind="error" compact message={t('errors.loadPipeline')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState>}
     <Tabs className="pipeline-views" role="tablist" aria-label={t('pipeline.views')} onKeyDown={handleTabListKeyDown}>

@@ -2,7 +2,7 @@ import { Button, CalendarField, CheckboxField, IconButton, SelectField, TextFiel
 import { PaginationPages } from '../../components/ui/PaginationPages'
 import { Modal } from '../../components/ui/Modal'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { CAMPAIGN_AUDIENCE_MAX_LEADS, CAMPAIGN_AUDIENCE_PAGE_SIZE, CAMPAIGN_NO_SEND_DATE_MAX, api as campaignsApi, type CampaignAudiencePreviewDto, type CampaignDraftDto, type CampaignNoSendDateDto, type CampaignOperationalReadinessDto } from '../../lib/api'
@@ -23,14 +23,17 @@ export function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: Cam
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [source, setSource] = useState('')
+  const loadRevision = useRef(0)
   const load = useCallback(async (nextOffset = 0, initialize = false) => {
+    const revision = ++loadRevision.current
     setLoading(true); setError('')
     try {
       const result = await campaignsApi.campaigns.previewAudience(draft.id, { limit: CAMPAIGN_AUDIENCE_PAGE_SIZE, offset: nextOffset, search, status: status || undefined, source: source || undefined })
+      if (revision !== loadRevision.current) return
       setPreview(result); setOffset(nextOffset)
       if (initialize) setSelectedLeadIds(new Set(result.selectedLeadIds))
-    } catch { setError(t('campaignAudience.loadFailed')) }
-    finally { setLoading(false) }
+    } catch { if (revision === loadRevision.current) setError(t('campaignAudience.loadFailed')) }
+    finally { if (revision === loadRevision.current) setLoading(false) }
   }, [draft.id, search, source, status, t])
   useEffect(() => { void load(0, true) }, [load])
   const toggleLead = (leadId: string, checked: boolean) => {

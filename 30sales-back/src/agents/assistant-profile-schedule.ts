@@ -18,5 +18,6 @@ export function isAssistantProfileAllowedAt(input: { schedule: AssistantProfileS
   const currentMinutes = hour * 60 + minute;
   const start = Number(schedule.outreachWindowStart.slice(0, 2)) * 60 + Number(schedule.outreachWindowStart.slice(3, 5));
   const end = Number(schedule.outreachWindowEnd.slice(0, 2)) * 60 + Number(schedule.outreachWindowEnd.slice(3, 5));
+  if (schedule.outreachWindowStart === '00:00' && schedule.outreachWindowEnd === '23:59') return true;
   return currentMinutes >= start && currentMinutes < end;
 }

@@ -27,6 +27,7 @@ function isWithinLocalWindow(timeZone: string, start: string, end: string, allow
     if (day === undefined) return false
     const scheduleDay = from > until && minute < until ? (day + 6) % 7 : day
     if (allowedDays && !allowedDays.includes(scheduleDay)) return false
+    if (start === '00:00' && end === '23:59') return true
     return from <= until ? minute >= from && minute < until : minute >= from || minute < until
   } catch { return false }
 }

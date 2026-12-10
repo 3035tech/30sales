@@ -580,74 +580,41 @@ export class InboxRepository {
       limit 1
     )`;
     const unreadExists = sql<boolean>`${firstUnreadMessageId} is not null`;
-    const latestAwaitingInboundId = sql<string | null>`(
-      select inbound.id
-      from messages inbound
-      where inbound.organization_id = ${input.organizationId}
-        and inbound.conversation_id = ${conversations.id}
-        and inbound.direction = 'inbound'
-        and ${conversations.automationMode} = 'human'
-        and ${conversations.status} in ('open', 'pending')
-        and not exists (
-          select 1
-          from messages outbound
-          where outbound.organization_id = inbound.organization_id
-            and outbound.conversation_id = inbound.conversation_id
+    const latestAwaitingInbound = database.select({
+      occurredAt: messages.occurredAt,
+      assessmentOutcome: inboxReplyAssessments.outcome,
+      assessmentModelKey: inboxReplyAssessments.modelKey,
+      assessmentUpdatedAt: inboxReplyAssessments.updatedAt,
+    }).from(messages)
+      .leftJoin(inboxReplyAssessments, and(
+        eq(inboxReplyAssessments.organizationId, messages.organizationId),
+        eq(inboxReplyAssessments.conversationId, messages.conversationId),
+        eq(inboxReplyAssessments.inboundMessageId, messages.id),
+      ))
+      .where(and(
+        eq(messages.organizationId, input.organizationId),
+        eq(messages.conversationId, conversations.id),
+        eq(messages.direction, 'inbound'),
+        eq(conversations.automationMode, 'human'),
+        inArray(conversations.status, ['open', 'pending']),
+        sql`not exists (
+          select 1 from messages outbound
+          where outbound.organization_id = ${messages.organizationId}
+            and outbound.conversation_id = ${messages.conversationId}
             and outbound.direction = 'outbound'
             and outbound.actor_type = 'user'
             and (outbound.delivery_state in ('accepted', 'delivered', 'read') or outbound.provider_metadata->'evolution'->>'source' = 'provider_echo')
-            and (outbound.occurred_at > inbound.occurred_at or (outbound.occurred_at = inbound.occurred_at and outbound.id > inbound.id))
-        )
-      order by inbound.occurred_at desc, inbound.id desc
-      limit 1
-    )`;
-    const replyAssessmentPending = sql<boolean>`${Boolean(env.ANTHROPIC_API_KEY)} and exists (
-      select 1 from inbox_reply_assessments assessment
-      where assessment.organization_id = ${input.organizationId}
-        and assessment.conversation_id = ${conversations.id}
-        and assessment.inbound_message_id = ${latestAwaitingInboundId}
-        and assessment.outcome = 'pending'
-        and assessment.updated_at > now() - (${INBOX_REPLY_ASSESSMENT_PENDING_GRACE_SECONDS} * interval '1 second')
-    )`;
-    const replyAssessmentDelayed = sql<boolean>`${Boolean(env.ANTHROPIC_API_KEY)} and exists (
-      select 1 from inbox_reply_assessments assessment
-      where assessment.organization_id = ${input.organizationId}
-        and assessment.conversation_id = ${conversations.id}
-        and assessment.inbound_message_id = ${latestAwaitingInboundId}
-        and assessment.outcome = 'pending'
-        and assessment.updated_at <= now() - (${INBOX_REPLY_ASSESSMENT_PENDING_GRACE_SECONDS} * interval '1 second')
-    )`;
-    const replyAssessmentUncertain = sql<boolean>`${Boolean(env.ANTHROPIC_API_KEY)} and exists (
-      select 1 from inbox_reply_assessments assessment
-      where assessment.organization_id = ${input.organizationId}
-        and assessment.conversation_id = ${conversations.id}
-        and assessment.inbound_message_id = ${latestAwaitingInboundId}
-        and assessment.outcome = 'uncertain'
-    )`;
-    const replyAssessmentCanRestore = sql<boolean>`${Boolean(env.ANTHROPIC_API_KEY)} and exists (
-      select 1 from inbox_reply_assessments assessment
-      where assessment.organization_id = ${input.organizationId}
-        and assessment.conversation_id = ${conversations.id}
-        and assessment.inbound_message_id = ${latestAwaitingInboundId}
-        and assessment.outcome = 'resolved'
-        and assessment.model_key is not null
-        and assessment.model_key <> ${INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY}
-    )`;
-    const awaitingHumanReplySince = sql<Date | null>`(
-      select inbound.occurred_at
-      from messages inbound
-      where inbound.organization_id = ${input.organizationId}
-        and inbound.conversation_id = ${conversations.id}
-        and inbound.id = ${latestAwaitingInboundId}
-        and not exists (
-          select 1 from inbox_reply_assessments assessment
-          where assessment.organization_id = inbound.organization_id
-            and assessment.conversation_id = inbound.conversation_id
-            and assessment.inbound_message_id = inbound.id
-            and assessment.outcome = 'resolved'
-        )
-      limit 1
-    )`.mapWith((value) => value == null ? null : value instanceof Date ? value : new Date(String(value)));
+            and (outbound.occurred_at > ${messages.occurredAt} or (outbound.occurred_at = ${messages.occurredAt} and outbound.id > ${messages.id}))
+        )`,
+      ))
+      .orderBy(desc(messages.occurredAt), desc(messages.id))
+      .limit(1)
+      .as('latest_awaiting_inbound');
+    const replyAssessmentPending = sql<boolean>`coalesce(${Boolean(env.ANTHROPIC_API_KEY)} and ${latestAwaitingInbound.assessmentOutcome} = 'pending' and ${latestAwaitingInbound.assessmentUpdatedAt} > now() - (${INBOX_REPLY_ASSESSMENT_PENDING_GRACE_SECONDS} * interval '1 second'), false)`;
+    const replyAssessmentDelayed = sql<boolean>`coalesce(${Boolean(env.ANTHROPIC_API_KEY)} and ${latestAwaitingInbound.assessmentOutcome} = 'pending' and ${latestAwaitingInbound.assessmentUpdatedAt} <= now() - (${INBOX_REPLY_ASSESSMENT_PENDING_GRACE_SECONDS} * interval '1 second'), false)`;
+    const replyAssessmentUncertain = sql<boolean>`coalesce(${Boolean(env.ANTHROPIC_API_KEY)} and ${latestAwaitingInbound.assessmentOutcome} = 'uncertain', false)`;
+    const replyAssessmentCanRestore = sql<boolean>`coalesce(${Boolean(env.ANTHROPIC_API_KEY)} and ${latestAwaitingInbound.assessmentOutcome} = 'resolved' and ${latestAwaitingInbound.assessmentModelKey} is not null and ${latestAwaitingInbound.assessmentModelKey} <> ${INBOX_REPLY_ASSESSMENT_MANUAL_OVERRIDE_KEY}, false)`;
+    const awaitingHumanReplySince = sql<Date | null>`case when ${latestAwaitingInbound.assessmentOutcome} = 'resolved' then null else ${latestAwaitingInbound.occurredAt} end`.mapWith((value) => value == null ? null : value instanceof Date ? value : new Date(String(value)));
     if (input.query.businessLineId) conditions.push(eq(messagingChannels.businessLineId, input.query.businessLineId));
     if (accessibleBusinessLineIds) conditions.push(inArray(messagingChannels.businessLineId, accessibleBusinessLineIds));
     if (input.query.status) conditions.push(eq(conversations.status, input.query.status));
@@ -669,11 +636,14 @@ export class InboxRepository {
     if (input.query.unreadOnly) conditions.push(unreadExists);
     if (input.query.awaitingHumanReplyOnly) conditions.push(sql`${awaitingHumanReplySince} is not null`);
     if (input.query.tagId) conditions.push(sql`exists (select 1 from conversation_tag_links ctl where ctl.organization_id = ${input.organizationId} and ctl.conversation_id = ${conversations.id} and ctl.tag_id = ${input.query.tagId})`);
-    const [{ total }] = await database.select({ total: count() }).from(conversations)
+    const countQuery = database.select({ total: count() }).from(conversations)
       .leftJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))
       .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
-      .leftJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
-      .where(and(...conditions));
+      .leftJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)));
+    const countRows = input.query.awaitingHumanReplyOnly
+      ? await countQuery.leftJoinLateral(latestAwaitingInbound, sql`true`).where(and(...conditions))
+      : await countQuery.where(and(...conditions));
+    const total = countRows[0]?.total ?? 0;
     const messageActivityAt = sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`;
     const conversationOrder = input.query.sort === 'newest'
       ? [desc(messageActivityAt), desc(conversations.id)] as const
@@ -690,6 +660,7 @@ export class InboxRepository {
       .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
       .leftJoin(authMember, and(eq(authMember.organizationId, conversations.organizationId), eq(authMember.userId, conversations.ownerUserId)))
       .leftJoin(authUser, eq(authUser.id, authMember.userId))
+      .leftJoinLateral(latestAwaitingInbound, sql`true`)
       .where(and(...conditions))
       .orderBy(...conversationOrder)
       .limit(input.query.limit).offset(input.query.offset);

@@ -12,7 +12,7 @@ import { EvolutionIncomingMessageWebhookAdapter, MetaCloudIncomingMessageWebhook
 import { EvolutionWebhookEnvelopeAdapter, matchesWebhookSecret, MetaCloudWebhookEnvelopeAdapter } from './provider-webhook-envelope.adapters';
 import { WebhooksRepository } from './webhooks.repository';
 import { InboxRepository } from '../inbox/inbox.repository';
-import { EvolutionLabelsAdapter } from '../inbox/evolution-labels.adapter';
+import { EvolutionLabelsAdapter, type EvolutionLabel } from '../inbox/evolution-labels.adapter';
 import { EVOLUTION_CONNECTION_STATE, EVOLUTION_WEBHOOK_EVENT, META_WHATSAPP_WEBHOOK_FIELD } from './provider-webhook-events.constants';
 
 type JsonRecord = Record<string, unknown>;
@@ -67,6 +67,8 @@ export class WebhooksService {
       await this.channelsService.recordEvolutionConnectionStatus(channel.organizationId, channel.id, CHANNEL_CONNECTION_STATUS.disconnected);
     }
     const payloadHash = typeof rawBody === 'string' ? rawBody : createHash('sha256').update(rawBody).digest('hex');
+    let labelsCache: EvolutionLabel[] | null = null;
+    const getLabels = async () => { labelsCache ??= await this.evolutionLabels.list(channel.providerChannelId, credentials); return labelsCache; };
     let processed = 0;
     for (const item of data) {
       if (eventName === EVOLUTION_WEBHOOK_EVENT.messagesUpsert) {
@@ -123,7 +125,7 @@ export class WebhooksService {
         const action = this.string(event.type)?.toLowerCase();
         const phoneDigits = chatId ? this.phoneDigits(chatId.split('@')[0].split(':')[0]) : '';
         if (chatId?.endsWith('@s.whatsapp.net') && labelId && (action === 'add' || action === 'remove') && this.isValidPhone(phoneDigits)) {
-          const label = (await this.evolutionLabels.list(channel.providerChannelId, credentials)).find((candidate) => candidate.id === labelId);
+          const label = (await getLabels()).find((candidate) => candidate.id === labelId);
           if (label && await this.inboxRepository.syncEvolutionLabelAssociation({ organizationId: channel.organizationId, channelId: channel.id, externalConversationId: `${channel.id}:${phoneDigits}`, labelId, labelName: label.name, color: label.color, action })) processed += 1;
         }
       } else {

@@ -43,7 +43,7 @@ export class AgentsService {
         requestToolSchemaBytes: diagnostics?.requestToolSchemaBytes,
       }));
       if (diagnostics?.providerErrorCategory === 'quota' && diagnostics.provider && quotaContext) {
-        await this.notifications.notifyAssistantProviderQuotaExhausted({ ...quotaContext, provider: diagnostics.provider }).catch(() => {
+        void this.notifications.notifyAssistantProviderQuotaExhausted({ ...quotaContext, provider: diagnostics.provider }).catch(() => {
           this.logger.warn(JSON.stringify({ event: 'assistant_provider_quota_notification_failed', correlationId: request.correlationId, organizationId: quotaContext.organizationId, provider: diagnostics.provider }));
         });
       }

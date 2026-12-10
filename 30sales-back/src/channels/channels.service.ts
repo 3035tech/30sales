@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../leads/tenant-access.service';
@@ -18,6 +18,7 @@ import { MEDIA_ATTACHMENT_STALE_AFTER_MINUTES } from '../attachments/media-attac
 
 @Injectable()
 export class ChannelsService {
+  private readonly logger = new Logger(ChannelsService.name);
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: ChannelsRepository, private readonly credentialCrypto: ChannelCredentialCryptoService, private readonly credentialResolver: ChannelCredentialResolverService, private readonly healthProvider: ChannelConnectionHealthProvider, private readonly evolutionDiscovery: EvolutionInstanceDiscoveryProvider, private readonly evolutionWebhookConfiguration: EvolutionWebhookConfigurationProvider, private readonly evolutionConnection: EvolutionConnectionProvider) {}
   async list(request: ApiRequestDto, businessLineId?: string): Promise<ChannelRecordDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'integrations');
@@ -219,7 +220,8 @@ export class ChannelsService {
       webhookConfigured = true;
       const configuredAt = new Date();
       await this.repository.auditEvolutionWebhookConfigured(context.organizationId, channelId, context.userId, canManageAllLines, configuredAt, request.correlationId);
-    } catch {
+    } catch (error: unknown) {
+      this.logger.warn(JSON.stringify({ event: 'evolution_webhook_configuration_failed', channelId, correlationId: request.correlationId, reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' }));
       webhookConfigured = false;
     }
     if (!providerResult.qrDataUrl && providerResult.status !== CHANNEL_CONNECTION_STATUS.connected) {

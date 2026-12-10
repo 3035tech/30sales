@@ -147,12 +147,13 @@ export class CampaignsService {
     if (!snapshot) throw new NotFoundException({ code: CAMPAIGN_ERROR_CODE.draftNotFound, message: 'The campaign draft was not found in the active organization.' });
     const selectedChannels = await this.repository.selectedChannels(new CampaignSelectedChannelsRepositoryDto(context.organizationId, campaignDraftId));
     if (!selectedChannels?.length) throw new NotFoundException({ code: CAMPAIGN_ERROR_CODE.draftNotFound });
-    const availableChannelIds: string[] = [];
-    for (const channel of selectedChannels.filter((candidate) => candidate.active && candidate.configured && candidate.operationMode !== 'inbound')) {
-      const health = await this.channelsService.checkHealthForOrganization(context.organizationId, channel.id, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), request.correlationId);
-      const providerReady = channel.provider === 'evolution' ? health?.status === CHANNEL_HEALTH_STATUS.connected : health?.status === CHANNEL_HEALTH_STATUS.reachable;
-      if (providerReady) availableChannelIds.push(channel.id);
-    }
+    const eligibleChannels = selectedChannels.filter((candidate) => candidate.active && candidate.configured && candidate.operationMode !== 'inbound');
+    const canManageAllLines = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    const healthResults = await Promise.all(eligibleChannels.map((channel) => this.channelsService.checkHealthForOrganization(context.organizationId, channel.id, context.userId, canManageAllLines, request.correlationId)));
+    const availableChannelIds = eligibleChannels.filter((channel, i) => {
+      const health = healthResults[i];
+      return channel.provider === 'evolution' ? health?.status === CHANNEL_HEALTH_STATUS.connected : health?.status === CHANNEL_HEALTH_STATUS.reachable;
+    }).map((channel) => channel.id);
     if (!availableChannelIds.length) throw new ConflictException({ code: CAMPAIGN_ERROR_CODE.notReady, message: 'No selected messaging provider is connected and ready.' });
     const access = this.access(context.organizationId, context.userId, context.role);
     const companyNames = await this.repository.companyNamesForStart(new CampaignStartCompanyNamesRepositoryDto(context.organizationId, campaignDraftId, access));

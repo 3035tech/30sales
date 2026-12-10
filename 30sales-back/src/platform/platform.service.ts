@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { auth } from '../auth/auth';
 import { PLATFORM_ERROR_CODE, PLATFORM_INVITATION_PATH } from '../auth/authorization.constants';
 import { ApiRequestDto } from '../common/api-request.dto';
@@ -15,6 +15,7 @@ import { platformEvolutionSecretsSchema } from '../channels/channels.dto';
 
 @Injectable()
 export class PlatformService {
+  private readonly logger = new Logger(PlatformService.name);
   constructor(private readonly repository: PlatformRepository, private readonly credentialCrypto: ChannelCredentialCryptoService, private readonly evolutionDiscovery: EvolutionInstanceDiscoveryProvider) {}
 
   private async requireSuperAdmin(request: ApiRequestDto): Promise<PlatformContextDto> {
@@ -122,8 +123,8 @@ export class PlatformService {
     try {
       await sendInvitationEmail({ id: result.invitationId, email: result.email, inviter: { user: { name: actor.name, email: actor.email } }, organization: { id: result.organizationId, name: result.organizationName } });
       emailSent = true;
-    } catch {
-      emailSent = false;
+    } catch (error: unknown) {
+      this.logger.warn(JSON.stringify({ event: 'platform_invitation_email_failed', correlationId: request.correlationId, invitationId: result.invitationId, reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' }));
     }
     return new PlatformOrganizationInvitationResultDto(result.email, emailSent);
   }
@@ -137,8 +138,8 @@ export class PlatformService {
     try {
       await sendInvitationEmail({ id: result.invitationId, email: result.email, inviter: { user: { name: actor.name, email: actor.email } }, organization: { id: result.organizationId, name: result.organizationName } });
       emailSent = true;
-    } catch {
-      emailSent = false;
+    } catch (error: unknown) {
+      this.logger.warn(JSON.stringify({ event: 'platform_invitation_email_failed', correlationId: request.correlationId, invitationId: result.invitationId, reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' }));
     }
     return new PlatformOrganizationInvitationResultDto(result.email, emailSent);
   }
@@ -178,8 +179,8 @@ export class PlatformService {
     try {
       await sendInvitationEmail({ id: result.invitationId, email: input.ownerEmail.toLowerCase(), inviter: { user: { name: actor.name, email: actor.email } }, organization: { id: result.organization.id, name: result.organization.name } });
       emailSent = true;
-    } catch {
-      emailSent = false;
+    } catch (error: unknown) {
+      this.logger.warn(JSON.stringify({ event: 'platform_invitation_email_failed', correlationId: request.correlationId, invitationId: result.invitationId, reason: error instanceof Error ? error.message.slice(0, 120) : 'unknown' }));
     }
     return new PlatformOrganizationCreateResultDto(result.organization, { email: input.ownerEmail.toLowerCase(), invitationUrl: invitationUrl.toString(), emailSent });
   }

@@ -1,6 +1,7 @@
 import { Modal } from '../../components/ui/Modal'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, MessageSquareText } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Check, CheckCheck, ChevronDown, ChevronUp, CircleHelp, CircleX, Clock3, MessageSquareText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../lib/api'
 import { operationDateKey } from '../../lib/dateTime'
@@ -65,9 +66,9 @@ export function InboxConversationAvatar({ conversationId, label, enabled }: { co
   </span>
 }
 
-export function InboxMessageBody({ text }: { text: string }) {
+export function InboxMessageBody({ text, trailingContent }: { text: string; trailingContent?: ReactNode }) {
   const parts = text.split(messageUrlPattern)
-  return <p>{parts.map((part, index) => {
+  return <p className="inbox-message-body">{parts.map((part, index) => {
     if (!/^https?:\/\//i.test(part)) return <span key={index}>{part}</span>
     const match = part.match(/^(.*?)([.,!?;:)\]}]*)$/)
     const urlText = match?.[1] ?? part
@@ -79,7 +80,20 @@ export function InboxMessageBody({ text }: { text: string }) {
     } catch {
       return <span key={index}>{part}</span>
     }
-  })}</p>
+  })}{trailingContent && <span className="inbox-inline-message-meta">{trailingContent}</span>}</p>
+}
+
+export function InboxInlineMessageMeta({ occurredAt, timeLabel, direction, deliveryState, deliveryLabel }: {
+  occurredAt: string
+  timeLabel: string
+  direction: 'inbound' | 'outbound'
+  deliveryState: 'received' | 'requested' | 'accepted' | 'delivered' | 'read' | 'failed' | 'unknown'
+  deliveryLabel: string
+}) {
+  return <><time dateTime={occurredAt}>{timeLabel}</time>{direction === 'outbound' && <span className={`inbox-inline-message-status${deliveryState === 'read' ? ' is-read' : ''}`} aria-label={deliveryLabel} data-delivery-state={deliveryState}>
+    {deliveryState === 'requested' ? <Clock3 size={12} aria-hidden="true" /> : deliveryState === 'failed' ? <CircleX size={12} aria-hidden="true" /> : deliveryState === 'unknown' ? <CircleHelp size={12} aria-hidden="true" /> : deliveryState === 'delivered' || deliveryState === 'read' ? <CheckCheck size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
+    {(deliveryState === 'failed' || deliveryState === 'unknown') && <span>{deliveryLabel}</span>}
+  </span>}</>
 }
 
 export function InboxTranscript({ id, text }: { id: string; text: string }) {

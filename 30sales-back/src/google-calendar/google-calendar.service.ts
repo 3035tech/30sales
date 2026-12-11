@@ -12,8 +12,10 @@ import { OpportunitiesService } from '../opportunities/opportunities.service';
 import { LeadsService } from '../leads/leads.service';
 
 const GOOGLE_MEET_SCOPE = 'https://www.googleapis.com/auth/meetings.space.created';
-const GOOGLE_CALENDAR_EVENTS_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+const GOOGLE_CALENDAR_EVENTS_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
+const LEGACY_GOOGLE_CALENDAR_EVENTS_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MEET_SCOPE, GOOGLE_CALENDAR_EVENTS_SCOPE] as const;
+const hasCalendarEventsScope = (scopes: string[]) => scopes.includes(GOOGLE_CALENDAR_EVENTS_SCOPE) || scopes.includes(LEGACY_GOOGLE_CALENDAR_EVENTS_SCOPE);
 const tokenResponseSchema = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), scope: z.string().optional(), token_type: z.string(), expires_in: z.number().positive() });
 const profileSchema = z.object({ sub: z.string().min(1), email: z.string().email(), email_verified: z.boolean() });
 const meetSpaceSchema = z.object({ name: z.string().min(1), meetingUri: z.string().url() }).passthrough();
@@ -27,7 +29,7 @@ export class GoogleCalendarService {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     const connected = await this.repository.status(context.organizationId, context.userId);
     const grantedScopes = connected?.scopes.split(' ') ?? [];
-    return new GoogleCalendarStatusDto(this.isConfigured(), Boolean(connected), grantedScopes.includes(GOOGLE_MEET_SCOPE), grantedScopes.includes(GOOGLE_CALENDAR_EVENTS_SCOPE), connected?.email ?? null, connected?.connectedAt.toISOString() ?? null);
+    return new GoogleCalendarStatusDto(this.isConfigured(), Boolean(connected), grantedScopes.includes(GOOGLE_MEET_SCOPE), hasCalendarEventsScope(grantedScopes), connected?.email ?? null, connected?.connectedAt.toISOString() ?? null);
   }
 
   async authorization(request: ApiRequestDto): Promise<GoogleCalendarAuthorizationDto> {
@@ -132,7 +134,7 @@ export class GoogleCalendarService {
     if (existing) return this.toScheduledDto(existing);
     const connection = await this.repository.connectionSecret(context.organizationId, context.userId);
     if (!connection) throw new ConflictException({ code: 'GOOGLE_MEET_ACCOUNT_NOT_CONNECTED', message: 'Connect a Google account in your profile before scheduling a meeting.' });
-    if (!connection.scopes.split(' ').includes(GOOGLE_CALENDAR_EVENTS_SCOPE)) throw new ConflictException({ code: 'GOOGLE_CALENDAR_REAUTHORIZATION_REQUIRED', message: 'Reconnect your Google account and approve Calendar event access to schedule a meeting.' });
+    if (!hasCalendarEventsScope(connection.scopes.split(' '))) throw new ConflictException({ code: 'GOOGLE_CALENDAR_REAUTHORIZATION_REQUIRED', message: 'Reconnect your Google account and approve Calendar event access to schedule a meeting.' });
     const refreshToken = this.crypto.decrypt(context.organizationId, context.userId, connection);
     const accessToken = await this.refreshAccessToken(refreshToken);
     const eventId = input.idempotencyKey.replaceAll('-', '');

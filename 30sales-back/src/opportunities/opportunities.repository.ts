@@ -472,9 +472,9 @@ export class OpportunitiesRepository {
     return row ? mapOpportunity(row, true) : null;
   }
 
-  async transition(input: OpportunityRepositoryTransitionDto): Promise<OpportunityRecordDto | null | 'different_business_line'> {
+  async transition(input: OpportunityRepositoryTransitionDto): Promise<OpportunityRecordDto | null | 'different_business_line' | 'invalid_assignee'> {
     return database.transaction(async (transaction) => {
-      const [current] = await transaction.select({ pipelineId: opportunities.pipelineId, businessLineId: pipelines.businessLineId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, amount: opportunities.amount, currency: opportunities.currency, closedAt: opportunities.closedAt, estimatedCloseDate: opportunities.estimatedCloseDate, forecastCategory: opportunities.forecastCategory, lossReason: opportunities.lossReason, lossReasonCategory: opportunities.lossReasonCategory, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt }).from(opportunities)
+      const [current] = await transaction.select({ pipelineId: opportunities.pipelineId, businessLineId: pipelines.businessLineId, ownerUserId: opportunities.ownerUserId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, amount: opportunities.amount, currency: opportunities.currency, closedAt: opportunities.closedAt, estimatedCloseDate: opportunities.estimatedCloseDate, forecastCategory: opportunities.forecastCategory, lossReason: opportunities.lossReason, lossReasonCategory: opportunities.lossReasonCategory, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt }).from(opportunities)
         .leftJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
         .where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId))).for('update', { of: [opportunities] }).limit(1);
       if (!current || current.stage !== input.input.expectedStage || current.pipelineStageKey !== (input.input.expectedPipelineStageKey ?? null) || (input.input.expectedPipelineId && current.pipelineId !== input.input.expectedPipelineId)) return null;
@@ -489,6 +489,13 @@ export class OpportunitiesRepository {
         .where(and(eq(pipelines.organizationId, input.organizationId), eq(pipelines.id, targetPipelineId), eq(pipelines.isActive, true), or(isNull(pipelines.businessLineId), eq(businessLines.status, 'active')))).for('share', { of: [pipelines] }).limit(1);
       if (!targetPipeline) return null;
       if (targetPipeline.businessLineId !== current.businessLineId) return 'different_business_line';
+      if (input.input.ownerUserId !== undefined && input.input.ownerUserId !== null) {
+        if (!targetPipeline.businessLineId) return 'invalid_assignee';
+        const [eligible] = await transaction.select({ id: member.id }).from(member)
+          .innerJoin(businessLineMembers, and(eq(businessLineMembers.memberId, member.id), eq(businessLineMembers.organizationId, member.organizationId), eq(businessLineMembers.businessLineId, targetPipeline.businessLineId)))
+          .where(and(eq(member.organizationId, input.organizationId), eq(member.userId, input.input.ownerUserId), sql`string_to_array(replace(${member.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`)).limit(1);
+        if (!eligible) return 'invalid_assignee';
+      }
       if (input.input.stage === 'custom') {
         const pipelineStageKey = input.input.pipelineStageKey;
         if (!pipelineStageKey) return null;
@@ -501,6 +508,7 @@ export class OpportunitiesRepository {
       const terminal = input.input.stage === 'won' || input.input.stage === 'lost';
       const values = {
         pipelineId: targetPipelineId,
+        ownerUserId: input.input.ownerUserId === undefined || input.input.ownerUserId === current.ownerUserId ? undefined : input.input.ownerUserId,
         stage: input.input.stage,
         pipelineStageKey: input.input.pipelineStageKey ?? null,
         stageChangedAt: current.pipelineId === targetPipelineId && current.stage === input.input.stage && current.pipelineStageKey === (input.input.pipelineStageKey ?? null) ? undefined : new Date(),
@@ -525,11 +533,16 @@ export class OpportunitiesRepository {
       }
       const [updated] = await transaction.update(opportunities).set(values).where(and(...conditions)).returning({ id: opportunities.id });
       if (!updated) return null;
+      const ownerChanged = input.input.ownerUserId !== undefined && input.input.ownerUserId !== current.ownerUserId;
+      if (ownerChanged) {
+        const [ownerAudit] = await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'opportunity.owner_changed', entityType: 'opportunity', entityId: updated.id, correlationId: input.correlationId, beforeState: { ownerUserId: current.ownerUserId }, afterState: { ownerUserId: input.input.ownerUserId ?? null } }).returning({ id: auditEvents.id });
+        if (input.input.ownerUserId && input.input.ownerUserId !== input.actorUserId) await transaction.insert(userNotifications).values({ organizationId: input.organizationId, recipientUserId: input.input.ownerUserId, opportunityId: input.opportunityId, notificationType: 'opportunity_assigned', idempotencyKey: `opportunity-assigned:${ownerAudit.id}` }).onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] });
+      }
       if (!detailsOnly) await transaction.insert(opportunityStageHistory).values({ organizationId: input.organizationId, opportunityId: updated.id, fromStage: current.stage, fromPipelineId: current.pipelineId, fromPipelineStageKey: current.pipelineStageKey, toStage: input.input.stage, toPipelineId: targetPipelineId, toPipelineStageKey: input.input.pipelineStageKey ?? null, actorUserId: input.actorUserId, reason: input.input.reason ?? input.input.lossReason ?? null });
       const [row] = await transaction.select({ id: opportunities.id, leadId: opportunities.leadId, name: opportunities.name, accountName: accounts.name, contactName: people.name, contactEmail: people.email, contactPhone: people.phone, pipelineId: opportunities.pipelineId, stage: opportunities.stage, pipelineStageKey: opportunities.pipelineStageKey, pipelineStageName: customStage.name, stageChangedAt: opportunities.stageChangedAt, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, createdByType: opportunities.createdByType, createdByName: creator.name, amount: opportunities.amount, planInterest: opportunities.planInterest, sourceOrigin: opportunities.sourceOrigin, currency: opportunities.currency, closedAt: opportunities.closedAt, estimatedCloseDate: opportunities.estimatedCloseDate, forecastCategory: opportunities.forecastCategory, lossReason: opportunities.lossReason, lossReasonCategory: opportunities.lossReasonCategory, nextAction: opportunities.nextAction, nextActionAt: opportunities.nextActionAt, createdAt: opportunities.createdAt, updatedAt: opportunities.updatedAt })
         .from(opportunities).innerJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId))).leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId))).leftJoin(customStage, and(eq(customStage.organizationId, opportunities.organizationId), eq(customStage.pipelineId, opportunities.pipelineId), eq(customStage.key, opportunities.pipelineStageKey))).leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).leftJoin(creator, eq(creator.id, opportunities.createdByUserId)).where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId))).limit(1);
       if (row) {
-        const state = (value: typeof current | typeof row) => ({ pipelineId: value.pipelineId, stage: value.stage, pipelineStageKey: value.pipelineStageKey, amount: value.amount, currency: value.currency, closedAt: value.closedAt?.toISOString() ?? null, estimatedCloseDate: value.estimatedCloseDate, forecastCategory: value.forecastCategory, lossReason: value.lossReason, lossReasonCategory: value.lossReasonCategory, nextAction: value.nextAction, nextActionAt: value.nextActionAt?.toISOString() ?? null });
+        const state = (value: typeof current | typeof row) => ({ pipelineId: value.pipelineId, stage: value.stage, pipelineStageKey: value.pipelineStageKey, ownerUserId: value.ownerUserId, amount: value.amount, currency: value.currency, closedAt: value.closedAt?.toISOString() ?? null, estimatedCloseDate: value.estimatedCloseDate, forecastCategory: value.forecastCategory, lossReason: value.lossReason, lossReasonCategory: value.lossReasonCategory, nextAction: value.nextAction, nextActionAt: value.nextActionAt?.toISOString() ?? null });
         await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: detailsOnly ? 'opportunity.details_updated' : current.pipelineId === targetPipelineId ? 'opportunity.stage_changed' : 'opportunity.pipeline_changed', entityType: 'opportunity', entityId: updated.id, correlationId: input.correlationId, beforeState: state(current), afterState: state(row) });
       }
       return row ? mapOpportunity(row, true) : null;

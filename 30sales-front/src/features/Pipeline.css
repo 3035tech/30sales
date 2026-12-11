@@ -383,6 +383,11 @@
 .opportunity-meet-link{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%}
 .opportunity-meet-link a{overflow-wrap:anywhere;color:var(--app-link,#1d4ed8);font-size:var(--font-size-sm)}
 .opportunity-meet-action .error{margin:0}
+.opportunity-meet-connection{display:flex;align-items:flex-start;gap:12px;width:min(100%,680px);padding:14px 16px;border:1px solid #f2c078;border-left:4px solid #d97706;border-radius:var(--app-radius-md);background:#fff7e8;color:#7c3e0b}
+.opportunity-meet-connection>svg{flex:0 0 auto;margin-top:1px;color:#b45309}
+.opportunity-meet-connection>div{display:grid;gap:4px}
+.opportunity-meet-connection strong{font-size:var(--font-size-sm)}
+.opportunity-meet-connection span{font-size:var(--font-size-sm);line-height:1.45}
 .opportunity-meet-history{display:grid;gap:6px;margin:0;padding-left:18px;font-size:var(--font-size-sm)}
 .opportunity-meet-history li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;overflow-wrap:anywhere}
 .opportunity-meet-history a{color:var(--app-link,#1d4ed8)}

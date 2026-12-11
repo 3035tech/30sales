@@ -442,6 +442,8 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const scheduleIdempotencyKey = useRef(crypto.randomUUID())
   const [meetError, setMeetError] = useState(false)
   const [meetErrorCode, setMeetErrorCode] = useState<string | null>(null)
+  const [googleStatus, setGoogleStatus] = useState<Awaited<ReturnType<typeof api.googleCalendar.status>> | null>(null)
+  const [googleStatusError, setGoogleStatusError] = useState(false)
   const [meetLink, setMeetLink] = useState('')
   const [meetLinks, setMeetLinks] = useState<Array<{ id: string; meetingUri: string; calendarEventId: string | null; scheduledStartAt: string | null; scheduledEndAt: string | null; timeZone: string | null; createdAt: string }>>([])
   const [meetCopied, setMeetCopied] = useState(false)
@@ -504,6 +506,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
   const [activityOccurredAt, setActivityOccurredAt] = useState(localDateTime())
   const [activitySaving, setActivitySaving] = useState(false)
   const [ownerSaving, setOwnerSaving] = useState(false)
+  const [ownerDraft, setOwnerDraft] = useState(opportunity.ownerUserId ?? UNASSIGNED_OWNER_VALUE)
   const opportunityBusinessLineId = pipelines.find((pipeline) => pipeline.id === opportunity.pipelineId)?.businessLineId
   const opportunityClosers = opportunityBusinessLineId ? assignableClosers?.filter((closer) => closer.businessLineIds.includes(opportunityBusinessLineId)) ?? [] : []
   const currentOwnerIsEligible = Boolean(opportunity.ownerUserId && opportunityClosers.some((closer) => closer.id === opportunity.ownerUserId))
@@ -553,6 +556,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setError('')
+    const ownerChanged = activeTab === OPPORTUNITY_MODAL_TAB.edit && assignableClosers !== null && ownerDraft !== (opportunity.ownerUserId ?? UNASSIGNED_OWNER_VALUE)
     try {
       await api.opportunities.transition(opportunity.id, {
         expectedPipelineId: opportunity.pipelineId, pipelineId: targetPipelineId, expectedStage: opportunity.stage, expectedPipelineStageKey: opportunity.stage === 'custom' ? opportunity.pipelineStageKey ?? undefined : undefined, stage: targetStage, pipelineStageKey: targetStage === 'custom' ? selectedStage?.key : undefined, reason: reason.trim() || undefined,
@@ -563,6 +567,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
         forecastCategory: terminal(targetStage) ? undefined : forecastCategory,
         lossReason: targetStage === 'lost' ? lossReason.trim() : undefined,
         lossReasonCategory: targetStage === 'lost' ? lossReasonCategory : undefined,
+        ownerUserId: ownerChanged ? ownerDraft === UNASSIGNED_OWNER_VALUE ? null : ownerDraft : undefined,
       })
       setEditing(false); setActiveTab(OPPORTUNITY_MODAL_TAB.overview); onUpdated()
     } catch { setError(t('errors.updateOpportunity')) }
@@ -655,6 +660,8 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     if (!open) return
     let active = true
     setMeetError(false); setMeetErrorCode(null)
+    setGoogleStatus(null); setGoogleStatusError(false)
+    void api.googleCalendar.status().then((status) => { if (active) setGoogleStatus(status) }).catch(() => { if (active) setGoogleStatusError(true) })
     void api.googleCalendar.meetings(opportunity.id).then((links) => { if (active) { setMeetLinks(links); setMeetLink(links[0]?.meetingUri ?? '') } }).catch(() => { if (active) setMeetError(true) })
     void api.opportunities.inboxConversations(opportunity.id).then((items) => { if (active) setMeetConversations(items) }).catch(() => { if (active) setMeetConversationsError(true) })
     return () => { active = false }
@@ -664,6 +671,8 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     catch { setMeetError(true) }
   }
   const currentMeetLink = meetLinks.find((link) => link.meetingUri === meetLink)
+  const canCreateMeet = googleStatus?.configured === true && googleStatus.connected && googleStatus.canCreateMeet
+  const canScheduleMeet = canCreateMeet && googleStatus?.canScheduleMeeting === true
   const cancelActivityForm = () => {
     setActivitySubject(''); setActivityDetails(''); setActivityResult(''); setActivityOccurredAt(localDateTime()); setActivityFormOpen(false); setQuickActivityMode(false)
   }
@@ -679,9 +688,11 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     finally { setActivityDeleting(false) }
   }
   const assignOwner = async (ownerUserId: string) => {
+    const nextOwner = ownerUserId || UNASSIGNED_OWNER_VALUE
+    setOwnerDraft(nextOwner)
     setOwnerSaving(true); setError('')
     try { await api.opportunities.assignOwner(opportunity.id, ownerUserId || null); onUpdated() }
-    catch { setError(t('opportunityAssignment.failed')) }
+    catch { setOwnerDraft(opportunity.ownerUserId ?? UNASSIGNED_OWNER_VALUE); setError(t('opportunityAssignment.failed')) }
     finally { setOwnerSaving(false) }
   }
   const timeline = [
@@ -746,8 +757,10 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     </div>
     {opportunity.estimatedCloseDate && <small className="opportunity-estimated-close">{t('pipeline.estimatedCloseDate')}: {formatOperationDate(opportunity.estimatedCloseDate, i18n.language)}</small>}
     {opportunity.canUpdate && <div className="opportunity-meet-action">
-      <Button type="button" disabled={meetBusy || scheduleBusy} onClick={() => void createMeetLink()}><Video size={15} aria-hidden="true" />{meetBusy ? t('pipeline.meet.creating') : meetLink ? t('pipeline.meet.createAnother') : t('pipeline.meet.create')}</Button>
-      <form className="opportunity-meet-schedule" onSubmit={(event) => void scheduleMeet(event)}><strong>{t('pipeline.meet.scheduleTitle')}</strong><small>{t('pipeline.meet.scheduleHint', { timeZone: OPERATION_TIME_ZONE })}</small><div><label>{t('pipeline.meet.startAt')}<CalendarField mode="datetime-local" value={scheduleStart} onValueChange={setScheduleStart} required min={localDateTime()} disabled={scheduleBusy} /></label><label>{t('pipeline.meet.endAt')}<CalendarField mode="datetime-local" value={scheduleEnd} onValueChange={setScheduleEnd} required min={scheduleStart} disabled={scheduleBusy} /></label></div><Button className="primary" type="submit" disabled={scheduleBusy || meetBusy || !scheduleStart || !scheduleEnd}>{scheduleBusy ? t('pipeline.meet.scheduling') : t('pipeline.meet.schedule')}</Button></form>
+      {!googleStatus && <div className="opportunity-meet-connection is-warning" role={googleStatusError ? 'alert' : 'status'}><AlertTriangle size={20} aria-hidden="true" /><div><strong>{t(googleStatusError ? 'pipeline.meet.connectionCheckFailed' : 'pipeline.meet.connectionChecking')}</strong><span>{t(googleStatusError ? 'pipeline.meet.connectionCheckHint' : 'pipeline.meet.connectionWait')}</span></div></div>}
+      {googleStatus && (!googleStatus.configured || !canCreateMeet || !canScheduleMeet) && <div className="opportunity-meet-connection is-warning" role="status"><AlertTriangle size={20} aria-hidden="true" /><div><strong>{t(!googleStatus.configured ? 'pipeline.meet.connectionNotConfigured' : !googleStatus.connected ? 'pipeline.meet.connectionRequired' : !canCreateMeet ? 'pipeline.meet.meetPermissionRequired' : 'pipeline.meet.calendarPermissionRequired')}</strong><span>{t('pipeline.meet.connectionHint')}</span></div></div>}
+      <Button type="button" disabled={!canCreateMeet || meetBusy || scheduleBusy} onClick={() => void createMeetLink()}><Video size={15} aria-hidden="true" />{meetBusy ? t('pipeline.meet.creating') : meetLink ? t('pipeline.meet.createAnother') : t('pipeline.meet.create')}</Button>
+      <form className="opportunity-meet-schedule" onSubmit={(event) => void scheduleMeet(event)}><strong>{t('pipeline.meet.scheduleTitle')}</strong><small>{t('pipeline.meet.scheduleHint', { timeZone: OPERATION_TIME_ZONE })}</small><div><label>{t('pipeline.meet.startAt')}<CalendarField mode="datetime-local" value={scheduleStart} onValueChange={setScheduleStart} required min={localDateTime()} disabled={scheduleBusy || !canScheduleMeet} /></label><label>{t('pipeline.meet.endAt')}<CalendarField mode="datetime-local" value={scheduleEnd} onValueChange={setScheduleEnd} required min={scheduleStart} disabled={scheduleBusy || !canScheduleMeet} /></label></div><Button className="primary" type="submit" disabled={!canScheduleMeet || scheduleBusy || meetBusy || !scheduleStart || !scheduleEnd}>{scheduleBusy ? t('pipeline.meet.scheduling') : t('pipeline.meet.schedule')}</Button></form>
       {meetLink && <>{currentMeetLink?.scheduledStartAt && <small>{formatOperationDateTime(currentMeetLink.scheduledStartAt, i18n.language)} · {currentMeetLink.timeZone}</small>}<div className="opportunity-meet-link"><a href={meetLink} target="_blank" rel="noreferrer">{meetLink}</a><Button type="button" onClick={() => void copyMeetLink()} aria-label={t('pipeline.meet.copy')}><Copy size={14} aria-hidden="true" />{meetCopied ? <><Check size={14} aria-hidden="true" />{t('pipeline.meet.copied')}</> : t('pipeline.meet.copy')}</Button></div></>}
       {meetLinks.length > 1 && <ul className="opportunity-meet-history">{meetLinks.slice(1).map((link) => <li key={link.id}><a href={link.meetingUri} target="_blank" rel="noreferrer">{link.meetingUri}</a><small>{link.scheduledStartAt ? formatOperationDateTime(link.scheduledStartAt, i18n.language) : formatDate(link.createdAt)}</small></li>)}</ul>}
       {meetLink && meetConversations.length > 0 && <div className="opportunity-meet-send"><SelectField aria-label={t('pipeline.meet.selectConversation')} value={meetConversationId} onChange={(event) => setMeetConversationId(event.target.value)}><option value="">{t('pipeline.meet.selectConversation')}</option>{meetConversations.map((conversation) => <option key={conversation.id} value={conversation.id}>{conversation.displayName ?? t('inbox.unknownContact')} · {conversation.provider}</option>)}</SelectField><Button type="button" disabled={!meetConversationId} onClick={() => { const scheduled = meetLinks.find((link) => link.meetingUri === meetLink && link.scheduledStartAt); const when = scheduled?.scheduledStartAt ? ` ${formatOperationDateTime(scheduled.scheduledStartAt, i18n.language, { dateStyle: 'short', timeStyle: 'short' })}.` : ''; onPrepareInbox(meetConversationId, `${t('pipeline.meet.messageIntro')}${when} ${meetLink}`) }}><Send size={14} aria-hidden="true" />{t('pipeline.meet.prepareMessage')}</Button></div>}
@@ -786,7 +799,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
       </div>}
     </section>
     {opportunity.lossReason && <p className="opportunity-loss">{t('pipeline.lossReason')}: {opportunity.lossReasonCategory ? `${t(`pipeline.lossReasonCategories.${opportunity.lossReasonCategory}`)} · ` : ''}{opportunity.lossReason}</p>}
-    {canEditDetails && <Button className="opportunity-edit" onClick={() => { setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setEditing(true); setActiveTab(OPPORTUNITY_MODAL_TAB.edit) }}><Save size={14} />{t('pipeline.editDetails')}</Button>}
+    {canEditDetails && <Button className="opportunity-edit" onClick={() => { setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setOwnerDraft(opportunity.ownerUserId ?? UNASSIGNED_OWNER_VALUE); setEditing(true); setActiveTab(OPPORTUNITY_MODAL_TAB.edit) }}><Save size={14} />{t('pipeline.editDetails')}</Button>}
     {canMove && <div className="opportunity-terminal-actions">
       <Button className="opportunity-edit" onClick={() => { setTargetKey(currentKey); setTargetPipelineId(opportunity.pipelineId); setTargetStages(availableStages); setEditing(true); setActiveTab(OPPORTUNITY_MODAL_TAB.move) }}><TrendingUp size={14} />{t('pipeline.advance')}</Button>
       {availableStages.some((stage) => stage.isActive && stage.stage === 'won') && <Button className="opportunity-mark-won" onClick={() => beginTerminalTransition('won')}><CheckCircle2 size={14} aria-hidden="true" />{t('pipeline.markWon')}</Button>}
@@ -796,6 +809,7 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
     {error && !editing && <p className="error">{error}</p>}
   </article>
   const moveForm = editing && (activeTab === OPPORTUNITY_MODAL_TAB.edit ? canEditDetails : canMove) ? <form className={`opportunity-transition${activeTab === OPPORTUNITY_MODAL_TAB.edit ? ' is-editing-details' : ''}`} onSubmit={submit}>
+      {activeTab === OPPORTUNITY_MODAL_TAB.edit && !terminal(opportunity.stage) && assignableClosers && <label className="opportunity-owner-picker">{t('opportunityAssignment.assignCloser')}<SelectField aria-label={t('opportunityAssignment.assignCloserFor', { opportunity: opportunityName })} value={ownerDraft} disabled={saving || ownerSaving} onChange={(event) => setOwnerDraft(event.target.value)}>{opportunity.ownerUserId && !currentOwnerIsEligible && <option value={opportunity.ownerUserId} disabled>{t('opportunityAssignment.currentOutsideLine', { name: displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner') })}</option>}<option value={UNASSIGNED_OWNER_VALUE}>{t('pipeline.unassignedOwner')}</option>{opportunityClosers.map((closer) => <option key={closer.id} value={closer.id}>{closer.name}</option>)}</SelectField></label>}
       {activeTab === OPPORTUNITY_MODAL_TAB.move && canManagePipeline && pipelines.length > 1 && <label>{t('pipeline.selectPipeline')}<SelectField value={targetPipelineId} disabled={transferLoading} onChange={(event) => void selectTargetPipeline(event.target.value)}>{pipelines.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField></label>}
       <div className="pipeline-transition-stage-row">
         {activeTab === OPPORTUNITY_MODAL_TAB.move && <label>{t('pipeline.nextStage')}<SelectField value={targetKey} onChange={(event) => setTargetKey(event.target.value)}>{!targetKey && <option value="">{t('pipeline.selectStage')}</option>}{allowedStages.map((stage) => <option key={stage.key} value={stage.key}>{stage.key === currentKey ? t('pipeline.keepStage') + ' · ' : ''}{stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name}</option>)}</SelectField></label>}

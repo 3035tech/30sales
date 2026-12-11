@@ -1,5 +1,9 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Responsável na edição da oportunidade — 11/12/2026
+
+- O formulário de edição permite alterar o responsável entre closers elegíveis da mesma linha de negócio. A atribuição é salva na mesma transação da edição, com validação de papel/tenant/linha, auditoria e notificação ao novo responsável. Builds Nest/Vite passaram; sem testes, commit, push ou deploy.
+
 ## Google Meet nas oportunidades — 10/12/2026
 
 - Evolução em tarefas: tipo `google_meet` gera um espaço Meet e persiste o link ligado à tarefa; lista e agenda mostram o link, com ação para tentar novamente se a criação falhar. Na agenda, a tentativa pode ser feita sem sair do detalhe e o link aparece assim que criado. Builds Nest/Vite e `git diff --check` passaram; migration Drizzle `0144_workable_major_mapleleaf.sql` permanece pendente, sem push, deploy ou OAuth real.

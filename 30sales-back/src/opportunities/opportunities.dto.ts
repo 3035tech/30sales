@@ -121,6 +121,7 @@ export const transitionOpportunitySchema = z.object({
   forecastCategory: z.enum(OPPORTUNITY_FORECAST_CATEGORIES).optional(),
   lossReason: z.string().trim().min(3).max(1000).optional(),
   lossReasonCategory: z.enum(OPPORTUNITY_LOSS_REASON_CATEGORIES).optional(),
+  ownerUserId: z.string().uuid().nullable().optional(),
 }).strict().superRefine((input, context) => {
   if (input.expectedStage === 'custom' && !input.expectedPipelineStageKey) context.addIssue({ code: 'custom', message: 'The current custom pipeline stage is required.', path: ['expectedPipelineStageKey'] });
   if (input.expectedStage !== 'custom' && input.expectedPipelineStageKey) context.addIssue({ code: 'custom', message: 'A custom pipeline stage can only accompany a custom stage.', path: ['expectedPipelineStageKey'] });

@@ -2,7 +2,8 @@
 
 ## Responsável na edição da oportunidade — 11/12/2026
 
-- O formulário de edição permite alterar o responsável entre closers elegíveis da mesma linha de negócio. A atribuição é salva na mesma transação da edição, com validação de papel/tenant/linha, auditoria e notificação ao novo responsável. Builds Nest/Vite passaram; sem testes, commit, push ou deploy.
+- O formulário de edição permite à gestão alterar o responsável entre closers elegíveis da mesma linha de negócio; a atribuição é salva na mesma transação da edição, com validação de papel/tenant/linha, auditoria e notificação ao novo responsável. Implementação original incluída em `1da8e8a`.
+- Ajuste local: closer pode se atribuir a oportunidade sem responsável; API limita a lista de elegíveis ao próprio usuário e valida atomicamente que a oportunidade ainda está sem dono. Closer não pode remover ou substituir outro responsável. Builds Nest/Vite passaram; sem testes, commit, push ou deploy.
 
 ## Google Meet nas oportunidades — 10/12/2026
 

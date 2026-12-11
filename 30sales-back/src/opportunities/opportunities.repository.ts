@@ -419,12 +419,12 @@ export class OpportunitiesRepository {
     );
   }
 
-  async listAssignees(organizationId: string): Promise<OpportunityAssigneeDto[]> {
+  async listAssignees(organizationId: string, userId: string, canManageAll: boolean): Promise<OpportunityAssigneeDto[]> {
     const rows = await database.select({ id: user.id, name: user.name, businessLineId: businessLineMembers.businessLineId }).from(member)
       .innerJoin(user, eq(user.id, member.userId))
       .innerJoin(businessLineMembers, and(eq(businessLineMembers.memberId, member.id), eq(businessLineMembers.organizationId, member.organizationId)))
       .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
-      .where(and(eq(member.organizationId, organizationId), eq(businessLines.status, 'active'), sql`string_to_array(replace(${member.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`))
+      .where(and(eq(member.organizationId, organizationId), canManageAll ? undefined : eq(member.userId, userId), eq(businessLines.status, 'active'), sql`string_to_array(replace(${member.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`))
       .orderBy(asc(user.name), asc(businessLineMembers.businessLineId));
     const assignees = new Map<string, { name: string; businessLineIds: string[] }>();
     for (const row of rows) {
@@ -443,6 +443,7 @@ export class OpportunitiesRepository {
         .where(and(eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(businessLines.status, 'active'))).for('update', { of: opportunities }).limit(1);
       if (!current) return null;
       if (current.stage === 'won' || current.stage === 'lost') return 'terminal_opportunity';
+      if (input.canClaimUnassigned && (input.ownerUserId !== input.actorUserId || current.ownerUserId !== null)) return 'invalid_assignee';
       if (input.ownerUserId) {
         if (!current.businessLineId) return 'invalid_assignee';
         const [eligible] = await transaction.select({ id: member.id }).from(member)
@@ -482,6 +483,7 @@ export class OpportunitiesRepository {
       const detailsOnly = input.input.stage === current.stage && (input.input.pipelineId ?? current.pipelineId) === current.pipelineId && (input.input.pipelineStageKey ?? null) === current.pipelineStageKey;
       if (current.stage === 'won' && !detailsOnly) return null;
       if (current.stage === 'lost' && !detailsOnly && (!input.input.reason || input.input.reason.trim().length < 3)) return null;
+      if (!input.canManageAll && input.input.ownerUserId !== undefined && (input.input.ownerUserId !== input.actorUserId || current.ownerUserId !== null)) return 'invalid_assignee';
       const targetPipelineId = input.input.pipelineId ?? current.pipelineId;
       if (!targetPipelineId) return null;
       const [targetPipeline] = await transaction.select({ id: pipelines.id, businessLineId: pipelines.businessLineId }).from(pipelines)

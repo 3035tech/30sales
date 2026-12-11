@@ -272,14 +272,16 @@ export class OpportunitiesService {
   }
   async listAssignees(request: ApiRequestDto): Promise<OpportunityAssigneeDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
-    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'OPPORTUNITY_ASSIGNMENT_FORBIDDEN', message: 'Only sales managers can reassign opportunities.' });
-    return this.repository.listAssignees(context.organizationId);
+    const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    if (!canManageAll && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'OPPORTUNITY_ASSIGNMENT_FORBIDDEN', message: 'Only closers and sales managers can assign opportunities.' });
+    return this.repository.listAssignees(context.organizationId, context.userId, canManageAll);
   }
   async assignOwner(request: ApiRequestDto, opportunityId: string, dto: AssignOpportunityOwnerDto): Promise<OpportunityRecordDto> {
     const context = await this.tenantAccess.require(request, 'update', 'pipeline');
-    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'OPPORTUNITY_ASSIGNMENT_FORBIDDEN', message: 'Only sales managers can reassign opportunities.' });
+    const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    if (!canManageAll && (!hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES) || dto.ownerUserId !== context.userId)) throw new ForbiddenException({ code: 'OPPORTUNITY_ASSIGNMENT_FORBIDDEN', message: 'Closers can only assign an unassigned opportunity to themselves.' });
     await this.pipelinesRepository.ensureDefault(context.organizationId);
-    const result = await this.repository.assignOwner(new OpportunityRepositoryAssignOwnerDto(context.organizationId, opportunityId, dto.ownerUserId, context.userId, request.correlationId));
+    const result = await this.repository.assignOwner(new OpportunityRepositoryAssignOwnerDto(context.organizationId, opportunityId, dto.ownerUserId, context.userId, request.correlationId, !canManageAll));
     if (result === 'invalid_assignee') throw new ConflictException({ code: 'INVALID_OPPORTUNITY_ASSIGNEE', message: 'The selected user must be an active closer assigned to this business line.' });
     if (result === 'terminal_opportunity') throw new ConflictException({ code: 'CLOSED_OPPORTUNITY_OWNER_LOCKED', message: 'Closed opportunities cannot be reassigned.' });
     if (!result) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active organization.' });
@@ -323,7 +325,8 @@ export class OpportunitiesService {
   async transition(request: ApiRequestDto, opportunityId: string, dto: TransitionOpportunityDto): Promise<OpportunityRecordDto> {
     const context = await this.tenantAccess.require(request, 'update', 'pipeline');
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) && !hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)) throw new ForbiddenException({ code: 'CLOSER_ROLE_REQUIRED', message: 'Only closers and sales managers can update opportunity stages.' });
-    if (dto.ownerUserId !== undefined && !hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'OPPORTUNITY_ASSIGNMENT_FORBIDDEN', message: 'Only sales managers can reassign opportunities.' });
+    const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    if (dto.ownerUserId !== undefined && !canManageAll && (!hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES) || dto.ownerUserId !== context.userId)) throw new ForbiddenException({ code: 'OPPORTUNITY_ASSIGNMENT_FORBIDDEN', message: 'Closers can only assign an unassigned opportunity to themselves.' });
     if (dto.ownerUserId !== undefined && (dto.expectedStage === 'won' || dto.expectedStage === 'lost')) throw new ConflictException({ code: 'CLOSED_OPPORTUNITY_OWNER_LOCKED', message: 'Closed opportunities cannot be reassigned.' });
     await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
     if (dto.expectedStage === 'won' && (dto.stage !== dto.expectedStage || dto.pipelineId !== dto.expectedPipelineId)) throw new ConflictException({ code: 'OPPORTUNITY_TERMINAL', message: 'A won opportunity cannot be moved.' });
@@ -339,7 +342,7 @@ export class OpportunitiesService {
     if (dto.expectedPipelineId !== dto.pipelineId && dto.expectedPipelineId && dto.pipelineId) {
       if (dto.stage === dto.expectedStage && !dto.reason?.trim()) throw new ConflictException({ code: 'PIPELINE_MOVE_REASON_REQUIRED', message: 'Explain why the opportunity is moving to another pipeline.' });
     }
-    const result = await this.repository.transition(new OpportunityRepositoryTransitionDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), dto, request.correlationId, hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)));
+    const result = await this.repository.transition(new OpportunityRepositoryTransitionDto(context.organizationId, opportunityId, context.userId, canManageAll, dto, request.correlationId, hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)));
     if (result === 'different_business_line') throw new ConflictException({ code: 'OPPORTUNITY_CROSS_BUSINESS_LINE_MOVE_FORBIDDEN', message: 'An opportunity cannot be moved to a pipeline from another business line.' });
     if (result === 'invalid_assignee') throw new ConflictException({ code: 'INVALID_OPPORTUNITY_ASSIGNEE', message: 'The selected user must be an active closer assigned to this business line.' });
     if (!result) throw new ConflictException({ code: 'OPPORTUNITY_CHANGED', message: 'The opportunity changed or is not assigned to you. Refresh the pipeline and retry.' });

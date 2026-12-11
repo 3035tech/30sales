@@ -527,7 +527,7 @@ export default function App() {
           : page === 'accounts' ? <AccountsWorkspace onOpenLeads={(name) => navigateToPage('leads', { search: name })} canManageSegments={canManageSegments} canUpdateProfile={canUpdateAccountProfile} />
             : page === 'tasks' ? <TasksWorkspace onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} />
             : page === 'handoffs' ? <HandoffsWorkspace />
-              : page === 'pipeline' ? <PipelineWorkspace />
+              : page === 'pipeline' ? <PipelineWorkspace onPrepareInbox={(conversationId, draftText) => { sessionStorage.setItem(`30sales:meet-draft:${conversationId}`, draftText); navigateToPage('inbox', { conversationId }) }} />
               : page === 'reports' && current?.activeOrganizationId ? <FunnelReportWorkspace organizationId={current.activeOrganizationId} canManageActivity={activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managementRole) => managementRole === role))} onOpenPipeline={({ ownerId, stageKey, view, forecast, loss }) => navigateToPage('pipeline', { businessLineId: activeBusinessLineId, assignedToUserId: ownerId === undefined ? undefined : ownerId ?? 'unassigned', view, stage: stageKey ?? (loss ? 'lost' : undefined), forecastCategory: forecast?.forecastCategory, forecastCurrency: forecast?.currency, expectedCloseFrom: forecast?.expectedCloseFrom, expectedCloseTo: forecast?.expectedCloseTo, lossReasonCategory: loss?.lossReasonCategory, closedAfter: loss?.closedAfter, closedBefore: loss?.closedBefore })} />
                 : page === 'audit' ? <AuditWorkspace />
                   : page === 'imports' ? <ImportsWorkspace />

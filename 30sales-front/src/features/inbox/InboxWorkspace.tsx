@@ -501,7 +501,20 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     }
   }, [selectedId])
   useEffect(() => { setMessageDraft(''); setMessageSearchDraft(''); setMessageSearch(''); setMediaDraft(null); setContactMode(false); setContactDraft({ fullName: '', phoneNumber: '', organization: '', email: '', url: '' }); setMessageKey(crypto.randomUUID()); setMessageSendError(''); setUnknownDeliveryPending(false); setComposerMode(INBOX_COMPOSER_MODE.reply) }, [selectedId])
-  useEffect(() => { if (!selectedId) return; setMessageDraft(draftsByConversationRef.current.get(selectedId) ?? '') }, [selectedId])
+  useEffect(() => {
+    if (!selectedId) return
+    const meetDraftKey = `30sales:meet-draft:${selectedId}`
+    const meetDraft = sessionStorage.getItem(meetDraftKey)
+    if (meetDraft) {
+      sessionStorage.removeItem(meetDraftKey)
+      draftsByConversationRef.current.set(selectedId, meetDraft)
+      messageDraftLiveRef.current = meetDraft
+      setComposerMode(INBOX_COMPOSER_MODE.reply)
+      setMessageDraft(meetDraft)
+      return
+    }
+    setMessageDraft(draftsByConversationRef.current.get(selectedId) ?? '')
+  }, [selectedId])
   useEffect(() => {
     if (!selectedId) { setMessages([]); setMessagesConversationId(''); return }
     let active = true

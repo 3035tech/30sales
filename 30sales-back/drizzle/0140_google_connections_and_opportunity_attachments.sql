@@ -1,7 +1,7 @@
 CREATE TABLE "google_calendar_connections" (
 	"id" uuid PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid() NOT NULL,
 	"organization_id" uuid NOT NULL,
-	"user_id" text NOT NULL,
+	"user_id" uuid NOT NULL,
 	"google_subject" text NOT NULL,
 	"google_email" text NOT NULL,
 	"refresh_token_ciphertext" text NOT NULL,
@@ -17,7 +17,7 @@ CREATE TABLE "google_calendar_connections" (
 CREATE TABLE "google_oauth_states" (
 	"state_hash" text PRIMARY KEY NOT NULL,
 	"organization_id" uuid NOT NULL,
-	"user_id" text NOT NULL,
+	"user_id" uuid NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );

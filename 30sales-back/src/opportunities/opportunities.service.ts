@@ -384,6 +384,13 @@ export class OpportunitiesService {
     if (!contexts) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active organization.' });
     return contexts;
   }
+  async inboxConversations(request: ApiRequestDto, opportunityId: string) {
+    const context = await this.tenantAccess.require(request, 'read', 'pipeline');
+    this.requireOpportunityRecordAccess(context.role);
+    const rows = await this.repository.inboxConversations(new OpportunityConversationContextsQueryDto(context.organizationId, opportunityId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES)));
+    if (!rows) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'Opportunity was not found in the active organization.' });
+    return rows;
+  }
   async commitments(request: ApiRequestDto, opportunityId: string): Promise<OpportunityCommitmentDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
     this.requireOpportunityRecordAccess(context.role);

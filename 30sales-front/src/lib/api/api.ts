@@ -52,6 +52,7 @@ const authApi = new Proxy(lazyAuthApi, {
 })
 
 export const api = {
+  googleCalendar: lazyDomain(() => import('./domains/googleCalendar').then((module) => module.googleCalendarApi)),
   campaigns: lazyDomain(() => import('./domains/campaigns').then((module) => module.campaignsApi)),
   session: lazyDomain(() => import('./domains/session').then((module) => module.sessionApi)),
   notifications: lazyDomain(() => import('./domains/notifications').then((module) => module.notificationsApi)),

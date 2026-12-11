@@ -1,5 +1,16 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Google Meet nas oportunidades — 10/12/2026
+
+- Fluxo local implementado: conexão OAuth Google em Perfil → Integrações; geração direta de espaço/link Meet a partir do card de oportunidade; gravação e listagem dos links gerados por oportunidade. A migration `0141_noisy_ares.sql` cria `google_meet_links`; migration `0142_yummy_iron_man.sql` adiciona índice tenant-first para encontrar conversas diretas associadas à oportunidade.
+- Evolução local: formulário de início/término no card agenda evento no Google Calendar conectado com conferência Meet; persistência por oportunidade inclui ID do evento, link, início/término UTC, fuso e chave idempotente. Repetição após timeout recupera o mesmo evento. Status do Perfil sinaliza se as permissões Meet/Calendar foram concedidas; contas antigas precisam reautorizar. Migration aditiva Drizzle `0143_sharp_phil_sheldon.sql` gerada, ainda não aplicada.
+- Link agendado aparece no card com horário e fuso; a mensagem preparada para Inbox inclui data/hora e link. O usuário continua revisando e enviando manualmente. Requer habilitar Meet REST API e Calendar API no Google Cloud e os escopos OAuth Meet + `calendar.events`.
+- Polimento: o link salvo usa os horários confirmados pelo Calendar (inclusive ao recuperar uma tentativa repetida), o formulário fica bloqueado durante a criação e os principais erros de permissão/conferência/persistência exibem orientações específicas. Reautorização reutiliza o refresh token salvo se o Google não devolver um novo. Builds Nest/Vite e `git diff --check` passaram; sem testes ou OAuth real.
+- No card, o usuário pode escolher uma conversa direta vinculada e abrir o Inbox com uma mensagem contendo o link como rascunho. O usuário revisa e envia manualmente. O rascunho transita via `sessionStorage` por conversa e é removido após ser carregado.
+- Builds Nest e Vite passaram após agendamento; `git diff --check` passou. Migrations 0140–0143 ainda não foram aplicadas; sem teste funcional com OAuth real, sem envio de mensagem, commit, push ou deploy. Antes de usar, configurar credenciais OAuth Google e `GOOGLE_OAUTH_REDIRECT_URI` no ambiente, habilitar as duas APIs, aplicar migrations e validar a URI de callback autorizada no Console Google.
+- Tratamento de falhas de rede e payloads excessivos/inválidos no token exchange, consulta OpenID e criação de espaço Meet foi tipado com códigos estáveis e mensagens de usuário; nenhum corpo de resposta de provider é registrado em log. Builds Nest/Vite passaram após o ajuste. Não rodar migrations ou conectar contas sem credenciais Google de ambiente.
+- Cartões do relatório de atividade agora usam container queries para se adaptar à largura real do painel; tabela limita a largura do wrapper e conserva rolagem horizontal. Build Vite e `git diff --check` passaram. A captura sugere erros de extensão do Chrome e uma mudança transitória de rede para as fontes, sem indicação suficiente de erro do 30Sales nesses logs.
+
 ## Reabertura de oportunidades perdidas e anexos — 10/12/2026
 
 - Closer e gestão podem reabrir uma oportunidade perdida pelo menu de etapa ou arrastando o card para uma etapa ativa; motivo obrigatório de ao menos 3 caracteres é salvo no histórico. O estado ganho continua bloqueado e cards ativos mantêm a autorização de movimentação original.

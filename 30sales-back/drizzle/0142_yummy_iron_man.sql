@@ -1,0 +1,1 @@
+CREATE INDEX "conversations_org_opportunity_type_idx" ON "conversations" USING btree ("organization_id","opportunity_id","conversation_type");

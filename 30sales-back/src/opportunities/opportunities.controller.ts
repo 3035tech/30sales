@@ -71,6 +71,10 @@ export class OpportunitiesController {
   conversationContexts(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) {
     return this.opportunitiesService.conversationContexts(request, opportunityId);
   }
+  @Get(':id/inbox-conversations')
+  inboxConversations(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) {
+    return this.opportunitiesService.inboxConversations(request, opportunityId);
+  }
   @Get(':id/commitments')
   commitments(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(opportunityIdSchema)) opportunityId: string) {
     return this.opportunitiesService.commitments(request, opportunityId);

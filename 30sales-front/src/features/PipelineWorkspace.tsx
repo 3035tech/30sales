@@ -2,7 +2,7 @@ import { Tabs } from '../components/ui/TabList'
 import { PaginationPages } from '../components/ui/PaginationPages'
 import { Button, CalendarField, CurrencyField, FileField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, CircleX, Clock3, Download, Eye, FileText, Filter, History, Layers3, LayoutGrid, List, LockKeyhole, Mail, MessageSquarePlus, Paperclip, Phone, Plus, RefreshCw, Save, TrendingUp, Trash2, UserRound } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, CircleX, Clock3, Copy, Download, Eye, FileText, Filter, History, Layers3, LayoutGrid, List, LockKeyhole, Mail, MessageSquarePlus, Paperclip, Phone, Plus, RefreshCw, Save, Send, TrendingUp, Trash2, UserRound, Video } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
@@ -10,7 +10,8 @@ import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityAttachmentDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityPipelineSummaryDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode } from '../lib/api'
-import { dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey, operationDayBoundary } from '../lib/dateTime'
+import { ApiError } from '../lib/api/request'
+import { OPERATION_TIME_ZONE, dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey, operationDayBoundary } from '../lib/dateTime'
 import './Pipeline.css'
 import './ActivityTimeline.css'
 import { CreatePipelineOpportunityModal } from './CreatePipelineOpportunityModal'
@@ -40,7 +41,7 @@ function localDateTime(value?: string) {
   return dateTimeInputInOperationTimeZone(value ?? new Date().toISOString())
 }
 
-export function PipelineWorkspace() {
+export function PipelineWorkspace({ onPrepareInbox }: { onPrepareInbox: (conversationId: string, draftText: string) => void }) {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -226,7 +227,7 @@ export function PipelineWorkspace() {
         </div>
       </div>
       <div className="pipeline-board" ref={pipelineBoardRef} onScroll={syncPipelineStageHeaderScroll}>
-      {activeStages.map((stage) => <PipelineColumn key={stage.key} stage={stage} count={stageCounts[stage.key] ?? 0} opportunities={opportunitiesByStage[stage.isSystem ? stage.stage : stage.key] ?? []} allStages={activeStages} pipelines={pipelines?.pipelines ?? []} canManagePipeline={pipelines?.canManage ?? false} assignableClosers={assignableClosers} onUpdated={() => void refresh()} onDrop={(opportunityId, stageKey) => setDropEvent({ opportunityId, stageKey })} onDropHandled={() => setDropEvent(null)} dropEvent={dropEvent} />)}
+      {activeStages.map((stage) => <PipelineColumn key={stage.key} stage={stage} count={stageCounts[stage.key] ?? 0} opportunities={opportunitiesByStage[stage.isSystem ? stage.stage : stage.key] ?? []} allStages={activeStages} pipelines={pipelines?.pipelines ?? []} canManagePipeline={pipelines?.canManage ?? false} assignableClosers={assignableClosers} onUpdated={() => void refresh()} onPrepareInbox={onPrepareInbox} onDrop={(opportunityId, stageKey) => setDropEvent({ opportunityId, stageKey })} onDropHandled={() => setDropEvent(null)} dropEvent={dropEvent} />)}
       </div>
     </>}
     {mode === 'board' && hasMore && <Button className="pipeline-load-more" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? t('common.loading') : t('pipeline.loadMore')}</Button>}
@@ -288,12 +289,12 @@ function OpportunityContactLinks({ email, phone, emailLabel, phoneLabel }: { ema
   </span>
 }
 
-function PipelineColumn({ stage, count, opportunities, allStages, pipelines, canManagePipeline, assignableClosers, onUpdated, onDrop, onDropHandled, dropEvent }: { stage: PipelineStageDto; count: number; opportunities: OpportunityDto[]; allStages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; onDrop: (opportunityId: string, stageKey: string) => void; onDropHandled: () => void; dropEvent: { opportunityId: string; stageKey: string } | null }) {
+function PipelineColumn({ stage, count, opportunities, allStages, pipelines, canManagePipeline, assignableClosers, onUpdated, onPrepareInbox, onDrop, onDropHandled, dropEvent }: { stage: PipelineStageDto; count: number; opportunities: OpportunityDto[]; allStages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; onPrepareInbox: (conversationId: string, draftText: string) => void; onDrop: (opportunityId: string, stageKey: string) => void; onDropHandled: () => void; dropEvent: { opportunityId: string; stageKey: string } | null }) {
   const { t } = useTranslation()
   const [dragOver, setDragOver] = useState(false)
   return <section className={`pipeline-column${dragOver ? ' drag-over' : ''}`} aria-labelledby={`pipeline-stage-${stage.key}`} onDragOver={(event) => { event.preventDefault(); setDragOver(true) }} onDragLeave={(event) => { const target = event.relatedTarget; if (!(target instanceof Node && event.currentTarget.contains(target))) setDragOver(false) }} onDrop={(event) => { event.preventDefault(); setDragOver(false); const opportunityId = event.dataTransfer.getData('text/opportunity-id'); if (opportunityId) onDrop(opportunityId, stage.key) }}>
     <div className="pipeline-column-cards">
-      {opportunities.map((opportunity) => <OpportunityCard key={opportunity.id} opportunity={opportunity} stages={allStages} pipelines={pipelines} canManagePipeline={canManagePipeline} assignableClosers={assignableClosers} onUpdated={onUpdated} drop={dropEvent} onDropHandled={onDropHandled} />)}
+      {opportunities.map((opportunity) => <OpportunityCard key={opportunity.id} opportunity={opportunity} stages={allStages} pipelines={pipelines} canManagePipeline={canManagePipeline} assignableClosers={assignableClosers} onUpdated={onUpdated} onPrepareInbox={onPrepareInbox} drop={dropEvent} onDropHandled={onDropHandled} />)}
       {count === 0 && <p className="pipeline-column-empty">{t('pipeline.noDeals')}</p>}
       {count > 0 && opportunities.length === 0 && <p className="pipeline-column-empty pipeline-column-more">{t('pipelineWorklist.stageNotLoaded')}</p>}
     </div>
@@ -431,9 +432,22 @@ function OpportunityAttachments({ opportunity, canAdd }: { opportunity: Opportun
   </section>
 }
 
-function OpportunityCard({ opportunity, stages: availableStages, pipelines, canManagePipeline, assignableClosers, onUpdated, drop, onDropHandled }: { opportunity: OpportunityDto; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; drop?: { opportunityId: string; stageKey: string } | null; onDropHandled?: () => void }) {
+function OpportunityCard({ opportunity, stages: availableStages, pipelines, canManagePipeline, assignableClosers, onUpdated, onPrepareInbox = () => undefined, drop, onDropHandled }: { opportunity: OpportunityDto; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; onPrepareInbox?: (conversationId: string, draftText: string) => void; drop?: { opportunityId: string; stageKey: string } | null; onDropHandled?: () => void }) {
   const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
+  const [meetBusy, setMeetBusy] = useState(false)
+  const [scheduleBusy, setScheduleBusy] = useState(false)
+  const [scheduleStart, setScheduleStart] = useState(localDateTime(new Date(Date.now() + 60 * 60_000).toISOString()))
+  const [scheduleEnd, setScheduleEnd] = useState(localDateTime(new Date(Date.now() + 90 * 60_000).toISOString()))
+  const scheduleIdempotencyKey = useRef(crypto.randomUUID())
+  const [meetError, setMeetError] = useState(false)
+  const [meetErrorCode, setMeetErrorCode] = useState<string | null>(null)
+  const [meetLink, setMeetLink] = useState('')
+  const [meetLinks, setMeetLinks] = useState<Array<{ id: string; meetingUri: string; calendarEventId: string | null; scheduledStartAt: string | null; scheduledEndAt: string | null; timeZone: string | null; createdAt: string }>>([])
+  const [meetCopied, setMeetCopied] = useState(false)
+  const [meetConversations, setMeetConversations] = useState<Array<{ id: string; displayName: string | null; provider: string }>>([])
+  const [meetConversationId, setMeetConversationId] = useState('')
+  const [meetConversationsError, setMeetConversationsError] = useState(false)
   const [activeTab, setActiveTab] = useState<OpportunityModalTab>(OPPORTUNITY_MODAL_TAB.overview)
   const [conversationContexts, setConversationContexts] = useState<OpportunityConversationContextDto[] | null>(null)
   const [conversationContextExpanded, setConversationContextExpanded] = useState(true)
@@ -620,6 +634,36 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
       setNextActionSaving(false)
     }
   }
+  const createMeetLink = async () => {
+    setMeetBusy(true)
+    setMeetError(false); setMeetErrorCode(null)
+    setMeetCopied(false)
+    try { const result = await api.googleCalendar.createMeeting(opportunity.id); setMeetLink(result.meetingUri); setMeetLinks((links) => [{ ...result, calendarEventId: null, scheduledStartAt: null, scheduledEndAt: null, timeZone: null }, ...links]) }
+    catch (error) { setMeetError(true); setMeetErrorCode(error instanceof ApiError ? error.code : null) }
+    finally { setMeetBusy(false) }
+  }
+  const scheduleMeet = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setScheduleBusy(true); setMeetError(false); setMeetErrorCode(null)
+    try {
+      const result = await api.googleCalendar.scheduleMeeting({ opportunityId: opportunity.id, idempotencyKey: scheduleIdempotencyKey.current, startAt: instantFromOperationDateTimeInput(scheduleStart), endAt: instantFromOperationDateTimeInput(scheduleEnd), timeZone: OPERATION_TIME_ZONE })
+      setMeetLink(result.meetingUri); setMeetLinks((links) => [result, ...links.filter((link) => link.id !== result.id)]); scheduleIdempotencyKey.current = crypto.randomUUID()
+    } catch (error) { setMeetError(true); setMeetErrorCode(error instanceof ApiError ? error.code : null) }
+    finally { setScheduleBusy(false) }
+  }
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setMeetError(false); setMeetErrorCode(null)
+    void api.googleCalendar.meetings(opportunity.id).then((links) => { if (active) { setMeetLinks(links); setMeetLink(links[0]?.meetingUri ?? '') } }).catch(() => { if (active) setMeetError(true) })
+    void api.opportunities.inboxConversations(opportunity.id).then((items) => { if (active) setMeetConversations(items) }).catch(() => { if (active) setMeetConversationsError(true) })
+    return () => { active = false }
+  }, [open, opportunity.id])
+  const copyMeetLink = async () => {
+    try { await navigator.clipboard.writeText(meetLink); setMeetCopied(true) }
+    catch { setMeetError(true) }
+  }
+  const currentMeetLink = meetLinks.find((link) => link.meetingUri === meetLink)
   const cancelActivityForm = () => {
     setActivitySubject(''); setActivityDetails(''); setActivityResult(''); setActivityOccurredAt(localDateTime()); setActivityFormOpen(false); setQuickActivityMode(false)
   }
@@ -701,6 +745,15 @@ function OpportunityCard({ opportunity, stages: availableStages, pipelines, canM
       {stale && <span className="stale-flag">{t('pipeline.stale')}</span>}
     </div>
     {opportunity.estimatedCloseDate && <small className="opportunity-estimated-close">{t('pipeline.estimatedCloseDate')}: {formatOperationDate(opportunity.estimatedCloseDate, i18n.language)}</small>}
+    {opportunity.canUpdate && <div className="opportunity-meet-action">
+      <Button type="button" disabled={meetBusy || scheduleBusy} onClick={() => void createMeetLink()}><Video size={15} aria-hidden="true" />{meetBusy ? t('pipeline.meet.creating') : meetLink ? t('pipeline.meet.createAnother') : t('pipeline.meet.create')}</Button>
+      <form className="opportunity-meet-schedule" onSubmit={(event) => void scheduleMeet(event)}><strong>{t('pipeline.meet.scheduleTitle')}</strong><small>{t('pipeline.meet.scheduleHint', { timeZone: OPERATION_TIME_ZONE })}</small><div><label>{t('pipeline.meet.startAt')}<CalendarField mode="datetime-local" value={scheduleStart} onValueChange={setScheduleStart} required min={localDateTime()} disabled={scheduleBusy} /></label><label>{t('pipeline.meet.endAt')}<CalendarField mode="datetime-local" value={scheduleEnd} onValueChange={setScheduleEnd} required min={scheduleStart} disabled={scheduleBusy} /></label></div><Button className="primary" type="submit" disabled={scheduleBusy || meetBusy || !scheduleStart || !scheduleEnd}>{scheduleBusy ? t('pipeline.meet.scheduling') : t('pipeline.meet.schedule')}</Button></form>
+      {meetLink && <>{currentMeetLink?.scheduledStartAt && <small>{formatOperationDateTime(currentMeetLink.scheduledStartAt, i18n.language)} · {currentMeetLink.timeZone}</small>}<div className="opportunity-meet-link"><a href={meetLink} target="_blank" rel="noreferrer">{meetLink}</a><Button type="button" onClick={() => void copyMeetLink()} aria-label={t('pipeline.meet.copy')}><Copy size={14} aria-hidden="true" />{meetCopied ? <><Check size={14} aria-hidden="true" />{t('pipeline.meet.copied')}</> : t('pipeline.meet.copy')}</Button></div></>}
+      {meetLinks.length > 1 && <ul className="opportunity-meet-history">{meetLinks.slice(1).map((link) => <li key={link.id}><a href={link.meetingUri} target="_blank" rel="noreferrer">{link.meetingUri}</a><small>{link.scheduledStartAt ? formatOperationDateTime(link.scheduledStartAt, i18n.language) : formatDate(link.createdAt)}</small></li>)}</ul>}
+      {meetLink && meetConversations.length > 0 && <div className="opportunity-meet-send"><SelectField aria-label={t('pipeline.meet.selectConversation')} value={meetConversationId} onChange={(event) => setMeetConversationId(event.target.value)}><option value="">{t('pipeline.meet.selectConversation')}</option>{meetConversations.map((conversation) => <option key={conversation.id} value={conversation.id}>{conversation.displayName ?? t('inbox.unknownContact')} · {conversation.provider}</option>)}</SelectField><Button type="button" disabled={!meetConversationId} onClick={() => { const scheduled = meetLinks.find((link) => link.meetingUri === meetLink && link.scheduledStartAt); const when = scheduled?.scheduledStartAt ? ` ${formatOperationDateTime(scheduled.scheduledStartAt, i18n.language, { dateStyle: 'short', timeStyle: 'short' })}.` : ''; onPrepareInbox(meetConversationId, `${t('pipeline.meet.messageIntro')}${when} ${meetLink}`) }}><Send size={14} aria-hidden="true" />{t('pipeline.meet.prepareMessage')}</Button></div>}
+      {meetConversationsError && <p className="error" role="alert">{t('pipeline.meet.conversationsError')}</p>}
+      {meetError && <p className="error" role="alert">{t(`pipeline.meet.errors.${meetErrorCode ?? 'generic'}`)}</p>}
+    </div>}
     {(opportunity.planInterest || opportunity.sourceOrigin) && <div className="opportunity-summary-highlights">
       {opportunity.planInterest && <span className="pipeline-stage-pill">{t(`opportunityPlanInterests.${opportunity.planInterest}`)}</span>}
       {opportunity.sourceOrigin && <span className="pipeline-stage-pill">{t(`opportunitySourceOrigins.${opportunity.sourceOrigin}`)}</span>}

@@ -814,6 +814,7 @@ export const conversations = pgTable('conversations', {
   index('conversations_org_status_last_message_idx').on(table.organizationId, table.status, table.lastMessageAt),
   index('conversations_org_owner_last_message_idx').on(table.organizationId, table.ownerUserId, table.lastMessageAt),
   index('conversations_org_channel_last_message_idx').on(table.organizationId, table.channelId, table.lastMessageAt),
+  index('conversations_org_opportunity_type_idx').on(table.organizationId, table.opportunityId, table.conversationType),
   index('conversations_org_type_automation_idx').on(table.organizationId, table.conversationType, table.automationMode),
 ]);
 
@@ -1308,7 +1309,7 @@ export const platformEvolutionConfiguration = pgTable('platform_evolution_config
 export const googleCalendarConnections = pgTable('google_calendar_connections', {
   id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
   organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
-  userId: text('user_id').notNull().references(() => authUser.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => authUser.id, { onDelete: 'cascade' }),
   googleSubject: text('google_subject').notNull(),
   googleEmail: text('google_email').notNull(),
   refreshTokenCiphertext: text('refresh_token_ciphertext').notNull(),
@@ -1326,10 +1327,29 @@ export const googleCalendarConnections = pgTable('google_calendar_connections', 
 export const googleOAuthStates = pgTable('google_oauth_states', {
   stateHash: text('state_hash').primaryKey(),
   organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
-  userId: text('user_id').notNull().references(() => authUser.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => authUser.id, { onDelete: 'cascade' }),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [index('google_oauth_states_expiry_idx').on(table.expiresAt)]);
+
+export const googleMeetLinks = pgTable('google_meet_links', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  opportunityId: uuid('opportunity_id').notNull(),
+  createdByUserId: uuid('created_by_user_id').references(() => authUser.id, { onDelete: 'set null' }),
+  spaceName: text('space_name').notNull(),
+  meetingUri: text('meeting_uri').notNull(),
+  calendarEventId: text('calendar_event_id'),
+  scheduledStartAt: timestamp('scheduled_start_at', { withTimezone: true }),
+  scheduledEndAt: timestamp('scheduled_end_at', { withTimezone: true }),
+  timeZone: text('time_zone'),
+  idempotencyKey: uuid('idempotency_key'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'google_meet_links_opportunity_tenant_fk', columns: [table.opportunityId, table.organizationId], foreignColumns: [opportunities.id, opportunities.organizationId] }).onDelete('cascade'),
+  index('google_meet_links_org_opportunity_created_idx').on(table.organizationId, table.opportunityId, table.createdAt),
+  unique('google_meet_links_org_creator_idempotency_unique').on(table.organizationId, table.createdByUserId, table.idempotencyKey),
+]);
 
 export const platformAuditEvents = pgTable('platform_audit_events', {
   id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),

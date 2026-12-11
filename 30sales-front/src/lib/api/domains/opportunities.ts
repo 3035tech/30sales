@@ -95,6 +95,7 @@ export const opportunitiesApi = {
     history: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/history`, z.array(opportunityHistorySchema)),
     timelineTasks: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/timeline-tasks`, z.array(opportunityTimelineTaskSchema)),
     conversationContexts: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/conversation-contexts`, z.array(opportunityConversationContextSchema)),
+    inboxConversations: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/inbox-conversations`, z.array(z.object({ id: z.string().uuid(), displayName: z.string().nullable(), provider: z.string() }).strict())),
     commitments: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/commitments`, z.array(opportunityCommitmentSchema)),
     activities: {
       list: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/activities`, z.array(activitySchema)),

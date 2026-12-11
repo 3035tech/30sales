@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { KeyRound, ShieldCheck, UserRound } from 'lucide-react'
+import { CalendarDays, KeyRound, ShieldCheck, UserRound } from 'lucide-react'
 import QRCode from 'react-qr-code'
 import { useTranslation } from 'react-i18next'
 import { Button, TextField } from '../components/ui/FormControls'
@@ -9,8 +9,8 @@ import { api } from '../lib/api'
 import './UserProfileWorkspace.css'
 
 type ProfileUser = { name: string; email: string }
-type ProfileTab = 'details' | 'password' | 'security'
-const PROFILE_TABS: readonly ProfileTab[] = ['details', 'password', 'security']
+type ProfileTab = 'details' | 'password' | 'security' | 'integrations'
+const PROFILE_TABS: readonly ProfileTab[] = ['details', 'password', 'security', 'integrations']
 
 export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: ProfileUser; onUserNameUpdated: (name: string) => void }) {
   const { t } = useTranslation()
@@ -34,6 +34,10 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
   const [loadFailed, setLoadFailed] = useState(false)
   const [passwordConfirmationError, setPasswordConfirmationError] = useState('')
   const [backupCodesCopied, setBackupCodesCopied] = useState(false)
+  const [googleStatus, setGoogleStatus] = useState<{ configured: boolean; connected: boolean; canCreateMeet: boolean; canScheduleMeeting: boolean; email: string | null } | null>(null)
+  const [googleBusy, setGoogleBusy] = useState(false)
+  const [googleMessage, setGoogleMessage] = useState('')
+  const [googleMessageError, setGoogleMessageError] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -43,6 +47,47 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
     }).catch(() => { if (active) setLoadFailed(true) })
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    api.googleCalendar.status().then((status) => { if (active) setGoogleStatus(status) }).catch(() => { if (active) setGoogleMessage(t('userProfile.googleLoadFailed')) })
+    const query = window.location.hash.split('?')[1]
+    const result = new URLSearchParams(query).get('googleIntegration')
+    if (result === 'connected' || result === 'failed') {
+      setActiveTab('integrations')
+      setGoogleMessage(result === 'connected' ? t('userProfile.googleConnected') : t('userProfile.googleConnectFailed'))
+      setGoogleMessageError(result === 'failed')
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/settings/profile`)
+    }
+    return () => { active = false }
+  }, [t])
+
+  const connectGoogleCalendar = async () => {
+    setGoogleBusy(true)
+    setGoogleMessage('')
+    try {
+      const { authorizationUrl } = await api.googleCalendar.authorization()
+      window.location.assign(authorizationUrl)
+    } catch {
+      setGoogleMessageError(true)
+      setGoogleMessage(t('userProfile.googleConnectFailed'))
+      setGoogleBusy(false)
+    }
+  }
+
+  const disconnectGoogleCalendar = async () => {
+    setGoogleBusy(true)
+    setGoogleMessage('')
+    try {
+      await api.googleCalendar.disconnect()
+      setGoogleStatus((status) => status ? { ...status, connected: false, email: null } : status)
+      setGoogleMessage(t('userProfile.googleDisconnected'))
+      setGoogleMessageError(false)
+    } catch {
+      setGoogleMessageError(true)
+      setGoogleMessage(t('userProfile.googleDisconnectFailed'))
+    } finally { setGoogleBusy(false) }
+  }
 
   const activateTab = (tab: ProfileTab) => {
     setActiveTab(tab)
@@ -195,7 +240,7 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
         tabIndex={activeTab === tab ? 0 : -1}
         onClick={() => setActiveTab(tab)}
       >
-        {tab === 'details' ? <UserRound size={16} aria-hidden="true" /> : tab === 'password' ? <KeyRound size={16} aria-hidden="true" /> : <ShieldCheck size={16} aria-hidden="true" />}
+        {tab === 'details' ? <UserRound size={16} aria-hidden="true" /> : tab === 'password' ? <KeyRound size={16} aria-hidden="true" /> : tab === 'security' ? <ShieldCheck size={16} aria-hidden="true" /> : <CalendarDays size={16} aria-hidden="true" />}
         {t(`userProfile.tabs.${tab}`)}
       </Button>)}
     </Tabs>
@@ -268,6 +313,21 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
                 <div className="user-profile-actions"><Button className="primary" type="submit" disabled={busy || !enablePassword}>{t('userProfile.enableTwoFactor')}</Button></div>
               </form>}
         {securityMessage && <p className="user-profile-feedback" role="alert">{securityMessage}</p>}
+      </>}
+
+      {activeTab === 'integrations' && <>
+        <div className="user-profile-section-heading">
+          <h2>{t('userProfile.googleTitle')}</h2>
+          <p>{t('userProfile.googleHint')}</p>
+        </div>
+        {googleStatus === null ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : <div className="user-profile-security-content">
+          {!googleStatus.configured ? <WorkspaceState kind="empty" compact message={t('userProfile.googleNotConfigured')} /> : googleStatus.connected ? <>
+            <p className="user-profile-status"><CalendarDays size={17} aria-hidden="true" />{t('userProfile.googleConnectedAs', { email: googleStatus.email ?? '' })}</p>
+            {(!googleStatus.canCreateMeet || !googleStatus.canScheduleMeeting) && <p>{t('userProfile.googleMeetPermissionMissing')}</p>}
+            <div className="user-profile-actions">{!googleStatus.canCreateMeet && <Button className="primary" type="button" disabled={googleBusy} onClick={() => void connectGoogleCalendar()}>{googleBusy ? t('userProfile.googleConnecting') : t('userProfile.googleAuthorizeMeet')}</Button>}<Button type="button" disabled={googleBusy} onClick={() => void disconnectGoogleCalendar()}>{t('userProfile.googleDisconnect')}</Button></div>
+          </> : <div className="user-profile-actions"><Button className="primary" type="button" disabled={googleBusy} onClick={() => void connectGoogleCalendar()}>{googleBusy ? t('userProfile.googleConnecting') : t('userProfile.googleConnect')}</Button></div>}
+          {googleMessage && <p className="user-profile-feedback" role={googleMessageError ? 'alert' : 'status'}>{googleMessage}</p>}
+        </div>}
       </>}
     </section>
   </div>

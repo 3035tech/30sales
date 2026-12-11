@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, SQL, sql, sum } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, activities, auditEvents, businessLineMembers, businessLineProposalTemplates, businessLines, leads, opportunities, opportunityAttachments, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
+import { accounts, activities, auditEvents, businessLineMembers, businessLineProposalTemplates, businessLines, conversations, leads, opportunities, opportunityAttachments, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
 import { member, user } from '../db/auth-schema';
 import { OpportunityAttachmentDto, OpportunityAssigneeDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityProposalTemplateDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto, type ProposalEditorNode, type CreateOpportunityDto } from './opportunities.dto';
 import { ORGANIZATION_CLOSER_ROLES } from '../auth/authorization.constants';
@@ -27,6 +27,19 @@ function mapOpportunity(row: OpportunityRow, canUpdate = false, canEditDetails =
 
 @Injectable()
 export class OpportunitiesRepository {
+  async inboxConversations(input: OpportunityConversationContextsQueryDto) {
+    const opportunityConditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId)];
+    if (!input.canManageAll && !input.canViewBusinessLine) opportunityConditions.push(eq(opportunities.ownerUserId, input.userId));
+    if (!input.canManageAll) opportunityConditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
+    const [opportunity] = await database.select({ id: opportunities.id }).from(opportunities)
+      .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+      .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
+      .where(and(...opportunityConditions, eq(businessLines.status, 'active'))).limit(1);
+    if (!opportunity) return null;
+    return database.select({ id: conversations.id, displayName: conversations.displayName, provider: conversations.provider })
+      .from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.opportunityId, opportunity.id), eq(conversations.conversationType, 'direct')))
+      .orderBy(desc(conversations.lastMessageAt)).limit(50);
+  }
   async create(input: { organizationId: string; actorUserId: string; values: CreateOpportunityDto; correlationId: string | null }): Promise<string | 'not_found' | 'lead_ineligible' | 'stage_unavailable' | 'already_exists'> {
     return database.transaction(async (transaction) => {
       const [lead] = await transaction.select({ id: leads.id, accountId: leads.accountId, personId: leads.personId, businessLineId: leads.businessLineId, accountName: accounts.name, studentCount: accounts.studentCount, employeeCount: accounts.employeeCount })

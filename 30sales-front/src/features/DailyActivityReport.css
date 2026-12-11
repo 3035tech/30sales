@@ -89,6 +89,9 @@
 .daily-monthly-owner-copy strong{font-weight:650}
 .daily-monthly-owner-channels,.daily-monthly-table-channels{display:block;color:#64748b;font-size:var(--font-size-xs);font-weight:500;line-height:1.35;overflow-wrap:anywhere}
 .daily-monthly-chart-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:14px}
+.daily-monthly-charts{display:grid;gap:24px;min-width:0}
+.daily-monthly-chart-section{display:grid;gap:10px;min-width:0;padding-bottom:18px;border-bottom:1px solid #e8eef6}
+.daily-monthly-chart-section:last-child{padding-bottom:0;border-bottom:0}
 .daily-monthly-chart-heading h4{margin:0;color:#243b5a;font-size:var(--font-size-base)}
 .daily-monthly-chart-heading p{margin:4px 0 0;color:#64748b;font-size:var(--font-size-xs);line-height:1.5}
 .daily-monthly-chart-heading>strong{flex:none;color:#1d4ed8;font-size:var(--font-size-sm);font-variant-numeric:tabular-nums}

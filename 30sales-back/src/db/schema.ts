@@ -1335,7 +1335,8 @@ export const googleOAuthStates = pgTable('google_oauth_states', {
 export const googleMeetLinks = pgTable('google_meet_links', {
   id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
   organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
-  opportunityId: uuid('opportunity_id').notNull(),
+  opportunityId: uuid('opportunity_id'),
+  taskId: uuid('task_id'),
   createdByUserId: uuid('created_by_user_id').references(() => authUser.id, { onDelete: 'set null' }),
   spaceName: text('space_name').notNull(),
   meetingUri: text('meeting_uri').notNull(),
@@ -1347,7 +1348,10 @@ export const googleMeetLinks = pgTable('google_meet_links', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   foreignKey({ name: 'google_meet_links_opportunity_tenant_fk', columns: [table.opportunityId, table.organizationId], foreignColumns: [opportunities.id, opportunities.organizationId] }).onDelete('cascade'),
+  foreignKey({ name: 'google_meet_links_task_tenant_fk', columns: [table.taskId, table.organizationId], foreignColumns: [tasks.id, tasks.organizationId] }).onDelete('cascade'),
+  check('google_meet_links_exactly_one_parent_check', sql`(${table.opportunityId} is not null and ${table.taskId} is null) or (${table.opportunityId} is null and ${table.taskId} is not null)`),
   index('google_meet_links_org_opportunity_created_idx').on(table.organizationId, table.opportunityId, table.createdAt),
+  uniqueIndex('google_meet_links_org_task_unique').on(table.organizationId, table.taskId).where(sql`${table.taskId} is not null`),
   unique('google_meet_links_org_creator_idempotency_unique').on(table.organizationId, table.createdByUserId, table.idempotencyKey),
 ]);
 

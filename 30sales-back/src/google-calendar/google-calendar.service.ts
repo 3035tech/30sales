@@ -3,12 +3,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import { env } from '../config/env';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../leads/tenant-access.service';
-import { GoogleCalendarAuthorizationDto, GoogleCalendarStatusDto, GoogleMeetLinkDto, ScheduledGoogleMeetDto } from './google-calendar.dto';
+import { GoogleCalendarAuthorizationDto, GoogleCalendarStatusDto, GoogleMeetLinkDto, GoogleTaskMeetLinkDto, ScheduledGoogleMeetDto } from './google-calendar.dto';
 import { GoogleCalendarCryptoService } from './google-calendar-crypto.service';
 import { GoogleCalendarRepository } from './google-calendar.repository';
 import { AuditRepository } from '../audit/audit.repository';
 import { z } from 'zod';
 import { OpportunitiesService } from '../opportunities/opportunities.service';
+import { LeadsService } from '../leads/leads.service';
 
 const GOOGLE_MEET_SCOPE = 'https://www.googleapis.com/auth/meetings.space.created';
 const GOOGLE_CALENDAR_EVENTS_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
@@ -20,7 +21,7 @@ const meetSpaceSchema = z.object({ name: z.string().min(1), meetingUri: z.string
 @Injectable()
 export class GoogleCalendarService {
   private readonly logger = new Logger(GoogleCalendarService.name);
-  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: GoogleCalendarRepository, private readonly crypto: GoogleCalendarCryptoService, private readonly audit: AuditRepository, private readonly opportunities: OpportunitiesService) {}
+  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: GoogleCalendarRepository, private readonly crypto: GoogleCalendarCryptoService, private readonly audit: AuditRepository, private readonly opportunities: OpportunitiesService, private readonly leads: LeadsService) {}
 
   async status(request: ApiRequestDto): Promise<GoogleCalendarStatusDto> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
@@ -77,40 +78,51 @@ export class GoogleCalendarService {
   async createMeeting(request: ApiRequestDto, opportunityId: string): Promise<GoogleMeetLinkDto> {
     const context = await this.tenantAccess.require(request, 'update', 'pipeline');
     await this.opportunities.history(request, opportunityId);
+    const space = await this.createMeetSpace(context.organizationId, context.userId);
+    const saved = await this.repository.saveMeetLink({ organizationId: context.organizationId, opportunityId, userId: context.userId, spaceName: space.name, meetingUri: space.meetingUri });
+    await this.audit.record({ organizationId: context.organizationId, actorUserId: context.userId, action: 'google_meet.created', entityType: 'opportunity', entityId: opportunityId, correlationId: request.correlationId, afterState: { provider: 'google_meet', meetingLinkId: saved.id, created: true } });
+    return new GoogleMeetLinkDto(saved.id, opportunityId, saved.meetingUri, saved.createdAt);
+  }
+
+  async createTaskMeeting(request: ApiRequestDto, taskId: string): Promise<GoogleTaskMeetLinkDto> {
+    const context = await this.tenantAccess.require(request, 'create', 'activities');
+    await this.leads.assertGoogleMeetTaskAccess(request, taskId);
+    const existing = await this.repository.taskMeetLink(context.organizationId, taskId);
+    if (existing) return new GoogleTaskMeetLinkDto(existing.id, taskId, existing.meetingUri, existing.createdAt);
     const connection = await this.repository.connectionSecret(context.organizationId, context.userId);
     if (!connection) throw new ConflictException({ code: 'GOOGLE_MEET_ACCOUNT_NOT_CONNECTED', message: 'Connect a Google account in your profile before creating a Meet link.' });
     if (!connection.scopes.split(' ').includes(GOOGLE_MEET_SCOPE)) throw new ConflictException({ code: 'GOOGLE_MEET_REAUTHORIZATION_REQUIRED', message: 'Reconnect your Google account and approve the Google Meet permission.' });
+    const space = await this.createMeetSpace(context.organizationId, context.userId);
+    const saved = await this.repository.saveTaskMeetLink({ organizationId: context.organizationId, taskId, userId: context.userId, spaceName: space.name, meetingUri: space.meetingUri });
+    if (!saved) throw new ServiceUnavailableException({ code: 'GOOGLE_MEET_LINK_PERSIST_FAILED', message: 'Google Meet was created, but its link could not be saved to the task. Try again.' });
+    if (saved.created) await this.audit.record({ organizationId: context.organizationId, actorUserId: context.userId, action: 'google_meet.created', entityType: 'task', entityId: taskId, correlationId: request.correlationId, afterState: { provider: 'google_meet', meetingLinkId: saved.row.id, created: true } });
+    return new GoogleTaskMeetLinkDto(saved.row.id, taskId, saved.row.meetingUri, saved.row.createdAt);
+  }
 
-    const refreshToken = this.crypto.decrypt(context.organizationId, context.userId, connection);
-    const accessToken = await this.refreshAccessToken(refreshToken);
+  private async createMeetSpace(organizationId: string, userId: string): Promise<{ name: string; meetingUri: string }> {
+    const connection = await this.repository.connectionSecret(organizationId, userId);
+    if (!connection) throw new ConflictException({ code: 'GOOGLE_MEET_ACCOUNT_NOT_CONNECTED', message: 'Connect a Google account in your profile before creating a Meet link.' });
+    if (!connection.scopes.split(' ').includes(GOOGLE_MEET_SCOPE)) throw new ConflictException({ code: 'GOOGLE_MEET_REAUTHORIZATION_REQUIRED', message: 'Reconnect your Google account and approve the Google Meet permission.' });
+    const accessToken = await this.refreshAccessToken(this.crypto.decrypt(organizationId, userId, connection));
     let response: Response;
     try {
-      response = await fetch('https://meet.googleapis.com/v2/spaces', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json', accept: 'application/json' },
-        body: '{}',
-        signal: AbortSignal.timeout(10_000),
-      });
+      response = await fetch('https://meet.googleapis.com/v2/spaces', { method: 'POST', headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json', accept: 'application/json' }, body: '{}', signal: AbortSignal.timeout(10_000) });
     } catch {
-      this.logger.warn(JSON.stringify({ event: 'google_meet_space_create_unavailable', organizationId: context.organizationId, userId: context.userId }));
+      this.logger.warn(JSON.stringify({ event: 'google_meet_space_create_unavailable', organizationId, userId }));
       throw new ServiceUnavailableException({ code: 'GOOGLE_MEET_CREATE_UNAVAILABLE', message: 'Não foi possível conectar ao Google Meet. Tente gerar o link novamente.' });
     }
     if (!response.ok) {
-      this.logger.warn(JSON.stringify({ event: 'google_meet_space_create_failed', organizationId: context.organizationId, userId: context.userId, status: response.status }));
+      this.logger.warn(JSON.stringify({ event: 'google_meet_space_create_failed', organizationId, userId, status: response.status }));
       throw new ServiceUnavailableException({ code: response.status === 401 || response.status === 403 ? 'GOOGLE_MEET_ACCESS_REJECTED' : 'GOOGLE_MEET_CREATE_FAILED', message: response.status === 401 || response.status === 403 ? 'Google rejected Meet access. Reconnect your Google account and try again.' : 'Google Meet could not create a meeting link. Try again.' });
     }
     let payload: string;
-    try { payload = await response.text(); } catch {
-      throw new ServiceUnavailableException({ code: 'GOOGLE_MEET_RESPONSE_UNAVAILABLE', message: 'O Google Meet encerrou a resposta antes de confirmar o link. Tente novamente.' });
-    }
+    try { payload = await response.text(); } catch { throw new ServiceUnavailableException({ code: 'GOOGLE_MEET_RESPONSE_UNAVAILABLE', message: 'O Google Meet encerrou a resposta antes de confirmar o link. Tente novamente.' }); }
     if (payload.length > 65_536) throw new ServiceUnavailableException({ code: 'GOOGLE_MEET_RESPONSE_INVALID', message: 'Google returned an invalid meeting response.' });
     let decoded: unknown;
     try { decoded = JSON.parse(payload); } catch { throw new ServiceUnavailableException({ code: 'GOOGLE_MEET_RESPONSE_INVALID', message: 'Google returned an invalid meeting response.' }); }
     const space = meetSpaceSchema.safeParse(decoded);
     if (!space.success || !space.data.meetingUri.startsWith('https://meet.google.com/')) throw new ServiceUnavailableException({ code: 'GOOGLE_MEET_RESPONSE_INVALID', message: 'Google returned an invalid meeting link.' });
-    const saved = await this.repository.saveMeetLink({ organizationId: context.organizationId, opportunityId, userId: context.userId, spaceName: space.data.name, meetingUri: space.data.meetingUri });
-    await this.audit.record({ organizationId: context.organizationId, actorUserId: context.userId, action: 'google_meet.created', entityType: 'opportunity', entityId: opportunityId, correlationId: request.correlationId, afterState: { provider: 'google_meet', meetingLinkId: saved.id, created: true } });
-    return new GoogleMeetLinkDto(saved.id, opportunityId, saved.meetingUri, saved.createdAt);
+    return { name: space.data.name, meetingUri: space.data.meetingUri };
   }
 
   async scheduleMeeting(request: ApiRequestDto, input: { opportunityId: string; idempotencyKey: string; startAt: string; endAt: string; timeZone: string }): Promise<ScheduledGoogleMeetDto> {
@@ -161,8 +173,8 @@ export class GoogleCalendarService {
     return this.repository.meetLinks(context.organizationId, opportunityId);
   }
 
-  private toScheduledDto(row: { id: string; opportunityId: string; meetingUri: string; calendarEventId: string | null; scheduledStartAt: Date | null; scheduledEndAt: Date | null; timeZone: string | null; createdAt: Date }) {
-    if (!row.calendarEventId || !row.scheduledStartAt || !row.scheduledEndAt || !row.timeZone) throw new ServiceUnavailableException({ code: 'GOOGLE_MEET_RECORD_INVALID', message: 'Os dados da reunião agendada estão incompletos.' });
+  private toScheduledDto(row: { id: string; opportunityId: string | null; meetingUri: string; calendarEventId: string | null; scheduledStartAt: Date | null; scheduledEndAt: Date | null; timeZone: string | null; createdAt: Date }) {
+    if (!row.opportunityId || !row.calendarEventId || !row.scheduledStartAt || !row.scheduledEndAt || !row.timeZone) throw new ServiceUnavailableException({ code: 'GOOGLE_MEET_RECORD_INVALID', message: 'Os dados da reunião agendada estão incompletos.' });
     return new ScheduledGoogleMeetDto(row.id, row.opportunityId, row.meetingUri, row.calendarEventId, row.scheduledStartAt.toISOString(), row.scheduledEndAt.toISOString(), row.timeZone, row.createdAt.toISOString());
   }
 

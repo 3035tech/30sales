@@ -60,6 +60,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const [activeLeadOption, setActiveLeadOption] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [meetLinkBusyTaskId, setMeetLinkBusyTaskId] = useState('')
   const [createTaskOpen, setCreateTaskOpen] = useState(false)
   const [completionSaving, setCompletionSaving] = useState(false)
   const [error, setError] = useState('')
@@ -200,11 +201,21 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     if (!dueAt) return
     setSaving(true); setError('')
     try {
-      await api.tasks.create(selectedLead.id, { title: title.trim(), type: taskTypeValue, dueAt: instantFromOperationDateTimeInput(dueAt) })
+      const task = await api.tasks.create(selectedLead.id, { title: title.trim(), type: taskTypeValue, dueAt: instantFromOperationDateTimeInput(dueAt) })
       setLeadQuery(''); setSelectedLead(null); setTitle(''); setTaskTypeValue('general'); setDueAt(''); setCreateTaskOpen(false); setOffset(0); setRefreshTick((tick) => tick + 1); setCalendarRefreshTick((tick) => tick + 1)
-      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.created'))
+      if (task.type === 'google_meet') {
+        try { await api.googleCalendar.createTaskMeeting(task.id); notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.createdWithMeet')) }
+        catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('tasks.meetLinkFailed')) }
+        setRefreshTick((tick) => tick + 1); setCalendarRefreshTick((tick) => tick + 1)
+      } else notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.created'))
     } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('errors.saveTask')) }
     finally { setSaving(false) }
+  }
+  const createMeetLink = async (taskId: string): Promise<string> => {
+    setMeetLinkBusyTaskId(taskId)
+    try { const result = await api.googleCalendar.createTaskMeeting(taskId); notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.meetLinkCreated')); setRefreshTick((tick) => tick + 1); setCalendarRefreshTick((tick) => tick + 1); return result.meetingUri }
+    catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('tasks.meetLinkFailed')); return '' }
+    finally { setMeetLinkBusyTaskId('') }
   }
   const complete = async (event: React.FormEvent, task: TaskDto) => {
     event.preventDefault(); setError('')
@@ -324,7 +335,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
           </>}
         </div>
         <label>{t('tasks.action')}<TextField value={title} onChange={(event) => setTitle(event.target.value)} minLength={2} maxLength={240} placeholder={t('tasks.actionPlaceholder')} required /></label>
-        <label>{t('tasks.typeLabel')}<SelectField value={taskTypeValue} onChange={(event) => setTaskTypeValue(event.target.value as TaskDto['type'])}>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField></label>
+        <label>{t('tasks.typeLabel')}<SelectField value={taskTypeValue} onChange={(event) => setTaskTypeValue(event.target.value as TaskDto['type'])}>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField>{taskTypeValue === 'google_meet' && <small>{t('tasks.googleMeetHint')}</small>}</label>
         <label>{t('tasks.dueAt')}<CalendarField mode="datetime-local" value={dueAt} onValueChange={(value) => setDueAt(value)} required /></label>
         <Button className="primary" disabled={saving || !selectedLead}>{saving ? t('common.saving') : t('tasks.addTask')}</Button>
       </div>
@@ -345,6 +356,8 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
       onRangeChange={(nextRange) => setCalendarRange(nextRange)}
       onCreateTask={() => openCreateTask()}
       onCreateTaskAt={openCreateTask}
+      meetLinkBusyTaskId={meetLinkBusyTaskId}
+      onCreateMeet={createMeetLink}
       onSearchChange={(value) => { setSearch(value); setOffset(0) }}
       onTypeFilterChange={(value) => { setTypeFilter(value); setOffset(0) }}
       onBusinessLineChange={changeBusinessLine}
@@ -357,7 +370,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
       {loading && tasks.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
       {loading && tasks.length === 0 ? <WorkspaceState kind="loading" message={t('common.loading')} /> : tasks.length === 0 ? error ? <WorkspaceState kind="error" message={error} /> : <WorkspaceState kind="empty" message={debouncedSearch ? t('tasks.noSearchResults') : t(`tasks.empty.${view}`)} detail={debouncedSearch ? t('tasks.noSearchResultsHint') : t('tasks.emptyHint')} /> : <ul className="task-items">{tasks.map((task) => { const isOverdue = task.status === 'open' && new Date(task.dueAt) < new Date(); return <li key={task.id} className={isOverdue ? 'overdue' : ''}>
         <div className="task-time">{isOverdue && <CircleAlert size={15} />}{dateLabel(task.dueAt)}</div><div className="task-copy"><div className="task-title-line"><strong>{task.title}</strong><span className={`task-type-badge is-${task.type}`}>{t(`tasks.types.${task.type}`)}</span></div><span>{task.accountName} · {task.contactName}</span>{task.conversationSummary && <p className="task-conversation-summary"><strong>{t('tasks.conversationSummary')}:</strong> {task.conversationSummary}</p>}</div>
-        <div className="task-item-actions">{task.sourceConversationId && <Button type="button" onClick={() => { if (task.sourceConversationId) onOpenInbox(task.sourceConversationId) }}><MessageSquareText size={14} aria-hidden="true" />{t('tasks.openConversation')}</Button>}{task.status !== 'open' ? <span className={`task-status-label is-${task.status}`}>{t(`tasks.status.${task.status}`)}</span> : completionTaskId !== task.id && <IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} onClick={() => { setCompletionTaskId(task.id); setCompletionResult('completed'); setCompletionNote('') }}><Check size={17} /></IconButton>}</div>
+        <div className="task-item-actions">{task.googleMeetUri && <a className="task-meet-link" href={task.googleMeetUri} target="_blank" rel="noreferrer">{t('tasks.openGoogleMeet')}</a>}{task.type === 'google_meet' && !task.googleMeetUri && <Button type="button" disabled={meetLinkBusyTaskId === task.id} onClick={() => void createMeetLink(task.id)}>{meetLinkBusyTaskId === task.id ? t('tasks.creatingMeetLink') : t('tasks.createMeetLink')}</Button>}{task.sourceConversationId && <Button type="button" onClick={() => { if (task.sourceConversationId) onOpenInbox(task.sourceConversationId) }}><MessageSquareText size={14} aria-hidden="true" />{t('tasks.openConversation')}</Button>}{task.status !== 'open' ? <span className={`task-status-label is-${task.status}`}>{t(`tasks.status.${task.status}`)}</span> : completionTaskId !== task.id && <IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} onClick={() => { setCompletionTaskId(task.id); setCompletionResult('completed'); setCompletionNote('') }}><Check size={17} /></IconButton>}</div>
         {completionTaskId === task.id && <form className="task-completion-form" onSubmit={(event) => void complete(event, task)}>
           <label>{t('taskCompletion.result')}<SelectField ref={completionSelectRef} value={completionResult} onChange={(event) => setCompletionResult(event.target.value as typeof completionResult)}><option value="completed">{t('taskCompletion.results.completed')}</option><option value="contacted">{t('taskCompletion.results.contacted')}</option><option value="no_response">{t('taskCompletion.results.no_response')}</option><option value="follow_up">{t('taskCompletion.results.follow_up')}</option></SelectField></label>
           <label>{t('taskCompletion.resultNote')}<TextareaField value={completionNote} onChange={(event) => setCompletionNote(event.target.value)} maxLength={2000} /></label>

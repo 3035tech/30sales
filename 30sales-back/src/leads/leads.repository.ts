@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNull, lt, lte, min, not, notInArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { database } from '../db';
-import { accountPeople, accountSegments, accounts, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversations, leadContacts, leadQualificationFacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
+import { accountPeople, accountSegments, accounts, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversations, googleMeetLinks, leadContacts, leadQualificationFacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { ACCOUNT_PERSON_STATUS } from '../accounts/accounts.constants';
 import { BRAZILIAN_STATE_NAMES } from '../locations/brazilian-states.constants';
@@ -218,6 +218,13 @@ export class LeadsRepository {
     return this.findTaskRows(input);
   }
 
+  async taskForGoogleMeet(input: { organizationId: string; taskId: string; access: LeadRepositoryAccessDto }) {
+    const [row] = await database.select({ id: tasks.id, type: tasks.type }).from(tasks)
+      .innerJoin(leads, and(eq(leads.id, tasks.leadId), eq(leads.organizationId, tasks.organizationId)))
+      .where(and(eq(tasks.id, input.taskId), eq(tasks.organizationId, input.organizationId), leadAccessCondition(input.access))).limit(1);
+    return row ?? null;
+  }
+
   async listTasksPage(input: TaskRepositoryListDto): Promise<TaskPageDto> {
     const conditions = this.taskConditions(input);
     const [data, [result]] = await Promise.all([
@@ -259,13 +266,14 @@ export class LeadsRepository {
     const sortColumn = input.query.sortBy === 'title' ? tasks.title : input.query.sortBy === 'accountName' ? accounts.name : input.query.sortBy === 'contactName' ? people.name : tasks.dueAt;
     const primaryOrder = input.query.sortDirection === 'asc' ? asc(sortColumn) : desc(sortColumn);
     const tieOrder = input.query.sortDirection === 'asc' ? asc(tasks.id) : desc(tasks.id);
-    const rows = await database.select({ id: tasks.id, leadId: tasks.leadId, title: tasks.title, type: tasks.type, dueAt: tasks.dueAt, status: tasks.status, completedAt: tasks.completedAt, completionResult: tasks.completionResult, completionNote: tasks.completionNote, sourceConversationId: tasks.sourceConversationId, conversationSummary: tasks.conversationSummary, accountName: accounts.name, contactName: people.name, businessLineId: leads.businessLineId, businessLineName: businessLines.name }).from(tasks)
+    const rows = await database.select({ id: tasks.id, leadId: tasks.leadId, title: tasks.title, type: tasks.type, dueAt: tasks.dueAt, status: tasks.status, completedAt: tasks.completedAt, completionResult: tasks.completionResult, completionNote: tasks.completionNote, sourceConversationId: tasks.sourceConversationId, conversationSummary: tasks.conversationSummary, accountName: accounts.name, contactName: people.name, businessLineId: leads.businessLineId, businessLineName: businessLines.name, googleMeetUri: googleMeetLinks.meetingUri }).from(tasks)
       .innerJoin(leads, and(eq(leads.id, tasks.leadId), eq(leads.organizationId, tasks.organizationId)))
       .leftJoin(businessLines, and(eq(businessLines.id, leads.businessLineId), eq(businessLines.organizationId, leads.organizationId)))
       .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
       .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
+      .leftJoin(googleMeetLinks, and(eq(googleMeetLinks.taskId, tasks.id), eq(googleMeetLinks.organizationId, tasks.organizationId)))
       .where(and(...this.taskConditions(input))).orderBy(primaryOrder, tieOrder).limit(input.query.limit).offset(input.query.offset);
-    return rows.map((row) => new TaskRecordDto(row.id, row.leadId, row.title, row.dueAt.toISOString(), row.status, row.completedAt?.toISOString() ?? null, row.accountName, row.contactName, parseTaskCompletionResult(row.completionResult), row.completionNote, row.sourceConversationId, row.conversationSummary, row.type, row.businessLineId, row.businessLineName));
+    return rows.map((row) => new TaskRecordDto(row.id, row.leadId, row.title, row.dueAt.toISOString(), row.status, row.completedAt?.toISOString() ?? null, row.accountName, row.contactName, parseTaskCompletionResult(row.completionResult), row.completionNote, row.sourceConversationId, row.conversationSummary, row.type, row.businessLineId, row.businessLineName, row.googleMeetUri));
   }
   async findPossibleDuplicates(input: LeadRepositoryDuplicateCheckDto): Promise<LeadDuplicateCheckResponseDto> {
     const rows = await database.select({ leadId: leads.id, accountName: accounts.name, contactName: people.name, email: people.email, phone: people.phone, status: leads.status, source: leads.source }).from(leads)

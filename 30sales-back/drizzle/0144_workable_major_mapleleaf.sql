@@ -1,0 +1,6 @@
+ALTER TYPE "public"."task_type" ADD VALUE 'google_meet' BEFORE 'email';--> statement-breakpoint
+ALTER TABLE "google_meet_links" ALTER COLUMN "opportunity_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "google_meet_links" ADD COLUMN "task_id" uuid;--> statement-breakpoint
+ALTER TABLE "google_meet_links" ADD CONSTRAINT "google_meet_links_task_tenant_fk" FOREIGN KEY ("task_id","organization_id") REFERENCES "public"."tasks"("id","organization_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "google_meet_links_org_task_unique" ON "google_meet_links" USING btree ("organization_id","task_id") WHERE "google_meet_links"."task_id" is not null;--> statement-breakpoint
+ALTER TABLE "google_meet_links" ADD CONSTRAINT "google_meet_links_exactly_one_parent_check" CHECK (("google_meet_links"."opportunity_id" is not null and "google_meet_links"."task_id" is null) or ("google_meet_links"."opportunity_id" is null and "google_meet_links"."task_id" is not null));

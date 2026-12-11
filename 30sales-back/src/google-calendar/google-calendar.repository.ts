@@ -10,6 +10,19 @@ export class GoogleCalendarRepository {
     return { ...row, createdAt: row.createdAt.toISOString() };
   }
 
+  async taskMeetLink(organizationId: string, taskId: string) {
+    const [row] = await database.select({ id: googleMeetLinks.id, taskId: googleMeetLinks.taskId, meetingUri: googleMeetLinks.meetingUri, createdAt: googleMeetLinks.createdAt })
+      .from(googleMeetLinks).where(and(eq(googleMeetLinks.organizationId, organizationId), eq(googleMeetLinks.taskId, taskId))).limit(1);
+    return row ? { ...row, createdAt: row.createdAt.toISOString() } : null;
+  }
+
+  async saveTaskMeetLink(input: { organizationId: string; taskId: string; userId: string; spaceName: string; meetingUri: string }) {
+    const [row] = await database.insert(googleMeetLinks).values({ organizationId: input.organizationId, taskId: input.taskId, createdByUserId: input.userId, spaceName: input.spaceName, meetingUri: input.meetingUri }).onConflictDoNothing().returning({ id: googleMeetLinks.id, taskId: googleMeetLinks.taskId, meetingUri: googleMeetLinks.meetingUri, createdAt: googleMeetLinks.createdAt });
+    if (row) return { row: { ...row, createdAt: row.createdAt.toISOString() }, created: true };
+    const existing = await this.taskMeetLink(input.organizationId, input.taskId);
+    return existing ? { row: existing, created: false } : null;
+  }
+
   async scheduledMeetingByKey(organizationId: string, userId: string, idempotencyKey: string) {
     const [row] = await database.select({ id: googleMeetLinks.id, opportunityId: googleMeetLinks.opportunityId, meetingUri: googleMeetLinks.meetingUri, calendarEventId: googleMeetLinks.calendarEventId, scheduledStartAt: googleMeetLinks.scheduledStartAt, scheduledEndAt: googleMeetLinks.scheduledEndAt, timeZone: googleMeetLinks.timeZone, createdAt: googleMeetLinks.createdAt })
       .from(googleMeetLinks).where(and(eq(googleMeetLinks.organizationId, organizationId), eq(googleMeetLinks.createdByUserId, userId), eq(googleMeetLinks.idempotencyKey, idempotencyKey))).limit(1);

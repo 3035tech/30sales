@@ -13,4 +13,5 @@ export class GoogleCalendarStatusDto {
 }
 export class GoogleCalendarAuthorizationDto { constructor(readonly authorizationUrl: string) {} }
 export class GoogleMeetLinkDto { constructor(readonly id: string, readonly opportunityId: string, readonly meetingUri: string, readonly createdAt: string) {} }
+export class GoogleTaskMeetLinkDto { constructor(readonly id: string, readonly taskId: string, readonly meetingUri: string, readonly createdAt: string) {} }
 export class ScheduledGoogleMeetDto { constructor(readonly id: string, readonly opportunityId: string, readonly meetingUri: string, readonly calendarEventId: string, readonly scheduledStartAt: string, readonly scheduledEndAt: string, readonly timeZone: string, readonly createdAt: string) {} }

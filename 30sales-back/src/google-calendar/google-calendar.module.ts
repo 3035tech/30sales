@@ -5,6 +5,7 @@ import { GoogleCalendarRepository } from './google-calendar.repository';
 import { GoogleCalendarService } from './google-calendar.service';
 import { AuditModule } from '../audit/audit.module';
 import { OpportunitiesModule } from '../opportunities/opportunities.module';
+import { LeadsModule } from '../leads/leads.module';
 
-@Module({ imports: [AuditModule, OpportunitiesModule], controllers: [GoogleCalendarController], providers: [GoogleCalendarService, GoogleCalendarRepository, GoogleCalendarCryptoService] })
+@Module({ imports: [AuditModule, OpportunitiesModule, LeadsModule], controllers: [GoogleCalendarController], providers: [GoogleCalendarService, GoogleCalendarRepository, GoogleCalendarCryptoService] })
 export class GoogleCalendarModule {}

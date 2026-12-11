@@ -23,6 +23,7 @@ const TASK_CALENDAR_COLORS: Record<TaskDto['type'], string> = {
   follow_up: '#e0f1e7',
   call: '#e3ecff',
   meeting: '#dff2e9',
+  google_meet: '#d7f0e8',
   email: '#eee8fa',
   message: '#e0f3f5',
   research: '#f4eadc',
@@ -32,6 +33,7 @@ const TASK_CALENDAR_TEXT_COLORS: Record<TaskDto['type'], string> = {
   follow_up: '#17623c',
   call: '#1e4f99',
   meeting: '#145c45',
+  google_meet: '#0f684d',
   email: '#57408c',
   message: '#11606a',
   research: '#70491d',
@@ -67,6 +69,8 @@ export function TaskCalendar({
   onRangeChange,
   onCreateTask,
   onCreateTaskAt,
+  meetLinkBusyTaskId,
+  onCreateMeet,
   onSearchChange,
   onTypeFilterChange,
   onBusinessLineChange,
@@ -85,6 +89,8 @@ export function TaskCalendar({
   onRangeChange: (range: CalendarRange) => void
   onCreateTask: () => void
   onCreateTaskAt: (date: Date) => void
+  meetLinkBusyTaskId: string
+  onCreateMeet: (taskId: string) => Promise<string>
   onSearchChange: (value: string) => void
   onTypeFilterChange: (value: TaskDto['type'] | '') => void
   onBusinessLineChange: (value: string) => void
@@ -164,7 +170,7 @@ export function TaskCalendar({
     onCreateTaskAt(date)
   }, [onCreateTaskAt])
 
-  const meetingCount = tasks.filter((task) => task.type === 'meeting').length
+  const meetingCount = tasks.filter((task) => task.type === 'meeting' || task.type === 'google_meet').length
   const fullCalendarLocale = isPortuguese ? ptBrLocale : 'en'
 
   return <section className="task-calendar-panel" aria-label={t('tasks.calendar.title')}>
@@ -264,10 +270,12 @@ export function TaskCalendar({
           <div><dt>{t('tasks.dueAt')}</dt><dd>{formatOperationDateTime(selectedTask.dueAt, locale, { dateStyle: 'full', timeStyle: 'short' })}</dd></div>
           <div><dt>{t('tasks.calendar.account')}</dt><dd>{selectedTask.accountName}</dd></div>
           {selectedTask.contactName && <div><dt>{t('tasks.calendar.contact')}</dt><dd>{selectedTask.contactName}</dd></div>}
+          {selectedTask.googleMeetUri && <div><dt>{t('tasks.types.google_meet')}</dt><dd><a href={selectedTask.googleMeetUri} target="_blank" rel="noreferrer">{t('tasks.openGoogleMeet')}</a></dd></div>}
           {selectedTask.businessLineName && <div><dt>{t('businessLines.title')}</dt><dd>{selectedTask.businessLineName}</dd></div>}
           {selectedTask.conversationSummary && <div className="task-calendar-detail-summary"><dt>{t('tasks.conversationSummary')}</dt><dd>{selectedTask.conversationSummary}</dd></div>}
           {selectedTask.completionNote && <div className="task-calendar-detail-summary"><dt>{t('taskCompletion.resultNote')}</dt><dd>{selectedTask.completionNote}</dd></div>}
         </dl>
+        {selectedTask.type === 'google_meet' && !selectedTask.googleMeetUri && <div className="task-calendar-meet-retry"><p>{t('tasks.meetLinkFailed')}</p><Button type="button" disabled={meetLinkBusyTaskId === selectedTask.id} onClick={() => void onCreateMeet(selectedTask.id).then((meetingUri) => { if (meetingUri) setSelectedTask((task) => task?.id === selectedTask.id ? { ...task, googleMeetUri: meetingUri } : task) })}>{meetLinkBusyTaskId === selectedTask.id ? t('tasks.creatingMeetLink') : t('tasks.createMeetLink')}</Button></div>}
       </div>}
     </Modal>
   </section>

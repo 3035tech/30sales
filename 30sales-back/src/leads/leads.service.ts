@@ -119,6 +119,12 @@ export class LeadsService {
     const access = this.access(context.organizationId, context.userId, context.role);
     return this.repository.listTasks(new TaskRepositoryListDto(context.organizationId, context.userId, access, query));
   }
+  async assertGoogleMeetTaskAccess(request: ApiRequestDto, taskId: string): Promise<void> {
+    const context = await this.tenantAccess.require(request, 'read');
+    const task = await this.repository.taskForGoogleMeet({ organizationId: context.organizationId, taskId, access: this.access(context.organizationId, context.userId, context.role) });
+    if (!task) throw new NotFoundException({ code: 'TASK_NOT_FOUND', message: 'Task was not found in the active organization.' });
+    if (task.type !== 'google_meet') throw new BadRequestException({ code: 'TASK_IS_NOT_GOOGLE_MEET', message: 'Google Meet links can only be created for Google Meet tasks.' });
+  }
   async listTasksPage(request: ApiRequestDto, query: ListTasksQueryDto): Promise<TaskPageDto> {
     const context = await this.tenantAccess.require(request, 'read');
     const access = this.access(context.organizationId, context.userId, context.role);

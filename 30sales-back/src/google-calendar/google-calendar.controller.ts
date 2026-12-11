@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { ApiRequest } from '../common/api-request.decorator';
@@ -19,6 +19,9 @@ export class GoogleCalendarController {
 
   @Post('meetings')
   createMeeting(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(createGoogleMeetSchema)) input: z.infer<typeof createGoogleMeetSchema>) { return this.googleCalendar.createMeeting(request, input.opportunityId); }
+
+  @Post('tasks/:taskId/meetings')
+  createTaskMeeting(@ApiRequest() request: ApiRequestDto, @Param('taskId', new ZodValidationPipe(z.string().uuid())) taskId: string) { return this.googleCalendar.createTaskMeeting(request, taskId); }
 
   @Post('meetings/schedule')
   scheduleMeeting(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(scheduleGoogleMeetSchema)) input: z.infer<typeof scheduleGoogleMeetSchema>) { return this.googleCalendar.scheduleMeeting(request, input); }

@@ -160,11 +160,13 @@
 .task-calendar-detail dd{margin:0;color:#33475d;font-size:var(--font-size-sm);line-height:1.5;overflow-wrap:anywhere}
 .task-calendar-detail dl>.task-calendar-detail-summary{grid-column:1/-1}
 .task-calendar-detail-modal{width:min(560px,calc(100vw - 32px))}
+.task-calendar-meet-retry{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;border:1px solid #f0d7c5;border-radius:8px;background:#fffaf5}
+.task-calendar-meet-retry p{margin:0;color:#70491d;font-size:var(--font-size-sm);line-height:1.5}
 .task-calendar-event-content.is-time-compact .task-calendar-event-account{display:block;overflow:hidden;font-size:var(--font-size-xs);line-height:1.25;text-overflow:ellipsis;white-space:nowrap}
 .task-calendar-event-content.is-time-compact .task-calendar-event-line,.task-calendar-event-content.is-time-compact .task-calendar-event-type,.task-calendar-event-content.is-time-compact .task-calendar-event-contact{display:none}
 @media(max-width:900px){.task-calendar-shell .fc .fc-toolbar.fc-header-toolbar{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'left right' 'center center';gap:8px 6px}}
 @media(max-width:720px){.task-calendar-shell .fc .fc-toolbar-title{font-size:var(--font-size-sm)!important}}
-@media(max-width:480px){.task-calendar-detail dl{grid-template-columns:minmax(0,1fr)}.task-calendar-detail dl>.task-calendar-detail-summary{grid-column:auto}}
+@media(max-width:480px){.task-calendar-detail dl{grid-template-columns:minmax(0,1fr)}.task-calendar-detail dl>.task-calendar-detail-summary{grid-column:auto}.task-calendar-meet-retry{align-items:stretch;flex-direction:column}}
 
 /* Tint complete date cells even though FullCalendar puts day classes inside them. */
 .task-calendar-shell .fc .fc-daygrid-day:has(.task-calendar-date--saturday) .fc-daygrid-day-frame{background:#eef6ff!important}

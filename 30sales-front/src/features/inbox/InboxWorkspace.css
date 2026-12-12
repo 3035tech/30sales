@@ -375,7 +375,7 @@
 .inbox-message { position:relative; max-width:min(100%, 920px); padding:5px 8px 4px; border-radius:12px; box-shadow:0 1px 1px rgba(15,23,42,.06); }
 .inbox-message:has(.inbox-message-reactions) { margin-bottom:8px; }
 .inbox-message:has(.inbox-inline-message-meta) > .inbox-message-meta time,.inbox-message:has(.inbox-inline-message-meta) .inbox-outbound-status { display:none; }
-.inbox-inline-message-meta { float:right; display:inline-flex; align-items:center; gap:3px; margin:0 0 0 8px; color:#667781; font-size:11px; font-variant-numeric:tabular-nums; line-height:1; white-space:nowrap; vertical-align:baseline; }
+.inbox-inline-message-meta { display:inline-flex; align-items:baseline; gap:3px; margin:0 0 0 8px; color:#667781; font-size:11px; font-variant-numeric:tabular-nums; line-height:inherit; white-space:nowrap; vertical-align:baseline; }
 .inbox-inline-message-status { display:inline-flex; flex:none; align-items:center; gap:2px; color:#667781; }
 .inbox-inline-message-status.is-read { color:#36a9e7; }
 .inbox-inline-message-status[data-delivery-state="failed"] { color:#b42318; }

@@ -4,7 +4,7 @@ import { Tabs } from '../components/ui/TabList'
 import { Button, CheckboxField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { PhoneField } from '../components/ui/PhoneField'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Bot, Check, ChevronLeft, ChevronRight, MessageCircle, MessageCirclePlus, MessageSquareText, Plus, RefreshCw, Search, Sparkles, Star, Trash2, Users, X } from 'lucide-react'
+import { Bot, Check, ChevronLeft, ChevronRight, MessageCirclePlus, MessageSquareText, Plus, RefreshCw, Search, Sparkles, Star, Trash2, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
@@ -137,6 +137,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
   const [contactsLoading, setContactsLoading] = useState(false)
   const [contactsSaving, setContactsSaving] = useState(false)
   const [contactsError, setContactsError] = useState('')
+  const [contactsGuidance, setContactsGuidance] = useState('')
   const [readinessLead, setReadinessLead] = useState<LeadDto | null>(null)
   const [readiness, setReadiness] = useState<SdrReadinessDto | null>(null)
   const [readinessLoading, setReadinessLoading] = useState(false)
@@ -209,7 +210,13 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       const profiles = profileResult
       const usableContacts = contacts.filter((contact) => { const digits = contact.phone?.replace(/\D/g, '') ?? ''; return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' })
       if (usableContacts.length === 0) {
-        notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationNeedsPhone'))
+        const accountPhone = lead.accountPhone?.trim() ?? ''
+        const accountPhoneDigits = accountPhone.replace(/\D/g, '')
+        if (accountPhoneDigits.length >= 8 && accountPhoneDigits.length <= 15 && accountPhoneDigits[0] !== '0') {
+          setContactForm({ name: lead.accountName, email: '', phone: accountPhone, jobTitle: '', isInterested: false, referralNote: '', notes: '' })
+        }
+        await openContacts(lead)
+        setContactsGuidance(t('leads.startConversationContactSetup'))
         return
       }
       const approvedContacts = usableContacts.filter((contact) => contact.outreachDecision === CONTACT_OUTREACH_DECISION.approved)
@@ -414,6 +421,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
     setContactsLead(lead)
     setLeadContacts([])
     setContactsError('')
+    setContactsGuidance('')
     setQualificationFacts(null)
     setQualificationFactsError('')
     setQualificationSuggestions([])
@@ -575,7 +583,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
   const columns: DataTableColumn<LeadDto, LeadSortBy>[] = [
     { id: 'accountName', label: t('accounts.columns.account'), className: 'lead-account-column', render: (lead) => <><strong>{lead.accountName}</strong><small className="lead-account-profile">{lead.accountMarketSegment ? t(`accountProfileFields.marketSegments.${lead.accountMarketSegment}`) : t('accountProfileFields.unclassifiedMarketSegment')}{lead.accountStudentCount !== null && <span>{t('accountProfileFields.studentsShort', { count: new Intl.NumberFormat(i18n.language).format(lead.accountStudentCount) })}</span>}</small></> },
     { id: 'contactName', label: t('leads.contactName'), className: 'lead-contact-column', render: (lead) => <span className="lead-contact-name">{lead.contactName?.trim() || t('leadContacts.noPrimary')}</span> },
-    { id: 'channel', label: t('leads.channel'), render: (lead) => { const digits = lead.phone?.replace(/\D/g, '') ?? ''; if (lead.phone) return digits.length >= 8 && digits.length <= 15 ? <a className="lead-whatsapp-link" href={`https://wa.me/${digits}`} target="_blank" rel="noreferrer" aria-label={t('leads.openWhatsappFor', { phone: lead.phone })}><MessageCircle size={15} aria-hidden="true" />{lead.phone}</a> : lead.phone; return lead.accountPhone ?? lead.email ?? '—' } },
+    { id: 'channel', label: t('leads.channel'), render: (lead) => { const candidates = [lead.phone, lead.accountPhone].filter((phone): phone is string => Boolean(phone?.trim())); const phone = candidates.find((candidate) => { const digits = candidate.replace(/\D/g, ''); return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' }) ?? candidates[0]; const digits = phone?.replace(/\D/g, '') ?? ''; if (phone) return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' ? <a className="lead-whatsapp-link" href={`https://wa.me/${digits}`} target="_blank" rel="noreferrer" aria-label={t('leads.openWhatsappFor', { phone })}><WhatsAppMark size={15} />{phone}</a> : phone; return lead.email ?? '—' } },
     { id: 'segment', label: t('accounts.columns.segment'), render: (lead) => lead.accountSegmentName ?? t('accounts.unsegmented') },
     { id: 'status', label: t('common.status'), render: (lead) => <span className={`lead-status-value status-${lead.status}`}>{t(`leadStatuses.${lead.status}`)}</span> },
     { id: 'assignedTo', label: t('leadAssignment.assignee'), render: (lead) => <span className="lead-assignee-value">{lead.assignedToName ?? t('leadAssignment.unassigned')}</span> },
@@ -643,8 +651,9 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       {!duplicateCandidates && <Button className="primary" disabled={saving || checkingDuplicates || businessLines.length === 0}>{checkingDuplicates ? t('leadDuplicateReview.checking') : saving ? t('common.saving') : t('leads.saveLead')}</Button>}
     </form>
     </Modal>
-    <Modal open={contactsLead !== null} onOpenChange={(open) => { if (!open) { contactsRequestId.current += 1; setContactsLead(null); setContactsError(''); setAccountContactsError(''); setAccountContacts(null); setQualificationFactsError(''); setQualificationFacts(null); setQualificationFactForm(defaultQualificationFactForm); setContactForm({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' }); setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.contacts) } }} title={t('leadContacts.title', { company: contactsLead?.accountName ?? '' })} description={t('leadContacts.description')} closeLabel={t('common.close')} className="lead-contacts-modal">
+    <Modal open={contactsLead !== null} onOpenChange={(open) => { if (!open) { contactsRequestId.current += 1; setContactsLead(null); setContactsError(''); setContactsGuidance(''); setAccountContactsError(''); setAccountContacts(null); setQualificationFactsError(''); setQualificationFacts(null); setQualificationFactForm(defaultQualificationFactForm); setContactForm({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' }); setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.contacts) } }} title={t('leadContacts.title', { company: contactsLead?.accountName ?? '' })} description={t('leadContacts.description')} closeLabel={t('common.close')} className="lead-contacts-modal">
       {contactsError && <WorkspaceState kind="error" compact message={contactsError} />}
+      {contactsGuidance && <p className="lead-contacts-guidance" role="status">{contactsGuidance}</p>}
       {contactsLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : <>
         <Tabs className="lead-contacts-tabs" role="tablist" aria-label={t('leadContacts.sections')} onKeyDown={handleTabListKeyDown}>
           <Button id={LEAD_CONTACT_MODAL_TAB_ID.contacts} type="button" role="tab" aria-selected={activeContactsTab === LEAD_CONTACT_MODAL_TAB.contacts} aria-controls={LEAD_CONTACT_MODAL_TAB_ID.contactsPanel} tabIndex={activeContactsTab === LEAD_CONTACT_MODAL_TAB.contacts ? 0 : -1} className={activeContactsTab === LEAD_CONTACT_MODAL_TAB.contacts ? 'is-active' : ''} onClick={() => setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.contacts)}><Users size={16} aria-hidden="true" />{t('leadContacts.contactsTab')}</Button>

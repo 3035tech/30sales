@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { channelScheduleExceptionSchema, configureChannelCredentialsSchema, channelMonitoringCheckSchema, channelWebhookEventsQuerySchema, createChannelSchema, transferChannelBusinessLineSchema, updateChannelSchema } from './channels.dto';
-import type { ChannelScheduleExceptionInputDto, ConfigureChannelCredentialsDto, ChannelMonitoringCheckInputDto, ChannelWebhookEventsQueryDto, CreateChannelDto, TransferChannelBusinessLineDto, UpdateChannelDto } from './channels.dto';
+import { channelScheduleExceptionSchema, configureChannelCredentialsSchema, channelMonitoringCheckSchema, channelWebhookEventsQuerySchema, createChannelSchema, transferChannelBusinessLineSchema, updateChannelSchema, whatsappNumberCheckSchema } from './channels.dto';
+import type { ChannelScheduleExceptionInputDto, ConfigureChannelCredentialsDto, ChannelMonitoringCheckInputDto, ChannelWebhookEventsQueryDto, CreateChannelDto, TransferChannelBusinessLineDto, UpdateChannelDto, WhatsappNumberCheckInputDto } from './channels.dto';
 import { ChannelsService } from './channels.service';
 
 const channelIdSchema = z.string().uuid();
@@ -33,6 +33,9 @@ export class ChannelsController {
   @Post(':id/health-check')
   @HttpCode(HttpStatus.OK)
   healthCheck(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(channelIdSchema)) channelId: string) { return this.channelsService.healthCheck(request, channelId); }
+  @Post(':id/whatsapp-number-check')
+  @HttpCode(HttpStatus.OK)
+  checkWhatsappNumber(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(channelIdSchema)) channelId: string, @Body(new ZodValidationPipe(whatsappNumberCheckSchema)) input: WhatsappNumberCheckInputDto) { return this.channelsService.checkWhatsappNumber(request, channelId, input); }
   @Post('monitoring/check')
   @HttpCode(HttpStatus.OK)
   checkMonitoring(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(channelMonitoringCheckSchema)) input: ChannelMonitoringCheckInputDto) { return this.channelsService.checkMonitoring(request, input); }

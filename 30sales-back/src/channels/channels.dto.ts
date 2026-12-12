@@ -98,6 +98,9 @@ export const channelConnectionStatusSchema = z.enum(CHANNEL_CONNECTION_STATUSES)
 export type ChannelConnectionStatus = z.infer<typeof channelConnectionStatusSchema>;
 export class EvolutionInstanceListDto { constructor(readonly channelId: string, readonly instances: import('./evolution-instance-discovery.provider').EvolutionInstanceDiscoveryDto[]) {} }
 export class EvolutionWebhookConfigurationDto { constructor(readonly configured: true, readonly configuredAt: string) {} }
+export const whatsappNumberCheckSchema = z.object({ phone: z.string().trim().min(8).max(30).regex(/^[+0-9 ()-]+$/) }).strict();
+export type WhatsappNumberCheckInputDto = z.infer<typeof whatsappNumberCheckSchema>;
+export class WhatsappNumberCheckDto { constructor(readonly exists: boolean) {} }
 export const channelWebhookEventsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), offset: z.coerce.number().int().min(0).default(0), status: z.enum(['pending', 'processing', 'processed', 'failed']).optional(), eventFamily: z.string().trim().min(1).max(40).optional(), search: z.string().trim().min(1).max(120).optional() }).strict();
 export type ChannelWebhookEventsQueryDto = z.infer<typeof channelWebhookEventsQuerySchema>;
 export class ChannelWebhookEventRecordDto {

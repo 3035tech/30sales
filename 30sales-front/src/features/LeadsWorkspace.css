@@ -44,5 +44,6 @@
 .lead-start-conversation-form>.ui-button.primary:hover:not(:disabled){border-color:#125f3f;background:#125f3f;color:#fff}
 .lead-row-actions .lead-start-conversation:hover:not(:disabled){border-color:#86c5a1;background:#e4f5ea;color:#075d3b}
 .lead-start-conversation-guidance{margin:-7px 0 0;color:#64748b;font-size:var(--font-size-xs);line-height:1.5}
+.lead-start-conversation-number-check{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}.lead-start-conversation-number-check .form-hint{margin:0}.lead-start-conversation-number-check .is-warning{color:#a94b08}
 .lead-contacts-guidance{margin:0 0 14px;padding:11px 13px;border:1px solid #f2d38b;border-radius:8px;background:#fffbeb;color:#854d0e;font-size:var(--font-size-sm);line-height:1.5}
 @media(max-width:620px){.lead-start-conversation-modal{width:min(520px,calc(100vw - 20px))}.lead-start-conversation-form{gap:12px}}

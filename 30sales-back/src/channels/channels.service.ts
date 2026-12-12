@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { randomBytes } from 'node:crypto';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../leads/tenant-access.service';
-import { CHANNEL_HEALTH_STATUS, ChannelBusinessLineTransferDto, ChannelConnectionStatusUpdateDto, ChannelCredentialsDto, ChannelHealthCheckAuditDto, ChannelHealthCheckDto, ChannelMonitoringCheckDto, ChannelMonitoringStatusDto, ChannelRecordDto, ChannelRepositoryCreateDto, ChannelRepositoryCredentialsDto, ChannelRepositoryDeleteScheduleExceptionDto, ChannelRepositoryScheduleExceptionDto, ChannelRepositoryUpdateDto, channelCredentialsSchema, CreateChannelDto, platformEvolutionSecretsSchema, TransferChannelBusinessLineDto, UpdateChannelDto } from './channels.dto';
+import { CHANNEL_HEALTH_STATUS, ChannelBusinessLineTransferDto, ChannelConnectionStatusUpdateDto, ChannelCredentialsDto, ChannelHealthCheckAuditDto, ChannelHealthCheckDto, ChannelMonitoringCheckDto, ChannelMonitoringStatusDto, ChannelRecordDto, ChannelRepositoryCreateDto, ChannelRepositoryCredentialsDto, ChannelRepositoryDeleteScheduleExceptionDto, ChannelRepositoryScheduleExceptionDto, ChannelRepositoryUpdateDto, channelCredentialsSchema, CreateChannelDto, platformEvolutionSecretsSchema, TransferChannelBusinessLineDto, UpdateChannelDto, WhatsappNumberCheckDto, type WhatsappNumberCheckInputDto } from './channels.dto';
 import type { ChannelConnectionStatus, ChannelHealthStatus, ChannelMonitoringCheckInputDto, ChannelScheduleExceptionDto, ChannelScheduleExceptionInputDto, ConfigureChannelCredentialsDto, EvolutionWebhookConfigurationStatus } from './channels.dto';
 import { ChannelCredentialCryptoService } from './channel-credential-crypto.service';
 import { ChannelConnectionHealthProvider } from './channel-connection-health.provider';
@@ -15,14 +15,25 @@ import { EvolutionConnectionProvider, EvolutionConnectionResultDto } from './evo
 import { ChannelCredentialResolverService } from './channel-credential-resolver.service';
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES, ORGANIZATION_ROLE } from '../auth/authorization.constants';
 import { MEDIA_ATTACHMENT_STALE_AFTER_MINUTES } from '../attachments/media-attachment.constants';
+import { EvolutionWhatsappNumberCheckProvider } from './evolution-whatsapp-number-check.provider';
 
 @Injectable()
 export class ChannelsService {
   private readonly logger = new Logger(ChannelsService.name);
-  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: ChannelsRepository, private readonly credentialCrypto: ChannelCredentialCryptoService, private readonly credentialResolver: ChannelCredentialResolverService, private readonly healthProvider: ChannelConnectionHealthProvider, private readonly evolutionDiscovery: EvolutionInstanceDiscoveryProvider, private readonly evolutionWebhookConfiguration: EvolutionWebhookConfigurationProvider, private readonly evolutionConnection: EvolutionConnectionProvider) {}
+  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: ChannelsRepository, private readonly credentialCrypto: ChannelCredentialCryptoService, private readonly credentialResolver: ChannelCredentialResolverService, private readonly healthProvider: ChannelConnectionHealthProvider, private readonly evolutionDiscovery: EvolutionInstanceDiscoveryProvider, private readonly evolutionWebhookConfiguration: EvolutionWebhookConfigurationProvider, private readonly evolutionConnection: EvolutionConnectionProvider, private readonly whatsappNumberCheck: EvolutionWhatsappNumberCheckProvider) {}
   async list(request: ApiRequestDto, businessLineId?: string): Promise<ChannelRecordDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'integrations');
     return this.repository.list(context.organizationId, context.userId, hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), businessLineId);
+  }
+  async checkWhatsappNumber(request: ApiRequestDto, channelId: string, input: WhatsappNumberCheckInputDto): Promise<WhatsappNumberCheckDto> {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    const canManageAllLines = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
+    const target = await this.repository.healthCheckTarget(context.organizationId, channelId, context.userId, canManageAllLines);
+    if (!target || !target.isActive) throw new NotFoundException({ code: 'CHANNEL_NOT_FOUND', message: 'The WhatsApp channel is unavailable in the active organization.' });
+    if (target.provider !== CHANNEL_PROVIDER.evolution || !target.credentials) throw new BadRequestException({ code: 'EVOLUTION_CHANNEL_REQUIRED', message: 'WhatsApp number verification requires a configured Evolution channel.' });
+    const credentials = await this.credentialResolver.resolve(context.organizationId, channelId, target.credentials);
+    if (credentials.provider !== CHANNEL_PROVIDER.evolution) throw new BadRequestException({ code: 'EVOLUTION_CHANNEL_REQUIRED', message: 'WhatsApp number verification requires a configured Evolution channel.' });
+    return new WhatsappNumberCheckDto(await this.whatsappNumberCheck.check(target.providerChannelId, input.phone, credentials));
   }
   private async requireChannelAccess(organizationId: string, channelId: string, userId: string, role: string): Promise<void> {
     const canManageAllLines = hasOrganizationRole(role, ORGANIZATION_MANAGEMENT_ROLES);

@@ -60,6 +60,25 @@ async function collectPages<T>(fetchPage: (offset: number) => Promise<QueuePage<
   return records;
 }
 
+async function collectRecords<T>(fetchPage: (offset: number) => Promise<T[]>, maxPages: number): Promise<T[]> {
+  const records: T[] = [];
+  let offset = 0;
+  let pagesLoaded = 0;
+  while (pagesLoaded < maxPages) {
+    const firstPage = await fetchPage(offset);
+    records.push(...firstPage);
+    pagesLoaded += 1;
+    if (firstPage.length < QUEUE_PAGE_SIZE) return records;
+    const batchCount = Math.min(QUEUE_PAGE_BATCH_SIZE - 1, maxPages - pagesLoaded);
+    const batch = await Promise.all(Array.from({ length: batchCount }, (_, index) => fetchPage(offset + QUEUE_PAGE_SIZE * (index + 1))));
+    records.push(...batch.flat());
+    pagesLoaded += batch.length;
+    if (batch.some((page) => page.length < QUEUE_PAGE_SIZE)) return records;
+    offset += QUEUE_PAGE_SIZE * (batch.length + 1);
+  }
+  return records;
+}
+
 function pageSource<T>(result: PromiseSettledResult<T[]>): QueueSource<T> {
   return result.status === 'fulfilled' ? { data: result.value, failed: false } : { data: [], failed: true };
 }
@@ -164,12 +183,12 @@ export class CloserQueueService {
   }
 
   private async listHandoffs(request: ApiRequestDto, businessLineId?: string): Promise<HandoffRecordDto[]> {
-    const results = await Promise.all((['requested', 'accepted'] as const).map((status: HandoffStatus) => collectPages((offset) => this.handoffs.listPage(request, listHandoffsSchema.parse({ status, businessLineId, limit: QUEUE_PAGE_SIZE, offset })), MAX_QUEUE_PAGES)));
+    const results = await Promise.all((['requested', 'accepted'] as const).map((status: HandoffStatus) => collectRecords((offset) => this.handoffs.list(request, listHandoffsSchema.parse({ status, businessLineId, limit: QUEUE_PAGE_SIZE, offset })), MAX_QUEUE_PAGES)));
     return results.flat();
   }
 
   private async listOpportunities(request: ApiRequestDto, businessLineId?: string): Promise<OpportunityRecordDto[]> {
-    return collectPages((offset) => this.opportunities.page(request, listOpportunitiesSchema.parse({ businessLineId, view: 'mine', limit: QUEUE_PAGE_SIZE, offset })), MAX_OPPORTUNITY_PAGES);
+    return collectRecords((offset) => this.opportunities.list(request, listOpportunitiesSchema.parse({ businessLineId, view: 'mine', limit: QUEUE_PAGE_SIZE, offset })), MAX_OPPORTUNITY_PAGES);
   }
 
   private async listEvents(request: ApiRequestDto, businessLineId?: string): Promise<CloserEventDto[]> {
@@ -177,7 +196,7 @@ export class CloserQueueService {
   }
 
   private async listTasks(request: ApiRequestDto, businessLineId?: string): Promise<TaskRecordDto[]> {
-    return collectPages((offset) => this.leads.listTasksPage(request, listTasksSchema.parse({ businessLineId, status: 'open', sortBy: 'dueAt', sortDirection: 'asc', limit: QUEUE_PAGE_SIZE, offset })), MAX_QUEUE_PAGES);
+    return collectRecords((offset) => this.leads.listTasks(request, listTasksSchema.parse({ businessLineId, status: 'open', sortBy: 'dueAt', sortDirection: 'asc', limit: QUEUE_PAGE_SIZE, offset })), MAX_QUEUE_PAGES);
   }
 
   private async listUnreadConversations(request: ApiRequestDto, businessLineId?: string): Promise<ConversationListItemDto[]> {

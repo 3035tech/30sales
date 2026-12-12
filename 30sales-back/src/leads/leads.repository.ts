@@ -368,11 +368,28 @@ export class LeadsRepository {
     const nextTask = database.selectDistinctOn([tasks.organizationId, tasks.leadId], { organizationId: tasks.organizationId, leadId: tasks.leadId, title: tasks.title }).from(tasks)
       .where(and(eq(tasks.organizationId, input.organizationId), eq(tasks.status, 'open')))
       .orderBy(tasks.organizationId, tasks.leadId, asc(tasks.dueAt), asc(tasks.createdAt)).as('next_task');
-    const base = database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: people.name, email: people.email, phone: people.phone, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, nextActionTitle: nextTask.title, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
+    const linkedContactWithPhone = database.selectDistinctOn([leadContacts.organizationId, leadContacts.leadId], {
+      organizationId: leadContacts.organizationId,
+      leadId: leadContacts.leadId,
+      name: people.name,
+      email: people.email,
+      phone: people.phone,
+    }).from(leadContacts)
+      .innerJoin(people, and(eq(people.id, leadContacts.personId), eq(people.organizationId, leadContacts.organizationId)))
+      .where(and(
+        eq(leadContacts.organizationId, input.organizationId),
+        sql`length(regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g')) between 8 and 15`,
+        sql`left(regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g'), 1) <> '0'`,
+      ))
+      .orderBy(leadContacts.organizationId, leadContacts.leadId, desc(leadContacts.isPrimary), asc(leadContacts.createdAt), asc(leadContacts.id))
+      .as('linked_contact_with_phone');
+    const primaryPhoneIsUsable = sql`length(regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g')) between 8 and 15 and left(regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g'), 1) <> '0'`;
+    const base = database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: sql<string | null>`case when ${primaryPhoneIsUsable} then ${people.name} else coalesce(${linkedContactWithPhone.name}, ${people.name}) end`, email: sql<string | null>`case when ${primaryPhoneIsUsable} then ${people.email} else coalesce(${linkedContactWithPhone.email}, ${people.email}) end`, phone: sql<string | null>`case when ${primaryPhoneIsUsable} then ${people.phone} else ${linkedContactWithPhone.phone} end`, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, nextActionTitle: nextTask.title, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
       .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
       .leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId)))
       .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
       .leftJoin(authUser, eq(authUser.id, leads.assignedToUserId))
+      .leftJoin(linkedContactWithPhone, and(eq(linkedContactWithPhone.organizationId, leads.organizationId), eq(linkedContactWithPhone.leadId, leads.id)))
       .leftJoin(nextTask, and(eq(nextTask.organizationId, leads.organizationId), eq(nextTask.leadId, leads.id))).where(where);
     const [rows, totals] = await Promise.all([
       base.orderBy(direction, asc(leads.id)).limit(input.query.limit).offset(input.query.offset),

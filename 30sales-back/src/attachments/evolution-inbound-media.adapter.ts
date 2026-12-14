@@ -188,7 +188,7 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
     }
     circuit.transportErrors = 0;
     const encoded = parsedMedia.base64.replace(/^data:[^;,]+;base64,/i, '');
-    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) throw new Error('MEDIA_PROVIDER_RESPONSE_INVALID');
+    if (!/^[A-Za-z0-9+/]+=*$/.test(encoded)) throw new Error('MEDIA_PROVIDER_RESPONSE_INVALID');
     const content = Buffer.from(encoded, 'base64');
     if (!content.length || content.length > MAX_EVOLUTION_INBOUND_MEDIA_BYTES) throw new Error('MEDIA_SIZE_LIMIT_EXCEEDED');
     return { content, mimeType: parsedMedia.mimetype ?? null, fileName: parsedMedia.fileName ?? null, sha256: createHash('sha256').update(content).digest('hex') };

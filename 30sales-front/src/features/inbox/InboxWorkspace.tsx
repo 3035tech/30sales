@@ -2,7 +2,7 @@ import { Button, CalendarField, CheckboxField, FormField, IconButton, SelectFiel
 import { InboxConversationAvatar, InboxInlineMessageMeta, InboxLinkPreview, InboxMessageBody, InboxPollCard, InboxTranscript, extractFirstUrl, getGroupClass, getGroupConversationName } from './MessagePresentation'
 import { formatAudioTime, InboxAudioPlayer, InboxMediaAttachment } from './MessageMedia'
 import { PhoneField } from '../../components/ui/PhoneField'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Pencil, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
@@ -83,6 +83,113 @@ type InboxWorkspaceProps = {
   currentUserId: string
 }
 
+function positionReactionPicker(event: React.SyntheticEvent<HTMLDetailsElement>) {
+  const details = event.currentTarget
+  if (!details.open) return
+  requestAnimationFrame(() => {
+    const trigger = details.querySelector('summary')
+    const picker = details.querySelector<HTMLElement>('.inbox-message-reaction-picker')
+    if (!trigger || !picker || !details.isConnected) return
+    const triggerRect = trigger.getBoundingClientRect()
+    const pickerRect = picker.getBoundingClientRect()
+    const viewport = details.closest<HTMLElement>('.inbox-messages')?.getBoundingClientRect()
+    const top = Math.max(8, viewport?.top ?? 8)
+    const bottom = Math.min(window.innerHeight - 8, viewport?.bottom ?? window.innerHeight - 8)
+    const left = Math.max(8, viewport?.left ?? 8)
+    const right = Math.min(window.innerWidth - 8, viewport?.right ?? window.innerWidth - 8)
+    const spaceBelow = bottom - triggerRect.bottom - 8
+    const spaceAbove = triggerRect.top - top - 8
+    const placement = spaceBelow >= pickerRect.height || spaceBelow >= spaceAbove ? 'below' : 'above'
+    details.dataset.placement = placement
+    details.dataset.align = triggerRect.left + pickerRect.width <= right ? 'left' : 'right'
+    picker.style.setProperty('--reaction-picker-max-height', `${Math.max(80, Math.min(238, placement === 'below' ? spaceBelow : spaceAbove))}px`)
+    picker.style.setProperty('--reaction-picker-max-width', `${Math.max(120, right - left)}px`)
+  })
+}
+
+function positionMessageActionMenu(event: React.SyntheticEvent<HTMLDetailsElement>) {
+  const details = event.currentTarget
+  if (!details.open) return
+  requestAnimationFrame(() => {
+    const trigger = details.querySelector('summary')
+    const menu = details.querySelector<HTMLElement>('.inbox-message-action-menu-items')
+    const viewport = details.closest<HTMLElement>('.inbox-messages')?.getBoundingClientRect()
+    if (!trigger || !menu || !details.isConnected || !viewport) return
+    const triggerRect = trigger.getBoundingClientRect()
+    const menuRect = menu.getBoundingClientRect()
+    const top = Math.max(8, viewport.top + 8)
+    const bottom = Math.min(window.innerHeight - 8, viewport.bottom - 8)
+    const left = Math.max(8, viewport.left + 8)
+    const right = Math.min(window.innerWidth - 8, viewport.right - 8)
+    const spaceBelow = bottom - triggerRect.bottom - 8
+    const spaceAbove = triggerRect.top - top - 8
+    const placement = spaceBelow >= menuRect.height || spaceBelow >= spaceAbove ? 'below' : 'above'
+    const availableHeight = placement === 'below' ? spaceBelow : spaceAbove
+    details.dataset.placement = placement
+    details.dataset.align = triggerRect.left + menuRect.width <= right ? 'left' : 'right'
+    menu.style.setProperty('--message-menu-max-height', `${Math.max(72, Math.min(320, availableHeight))}px`)
+    menu.style.setProperty('--message-menu-max-width', `${Math.max(176, right - left)}px`)
+  })
+}
+
+type InboxMessageProps = {
+  message: MessageDto
+  prev: MessageDto | undefined
+  next: MessageDto | undefined
+  reactions: Map<string, number> | undefined
+  conversationType: string
+  firstUnreadMessageId: string | null
+  canSend: boolean
+  selectionMode: boolean
+  isSelected: boolean
+  retryingAttachmentId: string
+  attachmentRetryFailedId: string
+  reactionBusyMessageId: string
+  isCopied: boolean
+  loadAttachment: (attachment: MessageAttachmentDto) => Promise<Blob>
+  onOpenAttachment: (attachment: MessageAttachmentDto) => void
+  onRetryAttachment: (attachment: MessageAttachmentDto) => void
+  onToggleSelection: (id: string) => void
+  onReact: (message: MessageDto, emoji: string) => void
+  onReply: (message: MessageDto) => void
+  onForward: (message: MessageDto) => void
+  onCopy: (message: MessageDto) => void
+  onInfo: (message: MessageDto) => void
+  onStartSelection: (message: MessageDto) => void
+  onHide: (message: MessageDto) => void
+  onMenuDownload: (attachment: MessageAttachmentDto) => void
+}
+
+const InboxMessage = memo(function InboxMessage({
+  message, prev, next, reactions, conversationType, firstUnreadMessageId, canSend,
+  selectionMode, isSelected, retryingAttachmentId, attachmentRetryFailedId,
+  reactionBusyMessageId, isCopied, loadAttachment, onOpenAttachment, onRetryAttachment,
+  onToggleSelection, onReact, onReply, onForward, onCopy, onInfo, onStartSelection,
+  onHide, onMenuDownload,
+}: InboxMessageProps) {
+  const { t, i18n } = useTranslation()
+  const hasTranscriptAudio = Boolean(message.transcriptText && message.attachments.some((a) => a.mediaType === 'audio' || a.mimeType?.toLowerCase().startsWith('audio/')))
+  const inlineTextMeta = message.direction !== 'internal' && Boolean(message.bodyText && message.attachments.length === 0 && !message.transcriptText && !message.providerMetadata?.evolution?.richContent)
+  const showDateSep = !prev || operationDateKey(message.occurredAt) !== operationDateKey(prev.occurredAt)
+  const dateKey = operationDateKey(message.occurredAt)
+  const today = operationDateKey(new Date().toISOString())
+  const yesterday = operationDateKey(operationDayBoundary(-1))
+  const dateLabel = dateKey === today ? t('inbox.today') : dateKey === yesterday ? t('inbox.yesterday') : formatOperationDate(dateKey, i18n.language, { dateStyle: 'long' })
+  const encryptedReactionType = message.providerMetadata?.evolution?.unsupportedType?.toLowerCase().replace(/[^a-z]/g, '')
+  return <>
+    {showDateSep && <div className="inbox-date-separator" role="separator"><span>{dateLabel}</span></div>}
+    <article data-message-id={message.id} data-direction={message.direction} data-selected={isSelected} className={`inbox-message ${message.direction}${hasTranscriptAudio ? ' has-transcript-audio' : ''}${message.direction === 'internal' && message.actorType === 'assistant' ? ' is-ai-note' : ''}${getGroupClass(message, prev, next)}`}>
+      {message.id === firstUnreadMessageId && <div className="inbox-unread-divider">{t("inbox.firstUnread")}</div>}
+      <div className="inbox-message-meta">{message.direction === 'internal' && <span className={message.actorType === 'assistant' ? 'inbox-note-ai' : ''}>{t('inboxComposer.internalNoteBy', { name: message.actorName ?? (message.actorType === 'assistant' ? t('inbox.actor.assistant') : t('inbox.actor.user')) })}</span>}<time dateTime={message.occurredAt}>{formatOperationDateTime(message.occurredAt, i18n.language, { timeStyle: 'short' })}</time></div>
+      {message.isDeleted || message.isHiddenForUser ? <p className="inbox-message-deleted">{t(message.isHiddenForUser ? 'inbox.messageDeletedForMe' : 'inbox.messageDeleted')}</p> : <>{conversationType === 'group' && message.direction === 'inbound' && message.providerMetadata?.evolution?.author?.name && <small className="inbox-group-author">{message.providerMetadata.evolution.author.name}</small>}{message.providerMetadata?.evolution?.quotedMessage?.bodyText && <blockquote className="inbox-message-quote">{message.providerMetadata.evolution.quotedMessage.bodyText}</blockquote>}{message.providerMetadata?.evolution?.reaction && <small className="inbox-reaction-description" aria-label={t('inbox.reactionSent', { emoji: message.providerMetadata.evolution.reaction.emoji })}>{message.providerMetadata.evolution.reaction.emoji}</small>}{message.providerMetadata?.evolution?.encryptedReaction && <small className="inbox-encrypted-reaction" title={t('inbox.reactionUnavailableHint')}><SmilePlus size={14} aria-hidden="true" />{t('inbox.reactionUnavailable')}</small>}{message.providerMetadata?.evolution?.richContent?.kind === 'card' ? <div className="inbox-rich-card">{message.attachments.filter((a) => a.mediaType === 'image').map((a) => <InboxMediaAttachment key={a.id} attachment={a} label={t('inbox.attachmentPreview')} sent={message.direction === 'outbound'} load={loadAttachment} onOpen={onOpenAttachment} onDownload={onMenuDownload} />)}{message.providerMetadata.evolution.richContent.title && <strong>{message.providerMetadata.evolution.richContent.title}</strong>}{message.providerMetadata.evolution.richContent.body && <p>{message.providerMetadata.evolution.richContent.body}</p>}{message.providerMetadata.evolution.richContent.buttonUrl && /^https?:\/\//i.test(message.providerMetadata.evolution.richContent.buttonUrl) && <a className="inbox-rich-card-action" href={message.providerMetadata.evolution.richContent.buttonUrl} target="_blank" rel="noopener noreferrer">{message.providerMetadata.evolution.richContent.buttonLabel ?? t('inbox.openLink')}</a>}</div> : message.providerMetadata?.evolution?.richContent?.kind === "poll" ? null : message.bodyText && !message.providerMetadata?.evolution?.reaction ? <InboxMessageBody text={message.bodyText} trailingContent={inlineTextMeta ? <InboxInlineMessageMeta occurredAt={message.occurredAt} timeLabel={formatOperationDateTime(message.occurredAt, i18n.language, { timeStyle: 'short' })} direction={message.direction === 'inbound' ? 'inbound' : 'outbound'} deliveryState={message.deliveryState} deliveryLabel={t('inbox.delivery.' + message.deliveryState)} /> : undefined} /> : !message.transcriptText && message.attachments.length === 0 && !message.providerMetadata?.evolution?.encryptedReaction && !message.providerMetadata?.evolution?.reaction && <p>{encryptedReactionType === 'encreactionmessage' ? t('inbox.reactionUnavailable') : message.providerMetadata?.evolution?.unsupportedType ? t('inbox.unsupportedMessageType', { type: message.providerMetadata.evolution.unsupportedType }) : t('inbox.nonTextMessage')}</p>}{message.providerMetadata?.evolution?.richContent?.kind === 'poll' && <InboxPollCard poll={message.providerMetadata.evolution.richContent} />}{message.transcriptText && <InboxTranscript id={message.id} text={message.transcriptText} />}{!message.transcriptText && message.transcriptionStatus && <p className={`inbox-transcript inbox-transcript-status is-${message.transcriptionStatus}`} role="status">{message.transcriptionStatus === 'processing' ? t('inbox.transcriptionProcessing') : t('inbox.transcriptionFailed')}</p>}{message.bodyText && message.attachments.length === 0 && extractFirstUrl(message.bodyText) ? <InboxLinkPreview url={extractFirstUrl(message.bodyText)!} /> : null}{message.attachments.map((attachment) => message.providerMetadata?.evolution?.richContent?.kind === 'card' && (attachment.mediaType === 'image' || attachment.mimeType?.toLowerCase().startsWith('image/')) ? null : attachment.status === 'available' && (['image', 'video', 'audio'].includes(attachment.mediaType) || attachment.mimeType?.toLowerCase().startsWith('image/')) ? <InboxMediaAttachment key={attachment.id} attachment={attachment} label={t('inbox.attachmentPreview')} sent={message.direction === 'outbound'} load={loadAttachment} onOpen={onOpenAttachment} onDownload={onMenuDownload} /> : <div className={`inbox-attachment ${attachment.status === 'failed' ? 'is-failed' : ''}`} key={attachment.id}><Paperclip size={15} aria-hidden="true" /><span className="inbox-attachment-copy"><strong>{attachment.fileName ?? t(`inbox.mediaTypes.${attachment.mediaType}`)}</strong><small className={`inbox-attachment-status is-${attachment.status}`}>{attachmentRetryFailedId === attachment.id ? t('inbox.attachmentRetryFailed') : attachment.status === 'available' ? attachment.mimeType ?? t('inbox.attachmentReady') : t(`inbox.attachmentStatus.${attachment.status}`)}</small>{attachment.status === 'failed' && <small className="inbox-attachment-diagnostic">{t('inbox.attachmentFailureDetail', { stage: attachment.lastErrorStage ? t(`inbox.attachmentStage.${attachment.lastErrorStage}`, { defaultValue: attachment.lastErrorStage }) : t('inbox.attachmentUnknownStage'), code: attachment.lastErrorCode ?? 'MEDIA_DOWNLOAD_FAILED', attempts: attachment.attemptCount })}</small>}</span>{attachment.status === 'available' && <IconButton label={t('inbox.downloadAttachment', { name: attachment.fileName ?? t(`inbox.mediaTypes.${attachment.mediaType}`) })} onClick={() => onOpenAttachment(attachment)}><Download size={14} aria-hidden="true" /></IconButton>}{message.direction === 'inbound' && attachment.status === 'failed' && <IconButton className={retryingAttachmentId === attachment.id ? 'is-loading' : ''} label={retryingAttachmentId === attachment.id ? t('inbox.retryingAttachment') : t('inbox.retryAttachment')} disabled={retryingAttachmentId === attachment.id} onClick={() => void onRetryAttachment(attachment)}><RefreshCw size={14} aria-hidden="true" /></IconButton>}</div>)}</>}
+      {message.direction === 'outbound' && <div className={`inbox-outbound-status ${message.deliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${message.deliveryState}`)} data-delivery-state={message.deliveryState} title={message.deliveryState === 'unknown' ? t('inbox.delivery.unknownSince', { date: formatOperationDateTime(message.occurredAt, i18n.language) }) : undefined}>{hasTranscriptAudio && <time dateTime={message.occurredAt}>{formatOperationDateTime(message.occurredAt, i18n.language, { timeStyle: 'short' })}</time>}{message.deliveryState === 'requested' ? <Clock3 size={14} /> : message.deliveryState === 'failed' ? <CircleX size={13} /> : message.deliveryState === 'unknown' ? <CircleHelp size={13} /> : message.deliveryState === 'delivered' || message.deliveryState === 'read' ? <CheckCheck size={12} /> : <Check size={12} />}{(message.deliveryState === 'failed' || message.deliveryState === 'unknown') && <span>{t(`inbox.delivery.${message.deliveryState}`)}</span>}</div>}
+      {hasTranscriptAudio && message.direction === 'inbound' && <div className="inbox-audio-message-footer"><time dateTime={message.occurredAt}>{formatOperationDateTime(message.occurredAt, i18n.language, { timeStyle: 'short' })}</time></div>}
+      {reactions && <div className="inbox-message-reactions" role="group" aria-label={t("inbox.messageReactions")}>{[...reactions].map(([emoji, count]) => <span key={emoji} className="inbox-message-reaction" aria-label={t("inbox.messageReactionCount", { emoji, count })}>{emoji}{count > 1 && <small>{count}</small>}</span>)}</div>}
+      {!message.isDeleted && !message.isHiddenForUser && message.direction !== "internal" && <div className="inbox-message-actions">{selectionMode ? <button type="button" className={isSelected ? "inbox-message-select is-selected" : "inbox-message-select"} aria-label={isSelected ? t("inbox.deselectMessage") : t("inbox.selectMessage")} aria-pressed={isSelected} onClick={() => onToggleSelection(message.id)}><Check size={16} aria-hidden="true" /></button> : <>{canSend && message.externalMessageId && <details className="inbox-message-reaction-menu" onToggle={positionReactionPicker}><summary aria-label={t("inbox.reactToMessage")}><Smile size={17} aria-hidden="true" /></summary><div className="inbox-message-reaction-picker" role="group" aria-label={t("inbox.reactionOptions")}>{INBOX_COMPOSER_EMOJIS.map((emoji, index) => <button key={index} type="button" disabled={reactionBusyMessageId === message.id} aria-label={t("inbox.sendReaction", { emoji })} onClick={(event) => { const picker = event.currentTarget.closest("details"); if (picker instanceof HTMLDetailsElement) picker.open = false; onReact(message, emoji) }}>{emoji}</button>)}</div></details>}<details className="inbox-message-action-menu" onToggle={positionMessageActionMenu}><summary aria-label={t("inbox.messageActions")}><Ellipsis size={17} aria-hidden="true" /></summary><div className="inbox-message-action-menu-items">{canSend && message.bodyText && <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onReply(message) }}><Reply size={15} aria-hidden="true" />{t("inbox.replyToMessage")}</button>}{canSend && message.bodyText && <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onForward(message) }}><Forward size={15} aria-hidden="true" />{t("inbox.forwardMessage")}</button>}{message.attachments.filter((a) => a.status === "available").map((a) => <button type="button" key={a.id} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onMenuDownload(a) }}><Download size={15} aria-hidden="true" />{t("inbox.downloadAttachment", { name: a.fileName ?? t("inbox.attachmentFallback") })}</button>)}<button type="button" disabled={!message.bodyText && !message.transcriptText} onClick={() => void onCopy(message)}>{isCopied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}{isCopied ? t("inbox.messageCopied") : t("inbox.copyMessage")}</button><button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onInfo(message) }}><Info size={15} aria-hidden="true" />{t("inbox.messageInfo")}</button><button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onStartSelection(message) }}><Check size={15} aria-hidden="true" />{t("inbox.selectionMode")}</button><button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onHide(message) }}><X size={15} aria-hidden="true" />{t("inbox.hideMessage")}</button></div></details></>}</div>}
+    </article>
+  </>
+})
+
 export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, onRealtimeUpdate, isPlatformOrganizationContext = false, businessLines, currentUserId }: InboxWorkspaceProps) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -104,6 +211,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     presenceTimerRef.current = null
   }, [selectedId])
   useEffect(() => { setReplyTarget(null); setSelectionMode(false); setSelectedMessageIds([]); setForwardSource(null); setForwardStatus(''); setMessageInfo(null) }, [selectedId])
+  useEffect(() => { attachmentBlobCacheRef.current.clear() }, [selectedId])
   useEffect(() => () => {
     audioCancelRequestedRef.current = true
     if (audioRecorderRef.current?.state === 'recording') audioRecorderRef.current.stop()
@@ -150,6 +258,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [audioRecordingWaveform, setAudioRecordingWaveform] = useState<number[]>([])
   const [contactMode, setContactMode] = useState(false)
   const [contactDraft, setContactDraft] = useState({ fullName: '', phoneNumber: '', organization: '', email: '', url: '' })
+  const attachmentBlobCacheRef = useRef<Map<string, Promise<Blob>>>(new Map())
   const attachmentInputRef = useRef<HTMLInputElement>(null)
   const audioRecorderRef = useRef<MediaRecorder | null>(null)
   const audioStreamRef = useRef<MediaStream | null>(null)
@@ -280,6 +389,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [assistantConsultLoading, setAssistantConsultLoading] = useState(false)
   const [messageSendError, setMessageSendError] = useState('')
   const [channels, setChannels] = useState<ChannelDto[]>([])
+  const channelMap = useMemo(() => new Map(channels.map((ch) => [ch.id, ch])), [channels])
   const [assignees, setAssignees] = useState<Array<{ id: string; name: string; role: string }>>([])
   const [assigneeTarget, setAssigneeTarget] = useState('')
   const [controlling, setControlling] = useState(false)
@@ -585,6 +695,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         if (active) {
           setMessagesLoadError(false)
           setOlderMessagesAvailable(result.length === 100)
+          if (initial) setOlderMessagesOffset(result.length)
           setMessages((current) => {
             const stable = current.length === result.length && current.every((message, index) => {
               const next = result[index]
@@ -725,16 +836,28 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }
   const clearConversationFilters = () => { setConversationIdFilter(''); setDebouncedSearch(''); setSearchResetVersion((version) => version + 1); setStatusFilter(''); setOwnerFilter(''); setMineOnly(false); setUnreadOnly(false); setAwaitingHumanReplyOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next }) }
   const awaitingReplyBusinessMinutes = (since: string, channelId: string | null) => {
-    const channel = channels.find((item) => item.id === channelId)
+    const channel = channelMap.get(channelId ?? '')
     if (!channel) return null
     return businessMinutesBetween(new Date(since), new Date(clockNow), channel.businessHours, channel.dailyLimitTimeZone, channel.scheduleExceptions)
   }
   const awaitingReplyStatus = (since: string, channelId: string | null): 'waiting' | 'attention' | 'overdue' => {
-    const channel = channels.find((item) => item.id === channelId)
+    const channel = channelMap.get(channelId ?? '')
     const minutes = awaitingReplyBusinessMinutes(since, channelId)
     if (!channel || minutes === null) return 'waiting'
     return minutes >= channel.responseSlaOverdueMinutes ? 'overdue' : minutes >= channel.responseSlaAttentionMinutes ? 'attention' : 'waiting'
   }
+  const conversationReplyStatuses = useMemo(() => {
+    const map = new Map<string, 'waiting' | 'attention' | 'overdue'>()
+    for (const conversation of conversations) {
+      if (!conversation.awaitingHumanReplySince || conversation.replyAssessmentPending) continue
+      const channel = channelMap.get(conversation.channelId ?? '')
+      if (!channel) { map.set(conversation.id, 'waiting'); continue }
+      const minutes = businessMinutesBetween(new Date(conversation.awaitingHumanReplySince), new Date(clockNow), channel.businessHours, channel.dailyLimitTimeZone, channel.scheduleExceptions)
+      if (minutes === null) { map.set(conversation.id, 'waiting'); continue }
+      map.set(conversation.id, minutes >= channel.responseSlaOverdueMinutes ? 'overdue' : minutes >= channel.responseSlaAttentionMinutes ? 'attention' : 'waiting')
+    }
+    return map
+  }, [conversations, channelMap, clockNow])
   const formatAwaitingReplyDuration = (since: string, channelId: string | null) => {
     const minutes = awaitingReplyBusinessMinutes(since, channelId)
     if (minutes === null) return null
@@ -903,53 +1026,14 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       setReactionBusyMessageId('')
     }
   }
-  const positionReactionPicker = (event: React.SyntheticEvent<HTMLDetailsElement>) => {
-    const details = event.currentTarget
-    if (!details.open) return
-    requestAnimationFrame(() => {
-      const trigger = details.querySelector('summary')
-      const picker = details.querySelector<HTMLElement>('.inbox-message-reaction-picker')
-      if (!trigger || !picker || !details.isConnected) return
-      const triggerRect = trigger.getBoundingClientRect()
-      const pickerRect = picker.getBoundingClientRect()
-      const viewport = details.closest<HTMLElement>('.inbox-messages')?.getBoundingClientRect()
-      const top = Math.max(8, viewport?.top ?? 8)
-      const bottom = Math.min(window.innerHeight - 8, viewport?.bottom ?? window.innerHeight - 8)
-      const left = Math.max(8, viewport?.left ?? 8)
-      const right = Math.min(window.innerWidth - 8, viewport?.right ?? window.innerWidth - 8)
-      const spaceBelow = bottom - triggerRect.bottom - 8
-      const spaceAbove = triggerRect.top - top - 8
-      const placement = spaceBelow >= pickerRect.height || spaceBelow >= spaceAbove ? 'below' : 'above'
-      details.dataset.placement = placement
-      details.dataset.align = triggerRect.left + pickerRect.width <= right ? 'left' : 'right'
-      picker.style.setProperty('--reaction-picker-max-height', `${Math.max(80, Math.min(238, placement === 'below' ? spaceBelow : spaceAbove))}px`)
-      picker.style.setProperty('--reaction-picker-max-width', `${Math.max(120, right - left)}px`)
-    })
-  }
-  const positionMessageActionMenu = (event: React.SyntheticEvent<HTMLDetailsElement>) => {
-    const details = event.currentTarget
-    if (!details.open) return
-    requestAnimationFrame(() => {
-      const trigger = details.querySelector('summary')
-      const menu = details.querySelector<HTMLElement>('.inbox-message-action-menu-items')
-      const viewport = details.closest<HTMLElement>('.inbox-messages')?.getBoundingClientRect()
-      if (!trigger || !menu || !details.isConnected || !viewport) return
-      const triggerRect = trigger.getBoundingClientRect()
-      const menuRect = menu.getBoundingClientRect()
-      const top = Math.max(8, viewport.top + 8)
-      const bottom = Math.min(window.innerHeight - 8, viewport.bottom - 8)
-      const left = Math.max(8, viewport.left + 8)
-      const right = Math.min(window.innerWidth - 8, viewport.right - 8)
-      const spaceBelow = bottom - triggerRect.bottom - 8
-      const spaceAbove = triggerRect.top - top - 8
-      const placement = spaceBelow >= menuRect.height || spaceBelow >= spaceAbove ? 'below' : 'above'
-      const availableHeight = placement === 'below' ? spaceBelow : spaceAbove
-      details.dataset.placement = placement
-      details.dataset.align = triggerRect.left + menuRect.width <= right ? 'left' : 'right'
-      menu.style.setProperty('--message-menu-max-height', `${Math.max(72, Math.min(320, availableHeight))}px`)
-      menu.style.setProperty('--message-menu-max-width', `${Math.max(176, right - left)}px`)
-    })
-  }
+  const sendReactionImplRef = useRef(sendReaction)
+  sendReactionImplRef.current = sendReaction
+  const stableSendReaction = useCallback((target: MessageDto, emoji: string) => { void sendReactionImplRef.current(target, emoji) }, [])
+  const stableOnReply = useCallback((message: MessageDto) => { setComposerMode(INBOX_COMPOSER_MODE.reply); setReplyTarget(message); setMessageSendError('') }, [])
+  const stableOnForward = useCallback((message: MessageDto) => { setForwardSource(message); setForwardTargetId(''); setForwardStatus('') }, [])
+  const stableOnInfo = useCallback((message: MessageDto) => setMessageInfo(message), [])
+  const stableOnStartSelection = useCallback((message: MessageDto) => { setSelectionMode(true); setSelectedMessageIds([message.id]) }, [])
+  const stableOnHide = useCallback((message: MessageDto) => setPendingHideAction({ kind: 'single', message }), [])
   const hideMessage = async (target: MessageDto) => {
     if (!selected) return
     try {
@@ -959,7 +1043,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       setMessageSendError(t('inbox.hideMessageFailed'))
     }
   }
-  const copyMessage = async (target: MessageDto) => {
+  const copyMessage = useCallback(async (target: MessageDto) => {
     const content = target.bodyText ?? target.transcriptText
     if (!content) return
     try {
@@ -969,8 +1053,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     } catch {
       setMessageSendError(t('inbox.copyMessageFailed'))
     }
-  }
-  const toggleMessageSelection = (messageId: string) => setSelectedMessageIds((current) => current.includes(messageId) ? current.filter((id) => id !== messageId) : [...current, messageId])
+  }, [t])
+  const toggleMessageSelection = useCallback((messageId: string) => setSelectedMessageIds((current) => current.includes(messageId) ? current.filter((id) => id !== messageId) : [...current, messageId]), [])
   const copySelectedMessages = async () => {
     const text = messages.filter((message) => selectedMessageIds.includes(message.id)).map((message) => message.bodyText ?? message.transcriptText).filter((value): value is string => Boolean(value)).join('\n\n')
     if (!text) return
@@ -1062,7 +1146,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       const mimeType = INBOX_AUDIO_RECORDING.mimeTypes.find((candidate) => MediaRecorder.isTypeSupported(candidate))
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+      const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: INBOX_AUDIO_RECORDING.audioBitsPerSecond })
       audioStreamRef.current = stream
       audioRecorderRef.current = recorder
       audioChunksRef.current = []
@@ -1272,15 +1356,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setMobilePane('thread')
     if (window.matchMedia('(max-width: 760px)').matches) window.requestAnimationFrame(() => conversationThreadRef.current?.focus())
   }
-  const formatMessageDate = (value: string): string => {
-    const date = operationDateKey(value)
-    const today = operationDateKey(new Date().toISOString())
-    const yesterday = operationDateKey(operationDayBoundary(-1))
-    if (date === today) return t('inbox.today')
-    if (date === yesterday) return t('inbox.yesterday')
-    return formatOperationDate(date, i18n.language, { dateStyle: 'long' })
-  }
-  const formatDate = (value: string | null) => value ? formatOperationDateTime(value, i18n.language) : t('inbox.noMessagesYet')
+const formatDate = (value: string | null) => value ? formatOperationDateTime(value, i18n.language) : t('inbox.noMessagesYet')
   const formatConversationListTimestamp = (value: string): string => {
     const messageDate = operationDateKey(value)
     const today = operationCalendarDate()
@@ -1290,7 +1366,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     if (daysAgo > 0 && daysAgo < 7) return formatOperationDate(messageDate, i18n.language, { weekday: 'short' })
     return formatOperationDate(messageDate, i18n.language, { dateStyle: 'short' })
   }
-  const openAttachment = async (attachment: MessageAttachmentDto) => {
+  const openAttachment = useCallback(async (attachment: MessageAttachmentDto) => {
     try {
       const content = await api.inbox.downloadAttachment(attachment.id)
       const url = URL.createObjectURL(content)
@@ -1304,8 +1380,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       link.href = url; link.download = name; link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inbox.attachmentDownloadFailed')) }
-  }
-  const downloadAttachment = async (attachment: MessageAttachmentDto) => {
+  }, [t])
+  const downloadAttachment = useCallback(async (attachment: MessageAttachmentDto) => {
     try {
       const content = await api.inbox.downloadAttachment(attachment.id)
       const url = URL.createObjectURL(content)
@@ -1315,9 +1391,16 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inbox.attachmentDownloadFailed')) }
-  }
-  const loadAttachment = useCallback((attachment: MessageAttachmentDto) => api.inbox.downloadAttachment(attachment.id), [])
-  const retryAttachment = async (attachment: MessageAttachmentDto) => {
+  }, [t])
+  const loadAttachment = useCallback((attachment: MessageAttachmentDto) => {
+    const cache = attachmentBlobCacheRef.current
+    const cached = cache.get(attachment.id)
+    if (cached) return cached
+    const promise = api.inbox.downloadAttachment(attachment.id)
+    cache.set(attachment.id, promise)
+    return promise
+  }, [])
+  const retryAttachment = useCallback(async (attachment: MessageAttachmentDto) => {
     setRetryingAttachmentId(attachment.id)
     setAttachmentRetryFailedId('')
     try {
@@ -1332,7 +1415,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     } finally {
       setRetryingAttachmentId('')
     }
-  }
+  }, [])
 
   const groupConversationName = selected?.conversationType === 'group' ? getGroupConversationName(selected.displayName, t('inbox.groupConversation')) : ''
 
@@ -1412,12 +1495,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             <span className="tag">{t(`inbox.status.${selected.status}`)}</span>{controlError && <p className="inbox-control-error" role="alert">{controlError}</p>}</div></header>
           <form className="inbox-message-search" onSubmit={(event) => { event.preventDefault(); setMessageSearch(messageSearchDraft.trim()) }}><label htmlFor="inbox-message-search">{t('inboxSearch.label')}</label><span className="inbox-search-input-wrap"><TextField id="inbox-message-search" value={messageSearchDraft} onChange={(event) => setMessageSearchDraft(event.target.value)} maxLength={200} placeholder={t('inboxSearch.placeholder')} />{messageSearchDraft && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}><X size={15} aria-hidden="true" /></button>}</span><Button type="submit" disabled={messagesLoading}>{t('inboxSearch.search')}</Button>{messageSearch && <Button type="button" onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}>{t('inboxSearch.clear')}</Button>}</form>
           <div className="inbox-messages-container">{selectionMode && <div className="inbox-selection-toolbar" role="toolbar" aria-label={t('inbox.selectionMode')}><strong>{t('inbox.selectedCount', { count: selectedMessageIds.length })}</strong><Button type="button" disabled={!messages.some((message) => selectedMessageIds.includes(message.id) && Boolean(message.bodyText || message.transcriptText))} onClick={() => void copySelectedMessages()}><Copy size={14} />{t('inbox.copySelected')}</Button><Button type="button" disabled={!selectedMessageIds.length || bulkDeletingMessages} onClick={() => setPendingHideAction({ kind: "selected" })}><X size={14} />{t('inbox.deleteSelected')}</Button><Button type="button" onClick={() => { setSelectionMode(false); setSelectedMessageIds([]) }}>{t('inbox.cancelSelection')}</Button></div>}<div ref={messagesContainerRef} className="inbox-messages" onScroll={handleMessagesScroll} role="log" aria-label={t('inbox.thread')} aria-relevant="additions text" aria-atomic="false">
-            {messagesLoading ? <div className="inbox-message-state"><WorkspaceState kind="loading" compact message={t('common.loading')} /></div> : messagesLoadError && messages.length === 0 ? <div className="inbox-message-state"><WorkspaceState kind="error" compact message={t('inbox.messagesFailed')}><Button type="button" onClick={() => refreshMessagesRef.current()}>{t('platform.retry')}</Button></WorkspaceState></div> : <>{messagesLoadError && <WorkspaceState kind="error" compact message={t('inbox.messagesFailed')} detail={t('table.resultsRetained')}><Button type="button" onClick={() => refreshMessagesRef.current()}>{t('platform.retry')}</Button></WorkspaceState>}{messages.length === 0 ? <div className="inbox-message-state"><WorkspaceState kind="empty" compact message={messageSearch ? t('inboxSearch.empty') : t('inbox.noMessagesYet')} detail={messageSearch ? undefined : t('inbox.emptyMessagesHint')} /></div> : <>{olderMessagesAvailable && <div className="inbox-load-older"><Button type="button" disabled={olderMessagesLoading} onClick={async () => { const beforeHeight = messagesContainerRef.current?.scrollHeight ?? 0; setOlderMessagesLoading(true); try { const older = await api.inbox.messages(selected.id, { limit: 100, offset: olderMessagesOffset, search: messageSearch }); setMessages((current) => [...new Map([...older, ...current].map((message) => [message.id, message])).values()].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id))); setOlderMessagesAvailable(older.length === 100); setOlderMessagesOffset((current) => current + older.length); requestAnimationFrame(() => { const node = messagesContainerRef.current; if (node) node.scrollTop += node.scrollHeight - beforeHeight }) } catch { setMessagesLoadError(true) } finally { setOlderMessagesLoading(false) } }}>{olderMessagesLoading ? t('inbox.loadingOlderMessages') : t('inbox.loadOlderMessages')}</Button></div>}{visibleMessages.map((message, index) => { const prev = visibleMessages[index - 1]; const next = visibleMessages[index + 1]; const reactions = messageReactions.byMessageId.get(message.id); const hasTranscriptAudio = Boolean(message.transcriptText && message.attachments.some((attachment) => attachment.mediaType === 'audio' || attachment.mimeType?.toLowerCase().startsWith('audio/'))); const inlineTextMeta = message.direction !== 'internal' && Boolean(message.bodyText && message.attachments.length === 0 && !message.transcriptText && !message.providerMetadata?.evolution?.richContent); const showDateSep = !prev || operationDateKey(message.occurredAt) !== operationDateKey(prev.occurredAt); return <Fragment key={message.id}>{showDateSep && <div className="inbox-date-separator" role="separator"><span>{formatMessageDate(message.occurredAt)}</span></div>}<article data-message-id={message.id} data-direction={message.direction} data-selected={selectedMessageIds.includes(message.id)} className={`inbox-message ${message.direction}${hasTranscriptAudio ? ' has-transcript-audio' : ''}${message.direction === 'internal' && message.actorType === 'assistant' ? ' is-ai-note' : ''}${getGroupClass(message, prev, next)}`}>
-              {message.id === selected.firstUnreadMessageId && <div className="inbox-unread-divider">{t("inbox.firstUnread")}</div>}<div className="inbox-message-meta">{message.direction === 'internal' && <span className={message.actorType === 'assistant' ? 'inbox-note-ai' : ''}>{t('inboxComposer.internalNoteBy', { name: message.actorName ?? (message.actorType === 'assistant' ? t('inbox.actor.assistant') : t('inbox.actor.user')) })}</span>}<time dateTime={message.occurredAt}>{formatOperationDateTime(message.occurredAt, i18n.language, { timeStyle: 'short' })}</time></div>
-              {message.isDeleted || message.isHiddenForUser ? <p className="inbox-message-deleted">{t(message.isHiddenForUser ? 'inbox.messageDeletedForMe' : 'inbox.messageDeleted')}</p> : <>{selected.conversationType === 'group' && message.direction === 'inbound' && message.providerMetadata?.evolution?.author?.name && <small className="inbox-group-author">{message.providerMetadata.evolution.author.name}</small>}{message.providerMetadata?.evolution?.quotedMessage?.bodyText && <blockquote className="inbox-message-quote">{message.providerMetadata.evolution.quotedMessage.bodyText}</blockquote>}{message.providerMetadata?.evolution?.reaction && <small className="inbox-reaction-description" aria-label={t('inbox.reactionSent', { emoji: message.providerMetadata.evolution.reaction.emoji })}>{message.providerMetadata.evolution.reaction.emoji}</small>}{message.providerMetadata?.evolution?.encryptedReaction && <small className="inbox-encrypted-reaction" title={t('inbox.reactionUnavailableHint')}><SmilePlus size={14} aria-hidden="true" />{t('inbox.reactionUnavailable')}</small>}{message.providerMetadata?.evolution?.richContent?.kind === 'card' ? <div className="inbox-rich-card">{message.attachments.filter((attachment) => attachment.mediaType === 'image').map((attachment) => <InboxMediaAttachment key={attachment.id} attachment={attachment} label={t('inbox.attachmentPreview')} sent={message.direction === 'outbound'} load={loadAttachment} onOpen={(item) => void openAttachment(item)} onDownload={(item) => void openAttachment(item)} />)}{message.providerMetadata.evolution.richContent.title && <strong>{message.providerMetadata.evolution.richContent.title}</strong>}{message.providerMetadata.evolution.richContent.body && <p>{message.providerMetadata.evolution.richContent.body}</p>}{message.providerMetadata.evolution.richContent.buttonUrl && /^https?:\/\//i.test(message.providerMetadata.evolution.richContent.buttonUrl) && <a className="inbox-rich-card-action" href={message.providerMetadata.evolution.richContent.buttonUrl} target="_blank" rel="noopener noreferrer">{message.providerMetadata.evolution.richContent.buttonLabel ?? t('inbox.openLink')}</a>}</div> : message.providerMetadata?.evolution?.richContent?.kind === "poll" ? null : message.bodyText && !message.providerMetadata?.evolution?.reaction ? <InboxMessageBody text={message.bodyText} trailingContent={inlineTextMeta ? <InboxInlineMessageMeta occurredAt={message.occurredAt} timeLabel={formatOperationDateTime(message.occurredAt, i18n.language, { timeStyle: 'short' })} direction={message.direction === 'inbound' ? 'inbound' : 'outbound'} deliveryState={message.deliveryState} deliveryLabel={t('inbox.delivery.' + message.deliveryState)} /> : undefined} /> : !message.transcriptText && message.attachments.length === 0 && !message.providerMetadata?.evolution?.encryptedReaction && !message.providerMetadata?.evolution?.reaction && <p>{message.providerMetadata?.evolution?.unsupportedType?.toLowerCase().replace(/[^a-z]/g, '') === 'encreactionmessage' ? t('inbox.reactionUnavailable') : message.providerMetadata?.evolution?.unsupportedType ? t('inbox.unsupportedMessageType', { type: message.providerMetadata.evolution.unsupportedType }) : t('inbox.nonTextMessage')}</p>}{message.providerMetadata?.evolution?.richContent?.kind === 'poll' && <InboxPollCard poll={message.providerMetadata.evolution.richContent} />}{message.transcriptText && <InboxTranscript id={message.id} text={message.transcriptText} />}{!message.transcriptText && message.transcriptionStatus && <p className={`inbox-transcript inbox-transcript-status is-${message.transcriptionStatus}`} role={message.transcriptionStatus === 'failed' ? 'status' : 'status'}>{message.transcriptionStatus === 'processing' ? t('inbox.transcriptionProcessing') : t('inbox.transcriptionFailed')}</p>}{message.bodyText && message.attachments.length === 0 && extractFirstUrl(message.bodyText) ? <InboxLinkPreview url={extractFirstUrl(message.bodyText)!} /> : null}{message.attachments.map((attachment) => message.providerMetadata?.evolution?.richContent?.kind === 'card' && (attachment.mediaType === 'image' || attachment.mimeType?.toLowerCase().startsWith('image/')) ? null : attachment.status === 'available' && (['image', 'video', 'audio'].includes(attachment.mediaType) || attachment.mimeType?.toLowerCase().startsWith('image/')) ? <InboxMediaAttachment key={attachment.id} attachment={attachment} label={t('inbox.attachmentPreview')} sent={message.direction === 'outbound'} load={loadAttachment} onOpen={(item) => void openAttachment(item)} onDownload={(item) => void openAttachment(item)} /> : <div className={`inbox-attachment ${attachment.status === 'failed' ? 'is-failed' : ''}`} key={attachment.id}><Paperclip size={15} aria-hidden="true" /><span className="inbox-attachment-copy"><strong>{attachment.fileName ?? t(`inbox.mediaTypes.${attachment.mediaType}`)}</strong><small className={`inbox-attachment-status is-${attachment.status}`}>{attachmentRetryFailedId === attachment.id ? t('inbox.attachmentRetryFailed') : attachment.status === 'available' ? attachment.mimeType ?? t('inbox.attachmentReady') : t(`inbox.attachmentStatus.${attachment.status}`)}</small>{attachment.status === 'failed' && <small className="inbox-attachment-diagnostic">{t('inbox.attachmentFailureDetail', { stage: attachment.lastErrorStage ? t(`inbox.attachmentStage.${attachment.lastErrorStage}`, { defaultValue: attachment.lastErrorStage }) : t('inbox.attachmentUnknownStage'), code: attachment.lastErrorCode ?? 'MEDIA_DOWNLOAD_FAILED', attempts: attachment.attemptCount })}</small>}</span>{attachment.status === 'available' && <IconButton label={t('inbox.downloadAttachment', { name: attachment.fileName ?? t(`inbox.mediaTypes.${attachment.mediaType}`) })} onClick={() => void openAttachment(attachment)}><Download size={14} aria-hidden="true" /></IconButton>}{message.direction === 'inbound' && attachment.status === 'failed' && <IconButton className={retryingAttachmentId === attachment.id ? 'is-loading' : ''} label={retryingAttachmentId === attachment.id ? t('inbox.retryingAttachment') : t('inbox.retryAttachment')} disabled={retryingAttachmentId === attachment.id || sendingMessage} onClick={() => void retryAttachment(attachment)}><RefreshCw size={14} aria-hidden="true" /></IconButton>}</div>)}</>}{message.direction === 'outbound' && <div className={`inbox-outbound-status ${message.deliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${message.deliveryState}`)} data-delivery-state={message.deliveryState} title={message.deliveryState === 'unknown' ? t('inbox.delivery.unknownSince', { date: formatDate(message.occurredAt) }) : undefined}>{hasTranscriptAudio && <time dateTime={message.occurredAt}>{formatOperationDateTime(message.occurredAt, i18n.language, { timeStyle: 'short' })}</time>}{message.deliveryState === 'requested' ? <Clock3 size={14} /> : message.deliveryState === 'failed' ? <CircleX size={13} /> : message.deliveryState === 'unknown' ? <CircleHelp size={13} /> : message.deliveryState === 'delivered' || message.deliveryState === 'read' ? <CheckCheck size={12} /> : <Check size={12} />}{(message.deliveryState === 'failed' || message.deliveryState === 'unknown') && <span>{t(`inbox.delivery.${message.deliveryState}`)}</span>}</div>}{hasTranscriptAudio && message.direction === 'inbound' && <div className="inbox-audio-message-footer"><time dateTime={message.occurredAt}>{formatOperationDateTime(message.occurredAt, i18n.language, { timeStyle: 'short' })}</time></div>}
-              {reactions && <div className="inbox-message-reactions" role="group" aria-label={t("inbox.messageReactions")}>{[...reactions].map(([emoji, count]) => <span key={emoji} className="inbox-message-reaction" aria-label={t("inbox.messageReactionCount", { emoji, count })}>{emoji}{count > 1 && <small>{count}</small>}</span>)}</div>}
-              {!message.isDeleted && !message.isHiddenForUser && message.direction !== "internal" && <div className="inbox-message-actions">{selectionMode ? <button type="button" className={selectedMessageIds.includes(message.id) ? "inbox-message-select is-selected" : "inbox-message-select"} aria-label={selectedMessageIds.includes(message.id) ? t("inbox.deselectMessage") : t("inbox.selectMessage")} aria-pressed={selectedMessageIds.includes(message.id)} onClick={() => toggleMessageSelection(message.id)}><Check size={16} aria-hidden="true" /></button> : <>{canSend && message.externalMessageId && <details className="inbox-message-reaction-menu" onToggle={positionReactionPicker}><summary aria-label={t("inbox.reactToMessage")}><Smile size={17} aria-hidden="true" /></summary><div className="inbox-message-reaction-picker" role="group" aria-label={t("inbox.reactionOptions")}>{INBOX_COMPOSER_EMOJIS.map((emoji, index) => <button key={index} type="button" disabled={reactionBusyMessageId === message.id} aria-label={t("inbox.sendReaction", { emoji })} onClick={(event) => { const picker = event.currentTarget.closest("details"); if (picker instanceof HTMLDetailsElement) picker.open = false; void sendReaction(message, emoji) }}>{emoji}</button>)}</div></details>}<details className="inbox-message-action-menu" onToggle={positionMessageActionMenu}><summary aria-label={t("inbox.messageActions")}><Ellipsis size={17} aria-hidden="true" /></summary><div className="inbox-message-action-menu-items">{canSend && message.bodyText && <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setComposerMode(INBOX_COMPOSER_MODE.reply); setReplyTarget(message); setMessageSendError("") }}><Reply size={15} aria-hidden="true" />{t("inbox.replyToMessage")}</button>}{canSend && message.bodyText && <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setForwardSource(message); setForwardTargetId(""); setForwardStatus("") }}><Forward size={15} aria-hidden="true" />{t("inbox.forwardMessage")}</button>}{message.attachments.filter((attachment) => attachment.status === "available").map((attachment) => <button type="button" key={attachment.id} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); void downloadAttachment(attachment) }}><Download size={15} aria-hidden="true" />{t("inbox.downloadAttachment", { name: attachment.fileName ?? t("inbox.attachmentFallback") })}</button>)}<button type="button" disabled={!message.bodyText && !message.transcriptText} onClick={() => void copyMessage(message)}>{copiedMessageId === message.id ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}{copiedMessageId === message.id ? t("inbox.messageCopied") : t("inbox.copyMessage")}</button><button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setMessageInfo(message) }}><Info size={15} aria-hidden="true" />{t("inbox.messageInfo")}</button><button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setSelectionMode(true); setSelectedMessageIds([message.id]) }}><Check size={15} aria-hidden="true" />{t("inbox.selectionMode")}</button><button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setPendingHideAction({ kind: "single", message }) }}><X size={15} aria-hidden="true" />{t("inbox.hideMessage")}</button></div></details></>}</div>}
-            </article></Fragment>})}</>}</>}
+            {messagesLoading ? <div className="inbox-message-state"><WorkspaceState kind="loading" compact message={t('common.loading')} /></div> : messagesLoadError && messages.length === 0 ? <div className="inbox-message-state"><WorkspaceState kind="error" compact message={t('inbox.messagesFailed')}><Button type="button" onClick={() => refreshMessagesRef.current()}>{t('platform.retry')}</Button></WorkspaceState></div> : <>{messagesLoadError && <WorkspaceState kind="error" compact message={t('inbox.messagesFailed')} detail={t('table.resultsRetained')}><Button type="button" onClick={() => refreshMessagesRef.current()}>{t('platform.retry')}</Button></WorkspaceState>}{messages.length === 0 ? <div className="inbox-message-state"><WorkspaceState kind="empty" compact message={messageSearch ? t('inboxSearch.empty') : t('inbox.noMessagesYet')} detail={messageSearch ? undefined : t('inbox.emptyMessagesHint')} /></div> : <>{olderMessagesAvailable && <div className="inbox-load-older"><Button type="button" disabled={olderMessagesLoading} onClick={async () => { const beforeHeight = messagesContainerRef.current?.scrollHeight ?? 0; setOlderMessagesLoading(true); try { const older = await api.inbox.messages(selected.id, { limit: 100, offset: olderMessagesOffset, search: messageSearch }); setMessages((current) => [...new Map([...older, ...current].map((message) => [message.id, message])).values()].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id))); setOlderMessagesAvailable(older.length === 100); setOlderMessagesOffset((current) => current + older.length); requestAnimationFrame(() => { const node = messagesContainerRef.current; if (node) node.scrollTop += node.scrollHeight - beforeHeight }) } catch { setMessagesLoadError(true) } finally { setOlderMessagesLoading(false) } }}>{olderMessagesLoading ? t('inbox.loadingOlderMessages') : t('inbox.loadOlderMessages')}</Button></div>}{visibleMessages.map((message, index) => <InboxMessage key={message.id} message={message} prev={visibleMessages[index - 1]} next={visibleMessages[index + 1]} reactions={messageReactions.byMessageId.get(message.id)} conversationType={selected.conversationType} firstUnreadMessageId={selected.firstUnreadMessageId ?? null} canSend={canSend} selectionMode={selectionMode} isSelected={selectedMessageIds.includes(message.id)} retryingAttachmentId={retryingAttachmentId} attachmentRetryFailedId={attachmentRetryFailedId} reactionBusyMessageId={reactionBusyMessageId} isCopied={copiedMessageId === message.id} loadAttachment={loadAttachment} onOpenAttachment={openAttachment} onRetryAttachment={retryAttachment} onToggleSelection={toggleMessageSelection} onReact={stableSendReaction} onReply={stableOnReply} onForward={stableOnForward} onCopy={copyMessage} onInfo={stableOnInfo} onStartSelection={stableOnStartSelection} onHide={stableOnHide} onMenuDownload={downloadAttachment} />)}</>}</>}
           </div>{showScrollButton && <button type="button" className="inbox-scroll-to-bottom" aria-label={t('inbox.scrollToBottom')} onClick={() => { const c = messagesContainerRef.current; if (c) c.scrollTop = c.scrollHeight; setShowScrollButton(false); setScrollAwayCount(0) }}><ChevronDown size={17} aria-hidden="true" />{scrollAwayCount > 0 && <span className="inbox-scroll-to-bottom-badge">{scrollAwayCount}</span>}</button>}</div>
           <form className="inbox-composer" onSubmit={sendMessage}>
             <div className="inbox-composer-header"><div className="inbox-composer-modes" role="group" aria-label={t('inboxComposer.composerMode')}><Button type="button" className={composerMode === INBOX_COMPOSER_MODE.reply ? 'active reply-active' : ''} aria-pressed={composerMode === INBOX_COMPOSER_MODE.reply} onClick={() => { setComposerMode(INBOX_COMPOSER_MODE.reply); setMessageSendError(''); messageDraftRef.current?.focus() }} disabled={sendingMessage}><MessageSquareText size={15} aria-hidden="true" />{t('inboxComposer.replyMode')}</Button><Button type="button" className={composerMode === INBOX_COMPOSER_MODE.note ? 'active note-active' : ''} aria-pressed={composerMode === INBOX_COMPOSER_MODE.note} onClick={() => { setComposerMode(INBOX_COMPOSER_MODE.note); setMessageSendError(''); messageDraftRef.current?.focus() }} disabled={sendingMessage || Boolean(mediaDraft) || contactMode}><ClipboardList size={15} aria-hidden="true" />{t('inboxComposer.noteMode')}</Button></div><span className={`inbox-composer-visibility ${composerMode === INBOX_COMPOSER_MODE.note ? 'is-private' : ''}`}>{t(composerMode === INBOX_COMPOSER_MODE.note ? 'inboxComposer.noteVisibility' : 'inboxComposer.replyVisibility')}</span></div>
@@ -1454,8 +1532,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         {error && conversations.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState>}
         {loading && conversations.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : conversations.length === 0 ? error ? <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState> : <WorkspaceState kind="empty" compact message={conversationEmptyMessage} detail={hasConversationFilters ? t('inbox.noMatchesHint') : t('inbox.emptyHint')}>{hasConversationFilters && <Button type="button" onClick={clearConversationFilters}>{t('inbox.clearConversationFilters')}</Button>}</WorkspaceState> : conversations.map((conversation) => {
           const label = conversation.conversationType === 'group' ? getGroupConversationName(conversation.displayName, t('inbox.groupConversation')) : conversation.personName ?? conversation.accountName ?? t('inbox.unknownContact')
-          const replyStatus = conversation.awaitingHumanReplySince ? conversation.replyAssessmentPending ? 'waiting' : awaitingReplyStatus(conversation.awaitingHumanReplySince, conversation.channelId) : null
-          return <Button key={conversation.id} className={`inbox-conversation ${conversation.id === selectedId ? 'selected' : ''} ${conversation.unread ? 'unread' : ''} ${replyStatus ? `is-awaiting-reply is-response-${replyStatus}` : ''}`} onClick={() => selectConversation(conversation.id)} aria-pressed={conversation.id === selectedId} disabled={sendingMessage}>
+          const replyStatus = conversation.awaitingHumanReplySince ? conversationReplyStatuses.get(conversation.id) ?? 'waiting' : null
+          return <Button key={conversation.id} className={`inbox-conversation ${conversation.id === selectedId ? 'selected' : ''} ${conversation.unread ? 'unread' : ''} ${replyStatus ? `is-awaiting-reply is-response-${replyStatus}` : ''}`} onClick={() => selectConversation(conversation.id)} aria-pressed={conversation.id === selectedId}>
             <InboxConversationAvatar conversationId={conversation.id} label={label} enabled={conversation.provider === 'evolution' && conversation.conversationType === 'direct'} /><span className="inbox-conversation-copy"><span className="inbox-conversation-topline"><strong>{label}</strong>{conversation.lastMessageAt && <time dateTime={conversation.lastMessageAt}>{formatConversationListTimestamp(conversation.lastMessageAt)}</time>}</span><span className="inbox-conversation-meta"><small>{conversation.conversationType === 'group' ? conversation.lastMessageAuthorName ?? conversation.lastMessageAuthorPhone ?? t('inbox.groupConversation') : conversation.personPhone ?? '—'}</small>{conversation.channelName && <small className="inbox-conversation-channel" title={conversation.channelName}>{conversation.channelName}</small>}</span><span className="inbox-conversation-preview">{conversation.lastMessageDirection === 'outbound' && <span className={`inbox-list-ticks ${conversation.lastMessageDeliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${conversation.lastMessageDeliveryState ?? 'unknown'}`)}>{conversation.lastMessageDeliveryState === 'requested' ? <Clock3 size={13} /> : conversation.lastMessageDeliveryState === 'delivered' || conversation.lastMessageDeliveryState === 'read' ? <CheckCheck size={14} /> : <Check size={14} />}</span>}<span className="inbox-conversation-preview-text">{conversation.lastMessagePreviewKind === 'encrypted_reaction' ? t('inbox.encryptedReactionPreview') : conversation.lastMessagePreview ?? (conversation.lastMessagePreviewKind === 'non_text' ? t('inbox.mediaPreview') : t('inbox.noMessagesYet'))}</span></span>{conversation.awaitingHumanReplySince && <small className={`inbox-waiting-indicator ${conversation.replyAssessmentPending ? 'inbox-assessment-pending' : ''}`}><Clock3 size={13} aria-hidden="true" />{conversation.replyAssessmentPending ? t('inbox.replyAssessmentPending') : conversation.replyAssessmentDelayed ? t('inbox.replyAssessmentDelayed', { status: awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId) }) : awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId)}</small>}{conversation.replyAssessmentUncertain && <small className="inbox-waiting-indicator inbox-assessment-uncertain"><Clock3 size={13} aria-hidden="true" />{t('inbox.replyAssessmentUncertain')}</small>}</span>{conversation.unread && <span className="inbox-unread-indicator" aria-label={t('inbox.unread')} />}
           </Button>
         })}

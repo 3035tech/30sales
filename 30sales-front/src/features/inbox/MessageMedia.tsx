@@ -149,7 +149,7 @@ export function InboxMediaAttachment({ attachment, label, sent, load, onOpen, on
     }, { rootMargin: '240px' })
     observer.observe(node)
     return () => { cancelled = true; observer.disconnect() }
-  }, [attachment, failed, load, src])
+  }, [attachment.id, attachment.status, failed, load, src])
   useEffect(() => () => { if (src) URL.revokeObjectURL(src) }, [src])
   const isAudio = attachment.mediaType === 'audio'
   const isImage = attachment.mediaType === 'image' || attachment.mimeType?.toLowerCase().startsWith('image/') === true

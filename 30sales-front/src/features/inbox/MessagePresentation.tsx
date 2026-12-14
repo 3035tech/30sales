@@ -9,7 +9,15 @@ import { Button } from '../../components/ui/Button'
 
 const messageUrlPattern = /(https?:\/\/[^\s<>"']+)/gi
 const MSG_GROUP_THRESHOLD_MS = 5 * 60 * 1000
+const MAX_LINK_PREVIEW_CACHE_SIZE = 200
 const linkPreviewCache = new Map<string, { url: string; title: string | null; description: string | null; image: string | null } | null>()
+function setLinkPreviewCache(url: string, value: { url: string; title: string | null; description: string | null; image: string | null } | null) {
+  if (linkPreviewCache.size >= MAX_LINK_PREVIEW_CACHE_SIZE) {
+    const oldest = linkPreviewCache.keys().next().value
+    if (oldest !== undefined) linkPreviewCache.delete(oldest)
+  }
+  linkPreviewCache.set(url, value)
+}
 
 export function extractFirstUrl(text: string): string | null {
   const match = /https?:\/\/[^\s<>"']+/i.exec(text)
@@ -177,8 +185,8 @@ export function InboxLinkPreview({ url }: { url: string }) {
     if (linkPreviewCache.has(url)) return
     let active = true
     api.inbox.linkPreview(url)
-      .then((result) => { if (!active) return; linkPreviewCache.set(url, result); setPreview(result) })
-      .catch(() => { if (!active) return; linkPreviewCache.set(url, null); setPreview(null) })
+      .then((result) => { if (!active) return; setLinkPreviewCache(url, result); setPreview(result) })
+      .catch(() => { if (!active) return; setLinkPreviewCache(url, null); setPreview(null) })
     return () => { active = false }
   }, [url])
   if (!preview?.title) return null

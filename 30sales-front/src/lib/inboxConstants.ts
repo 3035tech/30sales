@@ -12,6 +12,7 @@ export const INBOX_ATTACHMENT_ACCEPT = [
 export const INBOX_AUDIO_RECORDING = {
   mimeTypes: ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4'] as const,
   mimeTypeExtensions: { 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'm4a' } as const,
+  audioBitsPerSecond: 128_000,
   waveformSampleBytes: 2048,
   waveformRefreshMilliseconds: 100,
   millisecondsPerSecond: 1000,

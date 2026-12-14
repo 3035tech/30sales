@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { agentSettings, assistantProfiles, auditEvents, businessLines, conversations, messages, messagingChannels } from '../db/schema';
 import { AssistantProfileDto, assistantProfileDirectionSchema, assistantProfileTypeSchema, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsRepositoryDto } from './agents.dto';
@@ -116,8 +116,21 @@ export class AgentsRepository {
         .where(and(eq(assistantProfiles.id, profileId), eq(assistantProfiles.organizationId, organizationId))).for('update').limit(1);
       if (!profile) return false;
       const [assignment] = await transaction.select({ id: messagingChannels.id }).from(messagingChannels)
-        .where(and(eq(messagingChannels.organizationId, organizationId), or(eq(messagingChannels.inboundAssistantProfileId, profileId), eq(messagingChannels.campaignReplyAssistantProfileId, profileId), eq(messagingChannels.outboundAssistantProfileId, profileId), eq(messagingChannels.outboundReplyAssistantProfileId, profileId)))).limit(1);
+        .where(and(eq(messagingChannels.organizationId, organizationId), isNull(messagingChannels.deletedAt), or(eq(messagingChannels.inboundAssistantProfileId, profileId), eq(messagingChannels.campaignReplyAssistantProfileId, profileId), eq(messagingChannels.outboundAssistantProfileId, profileId), eq(messagingChannels.outboundReplyAssistantProfileId, profileId)))).limit(1);
       if (assignment) return 'assigned';
+      const archivedAssignments = await transaction.select({ id: messagingChannels.id, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, campaignReplyAssistantProfileId: messagingChannels.campaignReplyAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, outboundReplyAssistantProfileId: messagingChannels.outboundReplyAssistantProfileId }).from(messagingChannels)
+        .where(and(eq(messagingChannels.organizationId, organizationId), isNotNull(messagingChannels.deletedAt), or(eq(messagingChannels.inboundAssistantProfileId, profileId), eq(messagingChannels.campaignReplyAssistantProfileId, profileId), eq(messagingChannels.outboundAssistantProfileId, profileId), eq(messagingChannels.outboundReplyAssistantProfileId, profileId)))).for('update');
+      if (archivedAssignments.length) {
+        for (const channel of archivedAssignments) {
+          await transaction.update(messagingChannels).set({
+            inboundAssistantProfileId: channel.inboundAssistantProfileId === profileId ? null : channel.inboundAssistantProfileId,
+            campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId === profileId ? null : channel.campaignReplyAssistantProfileId,
+            outboundAssistantProfileId: channel.outboundAssistantProfileId === profileId ? null : channel.outboundAssistantProfileId,
+            outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId === profileId ? null : channel.outboundReplyAssistantProfileId,
+            updatedAt: new Date(),
+          }).where(and(eq(messagingChannels.organizationId, organizationId), eq(messagingChannels.id, channel.id), isNotNull(messagingChannels.deletedAt)));
+        }
+      }
       await transaction.delete(assistantProfiles).where(and(eq(assistantProfiles.id, profileId), eq(assistantProfiles.organizationId, organizationId)));
       await transaction.insert(auditEvents).values({ organizationId, actorUserId: userId, actorType: 'user', action: 'assistant.profile_deleted', entityType: 'assistant_profile', entityId: profileId, correlationId, beforeState: { businessLineId: profile.businessLineId, direction: profile.direction, name: profile.name, enabled: profile.enabled, model: profile.model } });
       return true;

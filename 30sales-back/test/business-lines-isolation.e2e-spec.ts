@@ -45,6 +45,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
   let reportsRepository: InstanceType<typeof import('../src/reports/reports.repository').ReportsRepository>;
   let leadsRepository: InstanceType<typeof import('../src/leads/leads.repository').LeadsRepository>;
   let inboxRepository: InstanceType<typeof import('../src/inbox/inbox.repository').InboxRepository>;
+  let inboxMessageRepository: InstanceType<typeof import('../src/inbox/inbox-message.repository').InboxMessageRepository>;
   let webhooksRepository: InstanceType<typeof import('../src/webhooks/webhooks.repository').WebhooksRepository>;
   let campaignsRepository: InstanceType<typeof import('../src/campaigns/campaigns.repository').CampaignsRepository>;
   let platformRepository: InstanceType<typeof import('../src/platform/platform.repository').PlatformRepository>;
@@ -80,6 +81,8 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
     leadsRepository = new leadsRepositoryModule.LeadsRepository();
     const inboxRepositoryModule = jest.requireActual<typeof import('../src/inbox/inbox.repository')>('../src/inbox/inbox.repository');
     inboxRepository = new inboxRepositoryModule.InboxRepository();
+    const inboxMessageRepositoryModule = jest.requireActual<typeof import('../src/inbox/inbox-message.repository')>('../src/inbox/inbox-message.repository');
+    inboxMessageRepository = new inboxMessageRepositoryModule.InboxMessageRepository(inboxRepository);
     const webhooksRepositoryModule = jest.requireActual<typeof import('../src/webhooks/webhooks.repository')>('../src/webhooks/webhooks.repository');
     webhooksRepository = new webhooksRepositoryModule.WebhooksRepository();
     const campaignsRepositoryModule = jest.requireActual<typeof import('../src/campaigns/campaigns.repository')>('../src/campaigns/campaigns.repository');
@@ -328,7 +331,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
     }
 
     const startedAt = performance.now();
-    const page = await inboxRepository.listMessages(new ConversationMessagesQueryDto(
+    const page = await inboxMessageRepository.listMessages(new ConversationMessagesQueryDto(
       organizationAId, conversationId, ownerAId, INBOX_HISTORY_PAGE_SIZE, 0, '', false,
     ));
     const elapsedMs = performance.now() - startedAt;
@@ -393,7 +396,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
     });
 
     const claim = await inboxRepository.claim(new ConversationControlDto(organizationAId, conversationId, ownerBId, randomUUID(), true));
-    const read = await inboxRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerBId, messageId, randomUUID(), true));
+    const read = await inboxMessageRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerBId, messageId, randomUUID(), true));
     const crossOrganizationClaim = await inboxRepository.claim(new ConversationControlDto(organizationBId, conversationId, ownerBId, randomUUID(), true));
 
     expect(claim).toMatchObject({ id: conversationId, ownerUserId: ownerBId, automationMode: 'human' });
@@ -438,7 +441,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
       },
     ]);
 
-    const visibleRead = await inboxRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerAId, latestVisibleMessageId));
+    const visibleRead = await inboxMessageRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerAId, latestVisibleMessageId));
     expect(visibleRead).toMatchObject({ conversationId, lastReadAt: '2026-11-29T10:10:00.000Z' });
     const unreadAfterVisibleCursor = await inboxRepository.list(new ConversationRepositoryListDto(organizationAId, ownerAId, true, { conversationId, unreadOnly: true, limit: 25, offset: 0 }));
     expect(unreadAfterVisibleCursor.pagination.total).toBe(0);
@@ -455,7 +458,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
       occurredAt: newestMessageAt,
       createdAt: new Date('2026-11-29T10:03:00.000Z'),
     });
-    const latestRead = await inboxRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerAId, null));
+    const latestRead = await inboxMessageRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerAId, null));
     expect(latestRead).toMatchObject({ conversationId, lastReadAt: newestMessageAt.toISOString() });
     const unreadAfterLatestCursor = await inboxRepository.list(new ConversationRepositoryListDto(organizationAId, ownerAId, true, { conversationId, unreadOnly: true, limit: 25, offset: 0 }));
 

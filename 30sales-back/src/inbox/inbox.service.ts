@@ -8,6 +8,9 @@ import { TenantAccessService } from '../common/tenant-access.service';
 import { AssignConversationDto, ConversationAssignDto, ConversationAutomationMode, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, ConversationFollowUpCreateDto, CreateConversationNoteDto, CreateConversationTagDto, LinkPreviewDto, ListConversationsQueryDto, MarkConversationReadInputDto, MessageRecordDto, SendConversationMessageDto, SendConversationMediaDto, SendConversationContactDto, type ConversationStatusUpdateInputDto, type ReconcileConversationContactInputDto, type CreateConversationOpportunityInputDto, type CreateConversationFollowUpInputDto, type ConversationTypingPresenceInputDto, type UpdateConversationContactDetailsInputDto, type StartLeadConversationInputDto, type SendLeadFirstMessageInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import { InboxRepository } from './inbox.repository';
+import { InboxTagRepository } from './inbox-tag.repository';
+import { InboxReplySnippetRepository } from './inbox-reply-snippet.repository';
+import { InboxMessageRepository } from './inbox-message.repository';
 import { ChannelCredentialResolverService } from '../channels/channel-credential-resolver.service';
 import { ChannelMessagingAdapterRegistry } from './channel-messaging-adapter.registry';
 import { MEDIA_STORAGE, type MediaStorage } from '../attachments/media-storage';
@@ -53,7 +56,7 @@ interface SendHumanMessageCommand {
 export class InboxService {
   private readonly logger = new Logger(InboxService.name);
   private readonly profilePictureRequests = new Map<string, Promise<void>>();
-  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: InboxRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly realtime: InboxRealtimeService, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage, private readonly profilePictures: EvolutionProfilePictureAdapter, private readonly evolutionLabels: EvolutionLabelsAdapter, private readonly linkPreview: LinkPreviewService) {}
+  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: InboxRepository, private readonly tagRepo: InboxTagRepository, private readonly snippets: InboxReplySnippetRepository, private readonly messageRepo: InboxMessageRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly realtime: InboxRealtimeService, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage, private readonly profilePictures: EvolutionProfilePictureAdapter, private readonly evolutionLabels: EvolutionLabelsAdapter, private readonly linkPreview: LinkPreviewService) {}
 
   async profilePicture(request: ApiRequestDto, conversationId: string, ifNoneMatch?: string): Promise<NotModifiedProfilePicture | CachedProfilePicture | null> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
@@ -156,19 +159,19 @@ export class InboxService {
   }
   async tags(request: ApiRequestDto) {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
-    return this.repository.listTags(context.organizationId);
+    return this.tagRepo.listTags(context.organizationId);
   }
   async replySnippets(request: ApiRequestDto, businessLineId: string): Promise<InboxReplySnippetsResultDto> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     const canManage = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
-    const data = await this.repository.listReplySnippets(context.organizationId, businessLineId, context.userId, canManage);
+    const data = await this.snippets.listReplySnippets(context.organizationId, businessLineId, context.userId, canManage);
     if (!data) throw new NotFoundException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.listNotFound, message: 'Reply snippets are unavailable in the active business line.' });
     return new InboxReplySnippetsResultDto(businessLineId, canManage, data);
   }
   async createReplySnippet(request: ApiRequestDto, input: CreateInboxReplySnippetInputDto): Promise<InboxReplySnippetDto> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.managementForbidden, message: 'Only organization managers can manage reply snippets.' });
-    const result = await this.repository.createReplySnippet(new InboxReplySnippetCreateCommandDto(context.organizationId, context.userId, request.correlationId, input));
+    const result = await this.snippets.createReplySnippet(new InboxReplySnippetCreateCommandDto(context.organizationId, context.userId, request.correlationId, input));
     if (result === 'not_found') throw new NotFoundException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.businessLineNotFound, message: 'The business line is unavailable in the active organization.' });
     if (result === 'title_conflict') throw new ConflictException({ code: INBOX_REPLY_SNIPPET_ERROR_CODE.titleAlreadyExists, message: 'A reply snippet with this title already exists in the business line.' });
     return result;
@@ -176,7 +179,7 @@ export class InboxService {
   async updateReplySnippet(request: ApiRequestDto, snippetId: string, input: UpdateInboxReplySnippetInputDto): Promise<InboxReplySnippetDto> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.managementForbidden, message: 'Only organization managers can manage reply snippets.' });
-    const result = await this.repository.updateReplySnippet(new InboxReplySnippetUpdateCommandDto(context.organizationId, context.userId, request.correlationId, snippetId, input));
+    const result = await this.snippets.updateReplySnippet(new InboxReplySnippetUpdateCommandDto(context.organizationId, context.userId, request.correlationId, snippetId, input));
     if (result === 'not_found') throw new NotFoundException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.notFound, message: 'The reply snippet is unavailable in the active organization.' });
     if (result === 'title_conflict') throw new ConflictException({ code: INBOX_REPLY_SNIPPET_ERROR_CODE.titleAlreadyExists, message: 'A reply snippet with this title already exists in the business line.' });
     return result;
@@ -184,7 +187,7 @@ export class InboxService {
   async deleteReplySnippet(request: ApiRequestDto, snippetId: string): Promise<InboxReplySnippetDeletedDto> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.managementForbidden, message: 'Only organization managers can manage reply snippets.' });
-    const deleted = await this.repository.deleteReplySnippet(new InboxReplySnippetDeleteCommandDto(context.organizationId, context.userId, request.correlationId, snippetId));
+    const deleted = await this.snippets.deleteReplySnippet(new InboxReplySnippetDeleteCommandDto(context.organizationId, context.userId, request.correlationId, snippetId));
     if (!deleted) throw new NotFoundException({ code: INBOX_REPLY_SNIPPET_ERROR_CODES.notFound, message: 'The reply snippet is unavailable in the active organization.' });
     return new InboxReplySnippetDeletedDto(true);
   }
@@ -194,13 +197,13 @@ export class InboxService {
   }
   async messages(request: ApiRequestDto, conversationId: string, query: { limit: number; offset: number; search: string }): Promise<MessageRecordDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
-    const records = await this.repository.listMessages(new ConversationMessagesQueryDto(context.organizationId, conversationId, context.userId, query.limit, query.offset, query.search, context.isPlatformOrganizationContext));
+    const records = await this.messageRepo.listMessages(new ConversationMessagesQueryDto(context.organizationId, conversationId, context.userId, query.limit, query.offset, query.search, context.isPlatformOrganizationContext));
     if (!records) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     return records;
   }
   async hideMessage(request: ApiRequestDto, conversationId: string, messageId: string) {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
-    const hidden = await this.repository.hideMessageForUser({ organizationId: context.organizationId, conversationId, messageId, userId: context.userId, correlationId: request.correlationId, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+    const hidden = await this.messageRepo.hideMessageForUser({ organizationId: context.organizationId, conversationId, messageId, userId: context.userId, correlationId: request.correlationId, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
     if (!hidden) throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'Message was not found in the active conversation.' });
     return { hidden: true };
   }
@@ -228,7 +231,7 @@ export class InboxService {
   }
   async markRead(request: ApiRequestDto, conversationId: string, input: MarkConversationReadInputDto) {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
-    const result = await this.repository.markRead(new ConversationReadDto(context.organizationId, conversationId, context.userId, input.lastInboundMessageId, request.correlationId, context.isPlatformOrganizationContext));
+    const result = await this.messageRepo.markRead(new ConversationReadDto(context.organizationId, conversationId, context.userId, input.lastInboundMessageId, request.correlationId, context.isPlatformOrganizationContext));
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'invalid_message') throw new BadRequestException({ code: 'INVALID_READ_CURSOR', message: 'The read cursor must reference an inbound message in this conversation.' });
     return result;
@@ -345,7 +348,7 @@ export class InboxService {
     const allowLeadQueueSend = cmd.allowLeadQueueSend ?? false;
     const leadId = cmd.leadId ?? null;
     const leadContactId = cmd.leadContactId ?? null;
-    const prepared = await this.repository.prepareMessageSend(new ConversationMessageSendDto(organizationId, conversationId, userId, bodyText, idempotencyKey, correlationId, media?.metadata ?? null, isPlatformOrganizationContext, targetMessageId, mode, allowLeadQueueSend, leadId, leadContactId));
+    const prepared = await this.messageRepo.prepareMessageSend(new ConversationMessageSendDto(organizationId, conversationId, userId, bodyText, idempotencyKey, correlationId, media?.metadata ?? null, isPlatformOrganizationContext, targetMessageId, mode, allowLeadQueueSend, leadId, leadContactId));
     if (prepared === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (prepared === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can send a human reply.' });
     if (prepared === 'automation_not_human') throw new ConflictException({ code: 'CONVERSATION_NOT_IN_HUMAN_MODE', message: 'Assume the conversation before sending a human reply.' });
@@ -363,11 +366,11 @@ export class InboxService {
       let storageKey: string | null = null;
       try {
         storageKey = await this.storage.put(organizationId, media.metadata.id, media.content, media.metadata.mimeType);
-        if (!await this.repository.markOutboundAttachmentAvailable(organizationId, prepared.message.id, media.metadata.id, storageKey)) throw new Error('MEDIA_ATTACHMENT_RECORD_MISSING');
+        if (!await this.messageRepo.markOutboundAttachmentAvailable(organizationId, prepared.message.id, media.metadata.id, storageKey)) throw new Error('MEDIA_ATTACHMENT_RECORD_MISSING');
       } catch {
         if (storageKey) await this.storage.remove(storageKey).catch(() => undefined);
-        await this.repository.markOutboundAttachmentFailed(organizationId, prepared.message.id, media.metadata.id);
-        const failed = await this.repository.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.message.id, userId, 'failed', null, correlationId, prepared.firstOutreachLeadId));
+        await this.messageRepo.markOutboundAttachmentFailed(organizationId, prepared.message.id, media.metadata.id);
+        const failed = await this.messageRepo.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.message.id, userId, 'failed', null, correlationId, prepared.firstOutreachLeadId));
         if (!failed) throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'The outbound message could not be found.' });
         return failed;
       }
@@ -393,20 +396,20 @@ export class InboxService {
       }));
       delivery = { deliveryState: 'failed', externalMessageId: null };
     }
-    const updated = await this.repository.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.message.id, userId, delivery.deliveryState, delivery.externalMessageId, correlationId, prepared.firstOutreachLeadId));
+    const updated = await this.messageRepo.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.message.id, userId, delivery.deliveryState, delivery.externalMessageId, correlationId, prepared.firstOutreachLeadId));
     if (!updated) throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'The outbound message could not be found.' });
     return updated;
   }
   async addNote(request: ApiRequestDto, conversationId: string, input: CreateConversationNoteDto): Promise<MessageRecordDto> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
-    const result = await this.repository.addNote(new ConversationNoteCreateDto(context.organizationId, conversationId, context.userId, input.bodyText, input.idempotencyKey, request.correlationId, context.isPlatformOrganizationContext));
+    const result = await this.messageRepo.addNote(new ConversationNoteCreateDto(context.organizationId, conversationId, context.userId, input.bodyText, input.idempotencyKey, request.correlationId, context.isPlatformOrganizationContext));
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can add an internal note.' });
     return result;
   }
   async addTag(request: ApiRequestDto, conversationId: string, input: CreateConversationTagDto) {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
-    const result = await this.repository.addTag(new ConversationTagMutationDto(context.organizationId, conversationId, context.userId, input.name, input.color, request.correlationId, context.isPlatformOrganizationContext));
+    const result = await this.tagRepo.addTag(new ConversationTagMutationDto(context.organizationId, conversationId, context.userId, input.name, input.color, request.correlationId, context.isPlatformOrganizationContext));
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can add tags.' });
     // Sync to Evolution asynchronously — tag is already saved locally, response is immediate
@@ -446,7 +449,7 @@ export class InboxService {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     // Fetch sync target before removal — the tag row is gone after removeTag
     const target = await this.repository.getEvolutionTagSyncTarget(context.organizationId, conversationId, tagId, context.userId, context.isPlatformOrganizationContext);
-    const result = await this.repository.removeTag(new ConversationTagRemoveDto(context.organizationId, conversationId, tagId, context.userId, request.correlationId, context.isPlatformOrganizationContext));
+    const result = await this.tagRepo.removeTag(new ConversationTagRemoveDto(context.organizationId, conversationId, tagId, context.userId, request.correlationId, context.isPlatformOrganizationContext));
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can remove tags.' });
     // Sync removal to Evolution asynchronously — tag is already removed locally

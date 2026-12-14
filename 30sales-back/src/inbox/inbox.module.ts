@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 import { InboxController } from './inbox.controller';
 import { InboxRepository } from './inbox.repository';
+import { InboxConversationRepository } from './inbox-conversation.repository';
+import { InboxTagRepository } from './inbox-tag.repository';
+import { InboxReplySnippetRepository } from './inbox-reply-snippet.repository';
+import { InboxMessageRepository } from './inbox-message.repository';
 import { InboxService } from './inbox.service';
 import { ChannelsModule } from '../channels/channels.module';
 import { ChannelMessagingAdapterRegistry } from './channel-messaging-adapter.registry';
@@ -11,5 +15,5 @@ import { AttachmentsModule } from '../attachments/attachments.module';
 import { EvolutionProfilePictureAdapter } from './evolution-profile-picture.adapter';
 import { EvolutionLabelsAdapter } from './evolution-labels.adapter';
 import { LinkPreviewService } from '../common/link-preview.service';
-@Module({ imports: [ChannelsModule, AttachmentsModule], controllers: [InboxController], providers: [InboxService, InboxRepository, ChannelMessagingAdapterRegistry, EvolutionMessagingAdapter, MetaCloudMessagingAdapter, EvolutionProfilePictureAdapter, EvolutionLabelsAdapter, InboxRealtimeService, LinkPreviewService], exports: [ChannelMessagingAdapterRegistry, InboxRepository, InboxService, EvolutionLabelsAdapter] })
+@Module({ imports: [ChannelsModule, AttachmentsModule], controllers: [InboxController], providers: [InboxService, InboxConversationRepository, InboxTagRepository, InboxReplySnippetRepository, InboxMessageRepository, ChannelMessagingAdapterRegistry, EvolutionMessagingAdapter, MetaCloudMessagingAdapter, EvolutionProfilePictureAdapter, EvolutionLabelsAdapter, InboxRealtimeService, LinkPreviewService], exports: [ChannelMessagingAdapterRegistry, InboxRepository, InboxService, EvolutionLabelsAdapter] })
 export class InboxModule {}

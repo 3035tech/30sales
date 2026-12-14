@@ -1,4 +1,4 @@
-import { Button, CalendarField, CheckboxField, IconButton, SelectField, TextField } from '../../components/ui/FormControls'
+import { Button, CalendarField, CheckboxField, IconButton, NumericField, SelectField, TextField } from '../../components/ui/FormControls'
 import { PaginationPages } from '../../components/ui/PaginationPages'
 import { Modal } from '../../components/ui/Modal'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
@@ -23,6 +23,9 @@ export function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: Cam
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [source, setSource] = useState('')
+  const [autoSelectCount, setAutoSelectCount] = useState<number | null>(5)
+  const [autoSelectedCount, setAutoSelectedCount] = useState<number | null>(null)
+  const [autoSelecting, setAutoSelecting] = useState(false)
   const loadRevision = useRef(0)
   const load = useCallback(async (nextOffset = 0, initialize = false) => {
     const revision = ++loadRevision.current
@@ -44,6 +47,7 @@ export function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: Cam
       return next
     })
     setSaved(false)
+    setAutoSelectedCount(null)
   }
   const save = async () => {
     setSaving(true); setError(''); setSaved(false)
@@ -53,28 +57,52 @@ export function CampaignAudienceEditor({ draft, onClose, onSaved }: { draft: Cam
     } catch { await load(offset); setError(t('campaignAudience.saveFailed')) }
     finally { setSaving(false) }
   }
+  const autoSelect = async () => {
+    const target = autoSelectCount
+    if (target === null || !Number.isInteger(target) || target < 1 || target > CAMPAIGN_AUDIENCE_MAX_LEADS) return
+    setAutoSelecting(true); setError(''); setSaved(false)
+    try {
+      const selected = new Set<string>()
+      let nextOffset = 0
+      let hasNextPage = true
+      while (selected.size < target && hasNextPage) {
+        const page = await campaignsApi.campaigns.previewAudience(draft.id, { limit: CAMPAIGN_AUDIENCE_PAGE_SIZE, offset: nextOffset, search, status: status || undefined, source: source || undefined })
+        for (const lead of page.leads) {
+          if (lead.blockers.length === 0) selected.add(lead.leadId)
+          if (selected.size >= target) break
+        }
+        hasNextPage = page.pagination.hasNextPage
+        nextOffset += CAMPAIGN_AUDIENCE_PAGE_SIZE
+      }
+      setSelectedLeadIds(selected)
+      setAutoSelectedCount(selected.size)
+      await load(offset)
+    } catch { setError(t('campaignAudience.loadFailed')) }
+    finally { setAutoSelecting(false) }
+  }
   const pageCount = Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil((preview?.pagination.total ?? 0) / CAMPAIGN_AUDIENCE_PAGE_SIZE))
   return <Modal open onOpenChange={(open) => { if (!open) onClose() }} title={t('campaignAudience.title', { campaign: draft.name })} description={t('campaignAudience.description')} closeLabel={t('common.close')} className="campaign-audience-modal">
     {error && <WorkspaceState kind="error" compact message={error}><Button type="button" onClick={() => void load(offset)}>{t('sdrPreview.retry')}</Button></WorkspaceState>}
     {saved && <p className="campaign-audience-saved" role="status">{t('campaignAudience.saved')}</p>}
+    {autoSelectedCount !== null && <p className="campaign-audience-auto-status" role="status">{t('campaignAudience.autoSelected', { count: autoSelectedCount })}</p>}
     {preview && <div className="campaign-audience-summary"><strong>{t('campaignAudience.selectionCount', { count: selectedLeadIds.size + preview.restrictedSelectedCount, max: CAMPAIGN_AUDIENCE_MAX_LEADS })}</strong><span>{t('campaignAudience.totalLeads', { count: preview.pagination.total })}</span><span>{t('campaignAudience.eligibleOnPage', { count: preview.pageSummary.eligible })}</span><span>{t('campaignAudience.excludedOnPage', { count: preview.pageSummary.excluded })}</span>{preview.restrictedSelectedCount > 0 && <span>{t('campaignAudience.restrictedSelectedCount', { count: preview.restrictedSelectedCount })}</span>}</div>}
     <form className="campaign-audience-filters" onSubmit={(event) => { event.preventDefault(); void load(0) }}>
-      <label>{t('campaignAudience.search')}<TextField type="search" value={search} maxLength={120} placeholder={t('campaignAudience.searchPlaceholder')} onChange={(event) => setSearch(event.target.value)} /></label>
-      <label>{t('campaignAudience.status')}<SelectField value={status} onChange={(event) => setStatus(event.target.value)}><option value="">{t('campaignAudience.allStatuses')}</option>{['new','researching','ready','queued','contacting','responded','converted_to_sdr','invalid_contact','no_channel','out_of_profile','duplicate_review','no_response','paused','do_not_contact'].map((item) => <option key={item} value={item}>{t(`leadStatuses.${item}`)}</option>)}</SelectField></label>
-      <label>{t('campaignAudience.source')}<SelectField value={source} onChange={(event) => setSource(event.target.value)}><option value="">{t('campaignAudience.allSources')}</option>{['manual','import','whatsapp','referral'].map((item) => <option key={item} value={item}>{t(`leads.sources.${item}`)}</option>)}</SelectField></label>
-      <Button type="submit" disabled={loading}>{t('campaignAudience.applyFilters')}</Button>
+      <label>{t('campaignAudience.search')}<TextField type="search" value={search} maxLength={120} placeholder={t('campaignAudience.searchPlaceholder')} disabled={autoSelecting} onChange={(event) => setSearch(event.target.value)} /></label>
+      <label>{t('campaignAudience.status')}<SelectField value={status} disabled={autoSelecting} onChange={(event) => setStatus(event.target.value)}><option value="">{t('campaignAudience.allStatuses')}</option>{['new','researching','ready','queued','contacting','responded','converted_to_sdr','invalid_contact','no_channel','out_of_profile','duplicate_review','no_response','paused','do_not_contact'].map((item) => <option key={item} value={item}>{t(`leadStatuses.${item}`)}</option>)}</SelectField></label>
+      <label>{t('campaignAudience.source')}<SelectField value={source} disabled={autoSelecting} onChange={(event) => setSource(event.target.value)}><option value="">{t('campaignAudience.allSources')}</option>{['manual','import','whatsapp','referral'].map((item) => <option key={item} value={item}>{t(`leads.sources.${item}`)}</option>)}</SelectField></label>
+      <Button type="submit" disabled={loading || autoSelecting}>{t('campaignAudience.applyFilters')}</Button>
     </form>
     {loading && !preview ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : preview && <>
       {preview.leads.length === 0 ? <WorkspaceState kind="empty" message={t('campaignAudience.empty')} /> : <ul className="campaign-audience-list">{preview.leads.map((lead) => {
         const checked = selectedLeadIds.has(lead.leadId)
         const unavailableAtLimit = !checked && selectedLeadIds.size + (preview.restrictedSelectedCount ?? 0) >= CAMPAIGN_AUDIENCE_MAX_LEADS
         return <li key={lead.leadId} className={lead.blockers.length ? 'is-excluded' : 'is-eligible'}>
-          <label><CheckboxField checked={checked} disabled={saving || (lead.blockers.length > 0 && !checked) || unavailableAtLimit} onChange={(event) => toggleLead(lead.leadId, event.target.checked)} /><span className="campaign-audience-lead"><strong>{lead.accountName}</strong><span>{lead.contactName ?? t('leadContacts.noPrimary')} · {lead.phone ?? t('leadContacts.noChannel')}</span><small>{t(`leadStatuses.${lead.status}`)} · {t(`leads.sources.${lead.source}`)}</small></span></label>
+          <label><CheckboxField checked={checked} disabled={saving || autoSelecting || (lead.blockers.length > 0 && !checked) || unavailableAtLimit} onChange={(event) => toggleLead(lead.leadId, event.target.checked)} /><span className="campaign-audience-lead"><strong>{lead.accountName}</strong><span>{lead.contactName ?? t('leadContacts.noPrimary')} · {lead.phone ?? t('leadContacts.noChannel')}</span><small>{t(`leadStatuses.${lead.status}`)} · {t(`leads.sources.${lead.source}`)}</small></span></label>
           {lead.blockers.length === 0 ? <span className="campaign-audience-eligible">{t('campaignAudience.eligible')}</span> : <ul>{lead.blockers.map((blocker) => <li key={blocker}>{t(`sdrReadiness.blockers.${blocker}`)}</li>)}</ul>}
         </li>
       })}</ul>}
-      <div className="sdr-preview-pagination"><Button type="button" aria-label={t('table.previous')} disabled={offset === PAGINATION_OFFSET_START || loading} onClick={() => void load(Math.max(PAGINATION_OFFSET_START, offset - CAMPAIGN_AUDIENCE_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(offset / CAMPAIGN_AUDIENCE_PAGE_SIZE) + 1} pageCount={pageCount} onPageChange={(page) => void load((page - 1) * CAMPAIGN_AUDIENCE_PAGE_SIZE)} disabled={loading} /><Button type="button" aria-label={t('table.next')} disabled={!preview.pagination.hasNextPage || loading} onClick={() => void load(offset + CAMPAIGN_AUDIENCE_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
-      <div className="campaign-audience-actions"><p className="form-hint">{t('campaignAudience.noSend')}</p><Button type="button" variant="primary" disabled={saving || loading} onClick={() => void save()}>{saving ? t('common.saving') : t('campaignAudience.save')}</Button></div>
+      <div className="sdr-preview-pagination"><Button type="button" aria-label={t('table.previous')} disabled={offset === PAGINATION_OFFSET_START || loading || autoSelecting} onClick={() => void load(Math.max(PAGINATION_OFFSET_START, offset - CAMPAIGN_AUDIENCE_PAGE_SIZE))}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(offset / CAMPAIGN_AUDIENCE_PAGE_SIZE) + 1} pageCount={pageCount} onPageChange={(page) => void load((page - 1) * CAMPAIGN_AUDIENCE_PAGE_SIZE)} disabled={loading || autoSelecting} /><Button type="button" aria-label={t('table.next')} disabled={!preview.pagination.hasNextPage || loading || autoSelecting} onClick={() => void load(offset + CAMPAIGN_AUDIENCE_PAGE_SIZE)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
+      <div className="campaign-audience-actions"><div className="campaign-audience-auto-select"><label>{t('campaignAudience.autoSelectCount')}<NumericField value={autoSelectCount} onValueChange={setAutoSelectCount} mode="integer" min={1} max={CAMPAIGN_AUDIENCE_MAX_LEADS} required aria-label={t('campaignAudience.autoSelectCount')} /></label><Button type="button" disabled={saving || loading || autoSelecting || autoSelectCount === null || autoSelectCount < 1 || autoSelectCount > CAMPAIGN_AUDIENCE_MAX_LEADS} onClick={() => void autoSelect()}>{autoSelecting ? t('campaignAudience.autoSelecting') : t('campaignAudience.autoSelect')}</Button></div><p className="form-hint">{t('campaignAudience.autoSelectHint')} {t('campaignAudience.noSend')}</p><Button type="button" variant="primary" disabled={saving || loading || autoSelecting} onClick={() => void save()}>{saving ? t('common.saving') : t('campaignAudience.save')}</Button></div>
     </>}
   </Modal>
 }

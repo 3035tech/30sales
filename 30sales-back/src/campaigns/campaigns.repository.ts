@@ -37,6 +37,15 @@ function campaignLineAccessCondition(access: LeadRepositoryAccessDto): SQL | und
     .where(and(eq(businessLineMembers.organizationId, access.organizationId), eq(businessLineMembers.businessLineId, messagingChannels.businessLineId), eq(authMember.userId, access.userId), eq(businessLines.status, 'active'))));
 }
 
+function validRecipientPhone(phone: string | null): boolean {
+  const digits = phone?.replace(/\D/g, '') ?? '';
+  return digits.length >= 8 && digits.length <= 15;
+}
+
+function resolveRecipientPhone(contactPhone: string | null, companyPhone: string | null): string | null {
+  return validRecipientPhone(contactPhone) ? contactPhone : validRecipientPhone(companyPhone) ? companyPhone : null;
+}
+
 const attributableDeliveryStateSql = sql.join(CAMPAIGN_ATTRIBUTABLE_DELIVERY_STATES.map((state) => sql`${state}`), sql`, `);
 const deliveredStateSql = sql.join(CAMPAIGN_DELIVERED_STATES.map((state) => sql`${state}`), sql`, `);
 
@@ -45,8 +54,7 @@ function audienceBlockers(candidate: { status: typeof leads.$inferSelect.status;
   if (candidate.status === LEAD_STATUS.doNotContact) blockers.push(SDR_READINESS_BLOCKER.doNotContact);
   else if (candidate.status !== expectedStatus) blockers.push(SDR_READINESS_BLOCKER.leadNotReady);
   if (!candidate.primaryContactId) blockers.push(SDR_READINESS_BLOCKER.primaryContactMissing);
-  const digits = candidate.phone?.replace(/\D/g, '') ?? '';
-  if (digits.length < 8 || digits.length > 15) blockers.push(SDR_READINESS_BLOCKER.phoneMissing);
+  if (!validRecipientPhone(candidate.phone)) blockers.push(SDR_READINESS_BLOCKER.phoneMissing);
   if (!channelReady) blockers.push(SDR_READINESS_BLOCKER.activeChannelMissing);
   if (!agentReady) blockers.push(SDR_READINESS_BLOCKER.assistantDisabled);
   if (candidate.hasConversation) blockers.push(SDR_READINESS_BLOCKER.existingConversation);
@@ -423,7 +431,7 @@ export class CampaignsRepository {
         .where(and(eq(campaignDraftAudiences.organizationId, input.organizationId), eq(campaignDraftAudiences.campaignDraftId, draft.id), eq(leads.businessLineId, draft.businessLineId)))
         .orderBy(leads.id).for('update', { of: leads });
 
-      const candidates = await transaction.select({ leadId: leads.id, status: leads.status, accountId: leads.accountId, accountName: accounts.name, primaryContactId: leadContacts.personId, personName: people.name, phone: people.phone, outreachDecision: leadContacts.outreachDecision,
+      const candidates = await transaction.select({ leadId: leads.id, status: leads.status, accountId: leads.accountId, accountName: accounts.name, companyPhone: accounts.phone, primaryContactId: leadContacts.personId, personName: people.name, phone: people.phone, outreachDecision: leadContacts.outreachDecision,
         hasConversation: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), inArray(conversations.status, SDR_ACTIVE_CONVERSATION_STATUSES))))}`,
         hasPriorCampaignOutreach: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), eq(conversations.origin, 'campaign'))))}`,
       })
@@ -432,7 +440,7 @@ export class CampaignsRepository {
         .leftJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.isPrimary, true)))
         .leftJoin(people, and(eq(people.organizationId, leadContacts.organizationId), eq(people.id, leadContacts.personId)))
         .where(and(eq(campaignDraftAudiences.organizationId, input.organizationId), eq(campaignDraftAudiences.campaignDraftId, draft.id), eq(leads.businessLineId, draft.businessLineId))).orderBy(leads.createdAt, leads.id).for('update', { of: leads });
-      if (candidates.length !== audienceCount.total || candidates.some((candidate) => audienceBlockers(candidate, true, true).length > 0)) return 'ineligible';
+      if (candidates.length !== audienceCount.total || candidates.some((candidate) => audienceBlockers({ ...candidate, phone: resolveRecipientPhone(candidate.phone, candidate.companyPhone) }, true, true).length > 0)) return 'ineligible';
 
       const now = new Date();
       const readyChannels: Array<{ id: string; displayName: string; phoneNumber: string; reservedDate: string; remaining: number }> = [];
@@ -685,18 +693,18 @@ export class CampaignsRepository {
       await transaction.select({ id: leads.id }).from(leads)
         .where(and(eq(leads.id, leadId), eq(leads.organizationId, event.organizationId), eq(leads.businessLineId, draft.businessLineId)))
         .for('update').limit(1);
-      const [candidate] = await transaction.select({ leadId: leads.id, status: leads.status, accountId: leads.accountId, opportunityId: opportunities.id, primaryContactId: leadContacts.personId, phone: people.phone, outreachDecision: leadContacts.outreachDecision,
+      const [candidate] = await transaction.select({ leadId: leads.id, status: leads.status, accountId: leads.accountId, companyPhone: accounts.phone, opportunityId: opportunities.id, primaryContactId: leadContacts.personId, phone: people.phone, outreachDecision: leadContacts.outreachDecision,
         hasConversation: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, event.organizationId), eq(conversations.personId, leadContacts.personId), or(ne(conversations.channelId, channelId), ne(conversations.externalConversationId, externalConversationId)), inArray(conversations.status, SDR_ACTIVE_CONVERSATION_STATUSES))))}`,
         hasPriorCampaignOutreach: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, event.organizationId), eq(conversations.personId, leadContacts.personId), eq(conversations.origin, 'campaign'), ne(conversations.externalConversationId, externalConversationId))))}`,
         campaignConversationReplied: sql<boolean>`${exists(transaction.select({ id: messages.id }).from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId))).where(and(eq(messages.organizationId, event.organizationId), eq(conversations.externalConversationId, externalConversationId), eq(messages.direction, 'inbound'))))}` })
-        .from(leads).leftJoin(opportunities, and(eq(opportunities.leadId, leads.id), eq(opportunities.organizationId, leads.organizationId))).leftJoin(leadContacts, and(eq(leadContacts.leadId, leads.id), eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.isPrimary, true)))
+        .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId))).leftJoin(opportunities, and(eq(opportunities.leadId, leads.id), eq(opportunities.organizationId, leads.organizationId))).leftJoin(leadContacts, and(eq(leadContacts.leadId, leads.id), eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.isPrimary, true)))
         .leftJoin(people, and(eq(people.id, leadContacts.personId), eq(people.organizationId, leads.organizationId)))
         .where(and(eq(leads.id, leadId), eq(leads.organizationId, event.organizationId), eq(leads.businessLineId, draft.businessLineId), exists(transaction.select({ leadId: campaignDraftAudiences.leadId }).from(campaignDraftAudiences).where(and(eq(campaignDraftAudiences.organizationId, event.organizationId), eq(campaignDraftAudiences.campaignDraftId, campaignDraftId), eq(campaignDraftAudiences.leadId, leads.id)))))).limit(1);
-      if (!draft || !channel?.isActive || channel.operationMode === 'inbound' || channel.businessLineId !== draft.businessLineId || !actorAuthorized || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || !assistantReady || !candidate || candidate.campaignConversationReplied || audienceBlockers(candidate, true, true, LEAD_STATUS.queued).length > 0) {
+      if (!draft || !channel?.isActive || channel.operationMode === 'inbound' || channel.businessLineId !== draft.businessLineId || !actorAuthorized || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || !assistantReady || !candidate || candidate.campaignConversationReplied || audienceBlockers({ ...candidate, phone: resolveRecipientPhone(candidate.phone, candidate.companyPhone) }, true, true, LEAD_STATUS.queued).length > 0) {
         await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.failed, lastErrorCode: CAMPAIGN_OUTREACH_REVIEW_CODE }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId)));
         return null;
       }
-      const recipientPhone = candidate.phone;
+      const recipientPhone = resolveRecipientPhone(candidate.phone, candidate.companyPhone);
       const contactId = candidate.primaryContactId;
       if (!recipientPhone || !contactId) {
         await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.failed, lastErrorCode: CAMPAIGN_OUTREACH_REVIEW_CODE }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId)));
@@ -906,14 +914,14 @@ export class CampaignsRepository {
       }
       if (!assistantReady) return 'blocked';
       const ownConversationId = `campaign:${input.campaignDraftId}:${input.leadId}`;
-      const [candidate] = await transaction.select({ status: leads.status, primaryContactId: leadContacts.personId, phone: people.phone, outreachDecision: leadContacts.outreachDecision,
+      const [candidate] = await transaction.select({ status: leads.status, primaryContactId: leadContacts.personId, phone: people.phone, companyPhone: accounts.phone, outreachDecision: leadContacts.outreachDecision,
         hasConversation: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), inArray(conversations.status, SDR_ACTIVE_CONVERSATION_STATUSES), ne(conversations.externalConversationId, ownConversationId))))}`,
         hasPriorCampaignOutreach: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), eq(conversations.origin, 'campaign'), ne(conversations.externalConversationId, ownConversationId))))}`,
         hasInboundReply: sql<boolean>`${exists(transaction.select({ id: messages.id }).from(messages).innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId))).where(and(eq(messages.organizationId, input.organizationId), eq(conversations.externalConversationId, ownConversationId), eq(messages.direction, 'inbound'))))}`,
-      }).from(leads).leftJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.isPrimary, true)))
+      }).from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId))).leftJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.isPrimary, true)))
         .leftJoin(people, and(eq(people.organizationId, leadContacts.organizationId), eq(people.id, leadContacts.personId)))
         .where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId), eq(leads.businessLineId, draft.businessLineId), eq(leads.status, LEAD_STATUS.queued), exists(transaction.select({ leadId: campaignDraftAudiences.leadId }).from(campaignDraftAudiences).where(and(eq(campaignDraftAudiences.organizationId, input.organizationId), eq(campaignDraftAudiences.campaignDraftId, input.campaignDraftId), eq(campaignDraftAudiences.leadId, leads.id)))))).limit(1);
-      if (!candidate || candidate.phone !== input.recipientPhone || candidate.hasInboundReply || audienceBlockers(candidate, true, true, LEAD_STATUS.queued).length > 0) return 'blocked';
+      if (!candidate || resolveRecipientPhone(candidate.phone, candidate.companyPhone) !== input.recipientPhone || candidate.hasInboundReply || audienceBlockers({ ...candidate, phone: resolveRecipientPhone(candidate.phone, candidate.companyPhone) }, true, true, LEAD_STATUS.queued).length > 0) return 'blocked';
       const scheduleTimeZone = profile?.timeZone ?? draft.timeZone;
       const local = getLocalCampaignDateTime(now, scheduleTimeZone);
       const channelLocal = getLocalCampaignDateTime(now, channel.dailyLimitTimeZone);
@@ -1101,9 +1109,9 @@ export class CampaignsRepository {
     if (input.query.status) conditions.push(eq(leads.status, input.query.status));
     if (input.query.source) conditions.push(eq(leads.source, input.query.source));
     const search = input.query.search.trim();
-    if (search) conditions.push(or(ilike(accounts.name, `%${search}%`), ilike(people.name, `%${search}%`), ilike(people.phone, `%${search}%`))!);
+    if (search) conditions.push(or(ilike(accounts.name, `%${search}%`), ilike(people.name, `%${search}%`), ilike(people.phone, `%${search}%`), ilike(accounts.phone, `%${search}%`))!);
     const [rows, [countRow], [agent], selectedRows] = await Promise.all([
-      database.select({ leadId: leads.id, accountName: accounts.name, source: leads.source, status: leads.status, contactName: people.name, phone: people.phone, primaryContactId: leadContacts.id, outreachDecision: leadContacts.outreachDecision,
+      database.select({ leadId: leads.id, accountName: accounts.name, source: leads.source, status: leads.status, contactName: people.name, phone: people.phone, companyPhone: accounts.phone, primaryContactId: leadContacts.id, outreachDecision: leadContacts.outreachDecision,
         hasConversation: sql<boolean>`${exists(database.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), inArray(conversations.status, SDR_ACTIVE_CONVERSATION_STATUSES))))}`,
         hasPriorCampaignOutreach: sql<boolean>`${exists(database.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), eq(conversations.origin, 'campaign'))))}`,
       }).from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
@@ -1119,8 +1127,9 @@ export class CampaignsRepository {
     const channelReady = Boolean(selectedChannels?.some((channel) => channel.active && channel.configured && channel.operationMode !== 'inbound'));
     const agentReady = await this.hasReadyOutboundAssistant(input.organizationId, draft.businessLineId, selectedChannels?.filter((channel) => channel.active && channel.configured && channel.operationMode !== 'inbound').map((channel) => channel.id) ?? [], Boolean(agent?.enabled && agent.hasPrompt));
     const audience = rows.map((lead) => {
-      const blockers = audienceBlockers(lead, channelReady, agentReady);
-      return new CampaignAudienceLeadDto(lead.leadId, lead.accountName, lead.contactName, lead.phone, lead.status, lead.source, blockers, selectedSet.has(lead.leadId));
+      const phone = resolveRecipientPhone(lead.phone, lead.companyPhone);
+      const blockers = audienceBlockers({ ...lead, phone }, channelReady, agentReady);
+      return new CampaignAudienceLeadDto(lead.leadId, lead.accountName, lead.contactName, phone, lead.status, lead.source, blockers, selectedSet.has(lead.leadId));
     });
     const eligible = audience.filter((lead) => lead.blockers.length === 0).length;
     const total = countRow?.total ?? 0;
@@ -1149,12 +1158,12 @@ export class CampaignsRepository {
       const conditions = [eq(leads.organizationId, input.organizationId), eq(leads.businessLineId, draft.businessLineId), inArray(leads.id, input.input.leadIds)];
       const accessCondition = campaignLeadAccessCondition(input.access);
       if (accessCondition) conditions.push(accessCondition);
-      const candidates = input.input.leadIds.length === 0 ? [] : await transaction.select({ leadId: leads.id, status: leads.status, primaryContactId: leadContacts.id, phone: people.phone, outreachDecision: leadContacts.outreachDecision,
+      const candidates = input.input.leadIds.length === 0 ? [] : await transaction.select({ leadId: leads.id, status: leads.status, primaryContactId: leadContacts.id, phone: people.phone, companyPhone: accounts.phone, outreachDecision: leadContacts.outreachDecision,
         hasConversation: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), inArray(conversations.status, SDR_ACTIVE_CONVERSATION_STATUSES))))}`,
         hasPriorCampaignOutreach: sql<boolean>`${exists(transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), eq(conversations.origin, 'campaign'))))}`,
-      }).from(leads).leftJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.isPrimary, true)))
+      }).from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId))).leftJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.isPrimary, true)))
         .leftJoin(people, and(eq(people.organizationId, leadContacts.organizationId), eq(people.id, leadContacts.personId))).where(and(...conditions));
-      if (candidates.length !== input.input.leadIds.length || candidates.some((lead) => audienceBlockers(lead, channelReady, agentReady).length > 0)) {
+      if (candidates.length !== input.input.leadIds.length || candidates.some((lead) => audienceBlockers({ ...lead, phone: resolveRecipientPhone(lead.phone, lead.companyPhone) }, channelReady, agentReady).length > 0)) {
         throw new ConflictException({ code: CAMPAIGN_ERROR_CODE.audienceIneligible, message: 'One or more selected leads are no longer eligible. Refresh the preview and review the exclusions.' });
       }
       const previousRows = await transaction.select({ leadId: campaignDraftAudiences.leadId, selectedByUserId: campaignDraftAudiences.selectedByUserId, createdAt: campaignDraftAudiences.createdAt }).from(campaignDraftAudiences).where(and(eq(campaignDraftAudiences.organizationId, input.organizationId), eq(campaignDraftAudiences.campaignDraftId, input.campaignDraftId)));

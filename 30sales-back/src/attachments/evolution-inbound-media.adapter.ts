@@ -136,7 +136,7 @@ export class EvolutionInboundMediaAdapter implements InboundMediaAdapter {
           continue;
         }
         const encoded = parsed.data.base64.replace(/^data:[^;,]+;base64,/i, '');
-        if (!encoded.length || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+        if (!encoded.length || !/^[A-Za-z0-9+/]+=*$/.test(encoded)) {
           this.logResponse(input, requestVariant, 'invalid', requestStartedAt, { statusCode: response.status, contentType, responseBytes: raw.byteLength,
             failureReason: encoded.length ? 'base64_invalid' : 'base64_empty', base64Length: encoded.length });
           continue;

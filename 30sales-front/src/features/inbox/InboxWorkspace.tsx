@@ -367,7 +367,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [qualAddOpen, setQualAddOpen] = useState(false)
   const [qualAddSaving, setQualAddSaving] = useState(false)
   const [qualAddError, setQualAddError] = useState('')
-  const [qualAddFactKey, setQualAddFactKey] = useState(LEAD_QUALIFICATION_FACT_KEY.need)
+  const [qualAddFactKey, setQualAddFactKey] = useState<string>(LEAD_QUALIFICATION_FACT_KEY.need)
   const [qualAddValue, setQualAddValue] = useState('')
   const [qualAddEvidence, setQualAddEvidence] = useState('')
   const openMenusRef = useRef(new Set<HTMLDetailsElement>())

@@ -47,10 +47,6 @@ type UseConversationListInput = {
   initialSearch: string
   initialConversationId: string
   globalBusinessLineId: string
-  /**
-   * selectedId is owned by the parent; the hook reads it via ref and updates it via this setter.
-   */
-  selectedId: string
   setSelectedId: React.Dispatch<React.SetStateAction<string>>
   /**
    * Called when a real-time update arrives so the parent can propagate it upward.
@@ -75,11 +71,11 @@ type UseConversationListInput = {
   /**
    * Ref to the conversation items container for scroll reset on filter change.
    */
-  conversationItemsRef: React.RefObject<HTMLDivElement>
+  conversationItemsRef: React.RefObject<HTMLDivElement | null>
   /**
    * Ref to the load-more sentinel element for intersection observer.
    */
-  loadMoreConversationsRef: React.RefObject<HTMLDivElement>
+  loadMoreConversationsRef: React.RefObject<HTMLDivElement | null>
   /**
    * Setter for presenceState (owned by parent since it's also shown in the thread header).
    */
@@ -152,7 +148,6 @@ export function useConversationList({
   initialSearch,
   initialConversationId,
   globalBusinessLineId,
-  selectedId,
   setSelectedId,
   onRealtimeUpdate,
   refreshMessagesRef,

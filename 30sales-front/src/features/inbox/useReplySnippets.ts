@@ -6,7 +6,6 @@ import {
   INBOX_REPLY_SNIPPET_ERROR_CODE,
   type InboxReplySnippetDto,
 } from '../../lib/api'
-import { z } from 'zod'
 
 export type UseReplySnippetsReturn = {
   replySnippets: InboxReplySnippetDto[]
@@ -31,7 +30,7 @@ export type UseReplySnippetsReturn = {
   setReplySnippetForm: React.Dispatch<React.SetStateAction<{ title: string; category: InboxReplySnippetDto['category']; bodyText: string }>>
   quickRepliesOpen: boolean
   setQuickRepliesOpen: React.Dispatch<React.SetStateAction<boolean>>
-  quickRepliesContainerRef: React.RefObject<HTMLDivElement>
+  quickRepliesContainerRef: React.RefObject<HTMLDivElement | null>
   quickRepliesKeyboardOpenRef: React.MutableRefObject<boolean>
   insertQuickReply: (reply: string) => void
   openReplySnippetEditor: (snippet?: InboxReplySnippetDto | null) => void

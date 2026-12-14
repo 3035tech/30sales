@@ -30,7 +30,7 @@
 .data-table-footer-pagination { justify-content: flex-end; }
 .data-table-footer-pagination .data-table-page-label { margin-right: auto; }
 .data-table-mobile-sort { display: none; }
-@media(max-width:600px) {
+@media(max-width:640px) {
   .data-table-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; padding: 12px; }
   .data-table-filters > * { min-width: 0; max-width: 100%; }
   .data-table-filters > .lead-search,.data-table-filters > .account-search,.data-table-filters > .channel-search { grid-column: 1/-1; }

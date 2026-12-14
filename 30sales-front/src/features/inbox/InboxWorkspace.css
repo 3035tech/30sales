@@ -1,12 +1,19 @@
 :root {
   --inbox-avatar-bg: #edf2fa;
-  --inbox-avatar-color: var(--inbox-avatar-color);
+  --inbox-avatar-color: var(--app-muted, #64748b);
   --inbox-messages-bg: #f8f9fb;
   --inbox-outbound-bg: #eef5ff;
   --inbox-internal-bg: #fff7e8;
   --inbox-ai-note-bg: #f0f6ff;
   --inbox-contact-avatar-bg: #e5eef9;
   --inbox-contact-avatar-color: #315782;
+  --inbox-icon-color: #526176;
+  --inbox-icon-border: #dbe4ec;
+  --inbox-icon-hover-border: #b9c9d9;
+  --inbox-icon-hover-bg: #f5f8fb;
+  --inbox-icon-hover-color: #26384d;
+  --inbox-action-hover-bg: #eef3f8;
+  --inbox-action-active-color: #244a82;
 }
 
 .inbox-page { display: grid; gap: 20px; min-height: 0; }
@@ -34,8 +41,8 @@
 .inbox-control-actions .ui-button-primary:hover:not(:disabled) { border-color:var(--brand-action-hover); background:var(--brand-action-hover); color:#fff; }
 .inbox-control-actions .ui-button-quiet { border-color:transparent; background:transparent; color:var(--ui-control-text); box-shadow:none; }
 .inbox-control-actions .ui-button-quiet:hover:not(:disabled) { border-color:transparent; background:var(--app-subtle,#f1f5f9); color:var(--ui-control-text); box-shadow:none; }
-.inbox-control-actions .inbox-icon-action { display:grid; flex:0 0 34px; width:34px; min-height:34px; place-items:center; padding:0; border-color:#dbe4ec; border-radius:8px; background:#fff; color:#526176; }
-.inbox-control-actions .inbox-icon-action:hover:not(:disabled) { border-color:#b9c9d9; background:#f5f8fb; color:#26384d; }
+.inbox-control-actions .inbox-icon-action { display:grid; flex:0 0 34px; width:34px; min-height:34px; place-items:center; padding:0; border-color:var(--inbox-icon-border); border-radius:8px; background:#fff; color:var(--inbox-icon-color); }
+.inbox-control-actions .inbox-icon-action:hover:not(:disabled) { border-color:var(--inbox-icon-hover-border); background:var(--inbox-icon-hover-bg); color:var(--inbox-icon-hover-color); }
 .inbox-control-actions .inbox-icon-action:focus-visible { outline:2px solid var(--ui-focus-ring,#2563eb); outline-offset:2px; }
 .inbox-control-actions .inbox-icon-action-pause { border-color:#f1d29a; background:#fffbeb; color:#a16207; }
 .inbox-control-actions .inbox-icon-action-pause:hover:not(:disabled) { border-color:#d9a441; background:#fef3c7; color:#854d0e; }
@@ -432,8 +439,8 @@
 .inbox-message:has(.inbox-message-action-menu[open]) { z-index:6; }
 .inbox-message-actions>button,.inbox-message-actions summary { min-width:32px; min-height:32px; justify-content:center; padding:5px; border:0; background:transparent; }
 .inbox-message-actions>button svg { width:16px; height:16px; }
-.inbox-message-actions .inbox-message-reaction-menu>summary,.inbox-message-actions .inbox-message-action-menu>summary { width:32px; height:32px; min-height:32px; padding:0; border-radius:8px; color:#526273; }
-.inbox-message-actions .inbox-message-reaction-menu>summary:hover,.inbox-message-actions .inbox-message-action-menu>summary:hover,.inbox-message-actions .inbox-message-reaction-menu[open]>summary,.inbox-message-actions .inbox-message-action-menu[open]>summary { background:#eef3f8; color:#244a82; }
+.inbox-message-actions .inbox-message-reaction-menu>summary,.inbox-message-actions .inbox-message-action-menu>summary { width:32px; height:32px; min-height:32px; padding:0; border-radius:8px; color:var(--inbox-icon-color); }
+.inbox-message-actions .inbox-message-reaction-menu>summary:hover,.inbox-message-actions .inbox-message-action-menu>summary:hover,.inbox-message-actions .inbox-message-reaction-menu[open]>summary,.inbox-message-actions .inbox-message-action-menu[open]>summary { background:var(--inbox-action-hover-bg); color:var(--inbox-action-active-color); }
 .inbox-message-reaction-menu>.inbox-message-reaction-picker { z-index:7; }
 .inbox-message-reaction-picker>button:focus-visible { outline:2px solid var(--ui-focus-ring,#2563eb); outline-offset:1px; }
 .inbox-message[data-selected="true"] { outline:2px solid var(--ui-focus-ring,#2563eb); outline-offset:2px; }
@@ -907,4 +914,4 @@
 .inbox-quick-snippet-list article strong, .inbox-quick-snippet-list article small { display: block; }
 .inbox-quick-snippet-list article small { margin-top: 3px; color: #64748b; }
 .inbox-quick-snippet-list article p { margin: 7px 0 0; color: #475569; white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 600px) { .inbox-quick-snippet-list article { flex-direction: column; } .inbox-quick-snippet-list article .inbox-quick-snippet-actions { width: 100%; } }
+@media (max-width: 640px) { .inbox-quick-snippet-list article { flex-direction: column; } .inbox-quick-snippet-list article .inbox-quick-snippet-actions { width: 100%; } }

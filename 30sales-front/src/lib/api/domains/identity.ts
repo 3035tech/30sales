@@ -6,6 +6,7 @@ import { memberSchema, invitationSchema, platformInvitationCancellationSchema, p
 import { apiAuthFetch } from '../client';
 import { PLATFORM_ORGANIZATION_API_PATH, PLATFORM_ORGANIZATION_CONTEXT_STORAGE_KEY } from '../../authorizationConstants';
 import { ApiError, request } from '../request';
+import { buildQueryString } from '../buildQueryString';
 
 const authClient = createAuthClient({ baseURL: import.meta.env.VITE_API_URL ?? '', fetchOptions: { customFetchImpl: apiAuthFetch }, plugins: [organizationClient({ ac: access, roles }), twoFactorClient({ onTwoFactorRedirect: () => { window.location.hash = '/two-factor' } })] });
 
@@ -16,9 +17,7 @@ function authError(result: { error?: { message?: string } | null }): { message: 
 export const teamApi = {
     async listInvitationRecords(input: { organizationId: string; search?: string; limit: number; offset: number }): Promise<{ data: TeamInvitationDto[] | null; error: { message: string } | null; pagination: { limit: number; offset: number; total: number; hasNextPage: boolean } | null }> {
       try {
-        const query = new URLSearchParams({ limit: String(input.limit), offset: String(input.offset) });
-        if (input.search) query.set('search', input.search);
-        const result = await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/invitations?${query.toString()}`, platformOrganizationInvitationsSchema);
+        const result = await request(`${PLATFORM_ORGANIZATION_API_PATH}/${encodeURIComponent(input.organizationId)}/invitations${buildQueryString({ limit: input.limit, offset: input.offset, search: input.search })}`, platformOrganizationInvitationsSchema);
         return { data: result.data, error: null, pagination: result.pagination };
       } catch (error) {
         return { data: null, error: { message: error instanceof Error ? error.message : 'The invitations could not be loaded.' }, pagination: null };

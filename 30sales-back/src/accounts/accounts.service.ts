@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { ACCOUNT_CONTACT_ERROR_CODE, ACCOUNT_CONTACT_RESULT, ACCOUNT_PROFILE_ERROR_CODE, ACCOUNT_SEGMENT_ERROR_CODE, ACCOUNT_SEGMENT_RESULT } from './accounts.constants';
 import { AccountContactMutationRepositoryDto, AccountContactsRepositoryDto, AccountContactPageDto, AccountPageDto, AccountProfileRepositoryUpdateDto, AccountSegmentRepositoryAssignDto, AccountSegmentRepositoryCreateDto, AccountsRepositoryListDto, AssignAccountSegmentDto, CreateAccountSegmentDto, ListAccountContactsQueryDto, ListAccountsQueryDto, UpdateAccountProfileDto } from './accounts.dto';
 import { AccountsRepository } from './accounts.repository';

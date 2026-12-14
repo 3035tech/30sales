@@ -2,10 +2,10 @@ import { Tabs } from '../components/ui/TabList'
 import { PaginationPages } from '../components/ui/PaginationPages'
 import { Button, CalendarField, IconButton, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowDownLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Plus } from 'lucide-react'
+import { ArrowDown, ArrowDownLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
-import { api, type HandoffDto, type LeadDto } from '../lib/api'
+import { api, type HandoffDto, type LeadDto, type MessageDto } from '../lib/api'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
@@ -20,7 +20,7 @@ const readinessFields = ['decisionMaker', 'customerVolume', 'billingProcess', 'p
 type ReadinessField = typeof readinessFields[number]
 function lines(value: string) { return value.split('\n').map((item) => item.trim()).filter(Boolean) }
 
-export function HandoffsWorkspace() {
+export function HandoffsWorkspace({ onOpenInbox }: { onOpenInbox?: (conversationId: string) => void } = {}) {
   const { t, i18n } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const handoffId = searchParams.get('handoffId') ?? undefined
@@ -56,6 +56,8 @@ export function HandoffsWorkspace() {
   const [nextStepAt, setNextStepAt] = useState('')
   const [returningId, setReturningId] = useState('')
   const [expandedHandoffId, setExpandedHandoffId] = useState<string | null>(null)
+  const [conversationMessages, setConversationMessages] = useState<Record<string, MessageDto[]>>({})
+  const loadedConversationsRef = useRef(new Set<string>())
   const [returnReason, setReturnReason] = useState('')
   const [returnNextStep, setReturnNextStep] = useState('')
   const [returnDueAt, setReturnDueAt] = useState('')
@@ -84,6 +86,20 @@ export function HandoffsWorkspace() {
       .catch(() => { if (active) setLeadOptionsState('error') })
     return () => { active = false }
   }, [businessLineId])
+
+  useEffect(() => {
+    if (!expandedHandoffId) return
+    const handoff = handoffs.find((h) => h.id === expandedHandoffId)
+    const conversationId = handoff?.conversationId
+    if (!conversationId) return
+    if (loadedConversationsRef.current.has(expandedHandoffId)) return
+    loadedConversationsRef.current.add(expandedHandoffId)
+    let active = true
+    api.inbox.messages(conversationId, { limit: 50 })
+      .then((msgs) => { if (active) setConversationMessages((current) => ({ ...current, [expandedHandoffId]: msgs.filter((m) => !m.isHiddenForUser && m.direction !== 'internal').slice(-5) })) })
+      .catch(() => { if (active) loadedConversationsRef.current.delete(expandedHandoffId) })
+    return () => { active = false }
+  }, [expandedHandoffId, handoffs])
 
   const create = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -125,7 +141,7 @@ export function HandoffsWorkspace() {
   }
 
   return <section className="leads-page handoffs-page">
-    <header className="leads-heading"><div><p className="eyebrow">{t('handoffs.eyebrow')}</p><h2>{t('handoffs.title')}</h2><p className="muted">{t('handoffs.description')}</p></div><div className="handoff-header-actions"><Button type="button" className="primary" onClick={() => setCreateFormOpen(true)}><Plus size={16} />{t('handoffs.new')}</Button><Button type="button" className="refresh" onClick={() => void refresh()} aria-label={t('handoffs.refresh')}><RefreshCw size={16} /></Button></div></header>
+    <header className="leads-heading"><div><p className="eyebrow">{t('handoffs.eyebrow')}</p><h2>{t('handoffs.title')}</h2><p className="muted">{t('handoffs.description')}</p></div><div className="handoff-header-actions"><Button type="button" variant="primary" onClick={() => setCreateFormOpen(true)}><Plus size={16} />{t('handoffs.new')}</Button><Button type="button" className="refresh" onClick={() => void refresh()} aria-label={t('handoffs.refresh')}><RefreshCw size={16} /></Button></div></header>
     <Modal open={createFormOpen} onOpenChange={setCreateFormOpen} title={t('handoffs.new')} description={t('handoffs.newHint')} closeLabel={t('common.close')} className="handoff-create-modal">
     <form id="new-handoff-form" className="handoff-form" onSubmit={create}>
       <div className="handoff-fields">
@@ -140,7 +156,7 @@ export function HandoffsWorkspace() {
         <hr className="handoff-divider" aria-hidden="true" />
         <label>{t('handoffs.nextStep')}<TextField value={nextStep} onChange={(event) => setNextStep(event.target.value)} minLength={3} maxLength={500} required /></label>
         <label>{t('handoffs.nextStepAt')}<CalendarField mode="datetime-local" value={nextStepAt} onValueChange={(value) => setNextStepAt(value)} required /></label>
-        <Button className="primary" disabled={saving || !leads.length}>{saving ? t('common.saving') : t('handoffs.send')}</Button>
+        <Button variant="primary" disabled={saving || !leads.length}>{saving ? t('common.saving') : t('handoffs.send')}</Button>
       </div>
     </form>
     </Modal>
@@ -163,6 +179,11 @@ export function HandoffsWorkspace() {
           <div><strong>{t('handoffs.reason')}</strong><p>{handoff.reason}</p></div><div><strong>{t('handoffs.evidence')}</strong><p>{handoff.evidence}</p></div>
           <div><strong>{t('handoffs.confirmedFacts')}</strong>{handoff.confirmedFacts.length ? <ul>{handoff.confirmedFacts.map((fact) => <li key={fact}>{fact}</li>)}</ul> : <p>{t('handoffs.noneRecorded')}</p>}</div>
           <div><strong>{t('handoffs.unknowns')}</strong>{handoff.unknowns.length ? <ul>{handoff.unknowns.map((item) => <li key={item}>{item}</li>)}</ul> : <p>{t('handoffs.noneRecorded')}</p>}</div>
+          {handoff.conversationId && conversationMessages[handoff.id] !== undefined && <div className="handoff-conversation-preview">
+            <strong>{t('handoffs.conversationPreview')}</strong>
+            <ul className="handoff-preview-messages">{conversationMessages[handoff.id].map((msg) => <li key={msg.id} className={`handoff-preview-msg handoff-preview-msg--${msg.direction}`}><span className="handoff-preview-actor">{msg.actorName ?? handoff.contactName ?? ''}</span><span className="handoff-preview-body">{msg.bodyText ?? t('handoffs.mediaMessage')}</span></li>)}</ul>
+            {onOpenInbox && <Button type="button" className="handoff-open-conversation" onClick={() => onOpenInbox(handoff.conversationId!)}><ExternalLink size={13} aria-hidden="true" />{t('handoffs.viewFullConversation')}</Button>}
+          </div>}
         </div>
         {handoff.acceptedAt && <div className="handoff-response-clock"><strong>{handoff.firstActivityAt ? t('handoffTiming.firstActivity') : t('handoffTiming.waitingForActivity')}</strong><span>{handoff.firstActivityAt ? t('handoffTiming.firstActivityElapsed', { duration: elapsed(handoff.acceptedAt, handoff.firstActivityAt) }) : t('handoffTiming.waitingElapsed', { duration: elapsed(handoff.acceptedAt) })}</span><small>{t('handoffTiming.acceptedAt', { date: dateLabel(handoff.acceptedAt) })}</small></div>}
         <div className="handoff-card-foot"><span>{t('handoffs.requestedBy', { name: handoff.requestedByName })}{handoff.closerName ? ` · ${t('handoffs.closer', { name: handoff.closerName })}` : ''}</span>
@@ -174,7 +195,7 @@ export function HandoffsWorkspace() {
           <label>{t('handoffs.returnReason')}<TextareaField value={returnReason} onChange={(event) => setReturnReason(event.target.value)} minLength={3} maxLength={1000} required /></label>
           <label>{t('handoffs.returnAction')}<TextField value={returnNextStep} onChange={(event) => setReturnNextStep(event.target.value)} minLength={3} maxLength={500} required /></label>
           <label>{t('handoffs.returnDueAt')}<CalendarField mode="datetime-local" value={returnDueAt} onValueChange={(value) => setReturnDueAt(value)} required /></label>
-          <Button className="primary" disabled={saving}>{saving ? t('common.saving') : t('handoffs.confirmReturn')}<ArrowRight size={15} /></Button>
+          <Button variant="primary" disabled={saving}>{saving ? t('common.saving') : t('handoffs.confirmReturn')}<ArrowRight size={15} /></Button>
         </form>}
       </article>)}
     </div>

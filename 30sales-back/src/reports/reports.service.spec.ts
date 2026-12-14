@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
-import type { TenantAccessService } from '../leads/tenant-access.service';
+import type { TenantAccessService } from '../common/tenant-access.service';
 import { AiUsageReportDto, FunnelReportQueryDto, FunnelReportRepositoryQueryDto } from './reports.dto';
 import type { ReportsRepository } from './reports.repository';
 import { ReportsService } from './reports.service';

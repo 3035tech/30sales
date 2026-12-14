@@ -185,7 +185,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
     </>} />
     <Modal open={segmentModalOpen} onOpenChange={setSegmentModalOpen} title={t('accounts.manageSegments')} description={t('accounts.segmentHelp')} closeLabel={t('common.close')}>
       {segmentError && <WorkspaceState kind="error" compact message={segmentError} />}
-      <form className="account-segment-form" onSubmit={(event) => void saveSegment(event)}><label>{t('accounts.newSegment')}<TextField value={segmentDraft} onChange={(event) => setSegmentDraft(event.target.value)} minLength={2} maxLength={80} required /></label><Button className="primary" disabled={savingSegment || segmentDraft.trim().length < 2}>{savingSegment ? t('common.saving') : t('accounts.addSegment')}</Button></form>
+      <form className="account-segment-form" onSubmit={(event) => void saveSegment(event)}><label>{t('accounts.newSegment')}<TextField value={segmentDraft} onChange={(event) => setSegmentDraft(event.target.value)} minLength={2} maxLength={80} required /></label><Button variant="primary" disabled={savingSegment || segmentDraft.trim().length < 2}>{savingSegment ? t('common.saving') : t('accounts.addSegment')}</Button></form>
       <ul className="account-segment-list">{segments.map((segment) => <li key={segment.id}>{segment.name}</li>)}</ul>
     </Modal>
     <Modal open={profileAccount !== null} onOpenChange={(open) => { if (!open) setProfileAccount(null) }} title={t('accountProfileFields.editProfile')} description={profileAccount?.name ?? ''} closeLabel={t('common.close')} className="account-profile-modal">
@@ -208,7 +208,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
           <label>{t('accountAddressFields.state')}<TextField value={profileAddressState} onChange={(event) => setProfileAddressState(event.target.value)} maxLength={120} /></label>
           <label>{t('accountAddressFields.country')}<TextField value={profileAddressCountry} onChange={(event) => setProfileAddressCountry(event.target.value)} maxLength={120} /></label>
         </div></fieldset>
-        <div className="account-profile-actions"><Button type="button" onClick={() => setProfileAccount(null)}>{t('common.cancel')}</Button><Button className="primary" disabled={profileSaving}>{profileSaving ? t('common.saving') : t('accountProfileFields.saveProfile')}</Button></div>
+        <div className="account-profile-actions"><Button type="button" onClick={() => setProfileAccount(null)}>{t('common.cancel')}</Button><Button variant="primary" disabled={profileSaving}>{profileSaving ? t('common.saving') : t('accountProfileFields.saveProfile')}</Button></div>
       </form>
     </Modal>
     <Modal open={contactsAccount !== null} onOpenChange={(open) => { if (!open) { setContactsAccount(null); setAccountContacts(null); setAccountContactsError(''); setContactToUnlink(null) } }} title={t('accountContacts.title')} description={contactsAccount?.name ?? ''} closeLabel={t('common.close')} className="account-contacts-modal">

@@ -1,4 +1,4 @@
-import { Button, CalendarField, CheckboxField, IconButton, SelectField, TextField, TextareaField } from '../../components/ui/FormControls'
+import { Button, CalendarField, CheckboxField, FormField, IconButton, SelectField, TextField, TextareaField } from '../../components/ui/FormControls'
 import { InboxConversationAvatar, InboxInlineMessageMeta, InboxLinkPreview, InboxMessageBody, InboxPollCard, InboxTranscript, extractFirstUrl, getGroupClass, getGroupConversationName } from './MessagePresentation'
 import { formatAudioTime, InboxAudioPlayer, InboxMediaAttachment } from './MessageMedia'
 import { PhoneField } from '../../components/ui/PhoneField'
@@ -6,8 +6,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { ArrowLeft, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Pencil, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
-import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_REPLY_SNIPPET_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type ConversationDto, type InboxReplySnippetDto, type MessageAttachmentDto, type MessageDto } from '../../lib/api'
+import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_REPLY_SNIPPET_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type ConversationDto, type InboxReplySnippetDto, type MessageAttachmentDto, type MessageDto, type QualificationFactDto } from '../../lib/api'
+import { LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_KEYS, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE } from '../../lib/leadQualificationConstants'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
+import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../../components/ui/SystemAlert'
 import { businessMinutesBetween } from '../../lib/businessTime'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Modal } from '../../components/ui/Modal'
@@ -75,12 +77,13 @@ type InboxWorkspaceProps = {
   initialSearch?: string
   initialConversationId?: string
   onConversationRead?: () => void
+  onRealtimeUpdate?: () => void
   isPlatformOrganizationContext?: boolean
   businessLines: BusinessLineDto[]
   currentUserId: string
 }
 
-export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, isPlatformOrganizationContext = false, businessLines, currentUserId }: InboxWorkspaceProps) {
+export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, onRealtimeUpdate, isPlatformOrganizationContext = false, businessLines, currentUserId }: InboxWorkspaceProps) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const globalBusinessLineId = searchParams.get('businessLineId') ?? ''
@@ -136,6 +139,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([])
   const [bulkDeletingMessages, setBulkDeletingMessages] = useState(false)
   const [pendingHideAction, setPendingHideAction] = useState<{ kind: 'single'; message: MessageDto } | { kind: 'selected' } | null>(null)
+  const [pendingConversationControl, setPendingConversationControl] = useState<'release' | 'resolve' | null>(null)
   const [forwardSource, setForwardSource] = useState<MessageDto | null>(null)
   const [forwardTargetId, setForwardTargetId] = useState('')
   const [forwardingMessage, setForwardingMessage] = useState(false)
@@ -177,8 +181,16 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const messageDraftRef = useRef<HTMLTextAreaElement>(null)
   const draftsByConversationRef = useRef<Map<string, string>>(new Map())
   const messageDraftLiveRef = useRef('')
+  const quickRepliesKeyboardOpenRef = useRef(false)
+  const resolveSnippetVars = (text: string) =>
+    text
+      .replace(/\{\{nome\}\}/gi, selected?.personName ?? '{{nome}}')
+      .replace(/\{\{name\}\}/gi, selected?.personName ?? '{{name}}')
+      .replace(/\{\{empresa\}\}/gi, selected?.accountName ?? '{{empresa}}')
+      .replace(/\{\{company\}\}/gi, selected?.accountName ?? '{{company}}')
   const insertQuickReply = (reply: string) => {
-    const nextDraft = [messageDraftLiveRef.current.trimEnd(), reply].filter(Boolean).join(messageDraftLiveRef.current.trim() ? '\n\n' : '')
+    const resolved = resolveSnippetVars(reply)
+    const nextDraft = [messageDraftLiveRef.current.trimEnd(), resolved].filter(Boolean).join(messageDraftLiveRef.current.trim() ? '\n\n' : '')
     messageDraftLiveRef.current = nextDraft
     setMessageDraft(nextDraft)
     if (selectedId) draftsByConversationRef.current.set(selectedId, nextDraft)
@@ -239,6 +251,13 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     document.addEventListener('pointerdown', closeOnOutsidePointer)
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
   }, [quickRepliesOpen])
+  useEffect(() => {
+    if (!quickRepliesOpen || !quickRepliesKeyboardOpenRef.current) return
+    quickRepliesKeyboardOpenRef.current = false
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>('#inbox-quick-reply-options button')?.focus()
+    })
+  }, [quickRepliesOpen])
   const [tagFilter, setTagFilter] = useState('')
   const [tagDraft, setTagDraft] = useState('')
   const [tagColor, setTagColor] = useState('#dbeafe')
@@ -264,6 +283,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [assignees, setAssignees] = useState<Array<{ id: string; name: string; role: string }>>([])
   const [assigneeTarget, setAssigneeTarget] = useState('')
   const [controlling, setControlling] = useState(false)
+  const [controlError, setControlError] = useState('')
   const [channelFilter, setChannelFilter] = useState('')
   const [businessLineFilter, setBusinessLineFilter] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch.trim())
@@ -340,6 +360,17 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [followUpSummaryError, setFollowUpSummaryError] = useState(false)
   const [followUpSaving, setFollowUpSaving] = useState(false)
   const [followUpError, setFollowUpError] = useState('')
+  const [qualPanelOpen, setQualPanelOpen] = useState(false)
+  const [qualLeadId, setQualLeadId] = useState('')
+  const [qualFacts, setQualFacts] = useState<QualificationFactDto[] | null>(null)
+  const [qualLoading, setQualLoading] = useState(false)
+  const [qualAddOpen, setQualAddOpen] = useState(false)
+  const [qualAddSaving, setQualAddSaving] = useState(false)
+  const [qualAddError, setQualAddError] = useState('')
+  const [qualAddFactKey, setQualAddFactKey] = useState(LEAD_QUALIFICATION_FACT_KEY.need)
+  const [qualAddValue, setQualAddValue] = useState('')
+  const [qualAddEvidence, setQualAddEvidence] = useState('')
+  const openMenusRef = useRef(new Set<HTMLDetailsElement>())
   const refreshSequence = useRef(0)
   const readCursorKey = useRef('')
   const skipUnreadAutoSelect = useRef(false)
@@ -351,27 +382,40 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   unreadOnlyRef.current = unreadOnly
   const onConversationReadRef = useRef(onConversationRead)
   onConversationReadRef.current = onConversationRead
+  const onRealtimeUpdateRef = useRef(onRealtimeUpdate)
+  onRealtimeUpdateRef.current = onRealtimeUpdate
   messageDraftLiveRef.current = messageDraft
+  const filtersRef = useRef({ conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort })
+  filtersRef.current = { conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort }
 
   useEffect(() => {
+    const handleMenuToggle = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof HTMLDetailsElement)) return
+      const cls = target.className
+      if (!cls.includes('inbox-message-action-menu') && !cls.includes('inbox-message-reaction-menu') && !cls.includes('inbox-composer-emoji-picker')) return
+      if (target.open) openMenusRef.current.add(target)
+      else openMenusRef.current.delete(target)
+    }
     const closeMenusOutside = (event: PointerEvent) => {
+      if (openMenusRef.current.size === 0) return
       const target = event.target
       if (!(target instanceof Node)) return
-      document.querySelectorAll<HTMLDetailsElement>('.inbox-message-action-menu[open], .inbox-message-reaction-menu[open], .inbox-composer-emoji-picker[open]').forEach((menu) => {
+      openMenusRef.current.forEach((menu) => {
         if (!menu.contains(target)) menu.open = false
       })
     }
     const closeMenusOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      const openMenus = document.querySelectorAll<HTMLDetailsElement>('.inbox-message-action-menu[open], .inbox-message-reaction-menu[open], .inbox-composer-emoji-picker[open]')
-      if (openMenus.length === 0) return
-      openMenus.forEach((menu) => { menu.open = false })
+      if (event.key !== 'Escape' || openMenusRef.current.size === 0) return
+      openMenusRef.current.forEach((menu) => { menu.open = false })
       event.preventDefault()
       event.stopPropagation()
     }
+    document.addEventListener('toggle', handleMenuToggle, true)
     document.addEventListener('pointerdown', closeMenusOutside)
     document.addEventListener('keydown', closeMenusOnEscape, true)
     return () => {
+      document.removeEventListener('toggle', handleMenuToggle, true)
       document.removeEventListener('pointerdown', closeMenusOutside)
       document.removeEventListener('keydown', closeMenusOnEscape, true)
     }
@@ -413,6 +457,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setLoadingMoreConversations(false)
     setLoadMoreConversationsError(false)
     if (!quiet) { setLoading(true); setError('') }
+    const { conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort } = filtersRef.current
     try {
       const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, sort: conversationSort, limit: pageSize, offset: 0 })
       if (sequence !== refreshSequence.current) return
@@ -443,7 +488,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     } finally {
       if (sequence === refreshSequence.current) setLoading(false)
     }
-  }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort, t])
+  }, [t])
   refreshRef.current = refresh
 
   const loadMoreConversations = useCallback(async (retry = false) => {
@@ -453,6 +498,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     loadMoreRequestRef.current = true
     setLoadMoreConversationsError(false)
     setLoadingMoreConversations(true)
+    const { conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort } = filtersRef.current
     try {
       const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, sort: conversationSort, limit: pageSize, offset: nextOffset })
       if (sequence !== refreshSequence.current) return
@@ -472,7 +518,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         setLoadingMoreConversations(false)
       }
     }
-  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations, conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort, t])
+  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations])
 
   useEffect(() => {
     const sentinel = loadMoreConversationsRef.current
@@ -490,6 +536,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   useEffect(() => { api.inbox.assignees().then(setAssignees).catch(() => setAssignees([])) }, [])
   useEffect(() => { if (conversationItemsRef.current) conversationItemsRef.current.scrollTop = 0 }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort])
   useEffect(() => { void refresh() }, [refresh])
+  const filtersMountedRef = useRef(false)
+  useEffect(() => {
+    if (!filtersMountedRef.current) { filtersMountedRef.current = true; return }
+    void refresh()
+  }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort, refresh])
   useEffect(() => { isAtBottomRef.current = true; setShowScrollButton(false); setScrollAwayCount(0); prevMessageCountRef.current = 0; messageScrollRestoreKeyRef.current = '' }, [selectedId, messageSearch])
   useEffect(() => {
     const id = selectedId
@@ -576,6 +627,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     let stream: EventSource | null = null
     const refreshOnConnect = () => {
       if (document.visibilityState !== 'visible') return
+      onRealtimeUpdateRef.current?.()
       void refreshRef.current(true)
       refreshMessagesRef.current()
     }
@@ -586,6 +638,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     }, INBOX_REALTIME_REFRESH_INTERVAL_MS)
     const refreshOnConversationUpdate = (event: Event) => {
       if (document.visibilityState !== 'visible') return
+      onRealtimeUpdateRef.current?.()
       void refreshRef.current(true)
       try {
         if (!(event instanceof MessageEvent) || typeof event.data !== 'string') return
@@ -645,7 +698,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       refreshAfterConversationRead(selectedId)
     }).catch(() => {
       if (readCursorKey.current === cursor) readCursorKey.current = ''
-      if (selectedIdRef.current === selectedId) setError(t('inbox.readFailed'))
+      if (selectedIdRef.current === selectedId) notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('inbox.readFailed'))
     })
   }
   useEffect(() => {
@@ -730,10 +783,45 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const canAddNote = canManageSelected
   const canEditTags = canManageSelected
   useEffect(() => { if (selected) setAssigneeTarget(selected.ownerUserId ?? assignees[0]?.id ?? '') }, [selected?.id, selected?.ownerUserId, assignees])
+  useEffect(() => { setQualPanelOpen(false); setQualLeadId(''); setQualFacts(null); setQualAddOpen(false); setQualAddFactKey(LEAD_QUALIFICATION_FACT_KEY.need); setQualAddValue(''); setQualAddEvidence(''); setQualAddError('') }, [selectedId])
+  useEffect(() => {
+    if (!qualPanelOpen || qualLeadId || !selected?.accountName) return
+    let active = true
+    api.leads.listPage({ search: selected.accountName, limit: 10 })
+      .then((result) => {
+        if (!active) return
+        const match = result.data.find((lead) => lead.accountName.toLowerCase() === selected.accountName!.toLowerCase())
+        if (match) setQualLeadId(match.id)
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [qualPanelOpen, qualLeadId, selectedId, selected?.accountName])
+  useEffect(() => {
+    if (!qualLeadId) return
+    let active = true
+    setQualLoading(true)
+    setQualFacts(null)
+    api.leads.qualificationFacts(qualLeadId, { limit: 25 })
+      .then((result) => { if (active) setQualFacts(result.data) })
+      .catch(() => { if (active) setQualFacts([]) })
+      .finally(() => { if (active) setQualLoading(false) })
+    return () => { active = false }
+  }, [qualLeadId])
+  const addInlineQualFact = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!qualLeadId || !qualAddValue.trim() || !qualAddEvidence.trim()) return
+    setQualAddSaving(true); setQualAddError('')
+    try {
+      const created = await api.leads.addQualificationFact(qualLeadId, { factKey: qualAddFactKey, value: qualAddValue.trim(), state: LEAD_QUALIFICATION_FACT_STATE.confirmed, source: LEAD_QUALIFICATION_FACT_SOURCE.manual, evidence: qualAddEvidence.trim() })
+      setQualFacts((current) => current ? [created, ...current] : [created])
+      setQualAddOpen(false); setQualAddFactKey(LEAD_QUALIFICATION_FACT_KEY.need); setQualAddValue(''); setQualAddEvidence('')
+    } catch { setQualAddError(t('leadQualification.saveFailed')) }
+    finally { setQualAddSaving(false) }
+  }
   const controlConversation = async (action: 'claim' | 'release' | 'assistant' | 'pause' | 'assign' | 'resolve' | 'reopen' | 'restoreReplyAssessment') => {
     if (!selected) return
     setControlling(true)
-    setError('')
+    setControlError('')
     try {
       if (action === 'claim') await api.inbox.claim(selected.id)
       else if (action === 'release') await api.inbox.release(selected.id)
@@ -745,9 +833,9 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         await refresh(true)
-        setError(t('inbox.controlConflict'))
+        notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('inbox.controlConflict'))
       } else {
-        setError(caught instanceof ApiError && caught.code === 'ASSISTANT_AGENT_DISABLED' ? t('inbox.assistantNotEnabled') : t('inbox.controlFailed'))
+        setControlError(caught instanceof ApiError && caught.code === 'ASSISTANT_AGENT_DISABLED' ? t('inbox.assistantNotEnabled') : t('inbox.controlFailed'))
       }
     } finally {
       setControlling(false)
@@ -1040,7 +1128,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }
   const addTag = async () => {
     if (!selected || !canEditTags || !tagDraft.trim()) return
-    setTagBusy(true); setError('')
+    setTagBusy(true)
     try {
       await api.inbox.addTag(selected.id, tagDraft.trim(), tagColor)
       setTagDraft('')
@@ -1048,7 +1136,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       const nextTags = await api.inbox.tags()
       setTags(nextTags)
       await refresh()
-    } catch { setError(t('inboxComposer.tagFailed')) }
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inboxComposer.tagFailed')) }
     finally { setTagBusy(false) }
   }
   const openContactReconciliation = () => {
@@ -1161,11 +1249,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }
   const removeTag = async (tagId: string) => {
     if (!selected || !canEditTags) return
-    setTagBusy(true); setError('')
+    setTagBusy(true)
     try {
       await api.inbox.removeTag(selected.id, tagId)
       await refresh()
-    } catch { setError(t('inboxComposer.tagFailed')) }
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inboxComposer.tagFailed')) }
     finally { setTagBusy(false) }
   }
   const handleMessagesScroll = () => {
@@ -1215,7 +1303,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       const link = document.createElement('a')
       link.href = url; link.download = name; link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch { setError(t('inbox.attachmentDownloadFailed')) }
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inbox.attachmentDownloadFailed')) }
   }
   const downloadAttachment = async (attachment: MessageAttachmentDto) => {
     try {
@@ -1226,7 +1314,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       link.download = attachment.fileName ?? t('inbox.attachmentFallback')
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } catch { setError(t('inbox.attachmentDownloadFailed')) }
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inbox.attachmentDownloadFailed')) }
   }
   const loadAttachment = useCallback((attachment: MessageAttachmentDto) => api.inbox.downloadAttachment(attachment.id), [])
   const retryAttachment = async (attachment: MessageAttachmentDto) => {
@@ -1288,6 +1376,20 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             <div><dt>{t('inbox.channel')}</dt><dd>{selected.channelName ?? selected.provider}</dd></div>
             <div><dt>{t('inbox.statusLabel')}</dt><dd>{t(`inbox.status.${selected.status}`)}</dd></div>
           </dl></section>
+          {selected.conversationType === 'direct' && selected.accountName && <section className="inbox-qual-checklist">
+            <Button type="button" className="inbox-qual-toggle" aria-expanded={qualPanelOpen} onClick={() => setQualPanelOpen((open) => !open)}><ChevronDown size={14} aria-hidden="true" />{t('inbox.inboxQualification.toggle', { count: qualFacts?.length ?? 0 })}</Button>
+            {qualPanelOpen && <div className="inbox-qual-content">{qualLoading ? <p className="inbox-qual-status">{t('common.loading')}</p> : !qualLeadId ? <p className="inbox-qual-status">{t('inbox.inboxQualification.leadNotLinked')}</p> : qualFacts && qualFacts.length === 0 && !qualAddOpen ? <p className="inbox-qual-status">{t('leadQualification.empty')}</p> : <ul className="inbox-qual-list">{qualFacts?.map((fact) => <li key={fact.id} className={`inbox-qual-fact inbox-qual-fact--${fact.state}`}><span className="inbox-qual-state-icon" aria-label={t(`leadQualification.states.${fact.state}`)}>{fact.state === 'confirmed' ? '✓' : fact.state === 'unknown' ? '?' : '~'}</span><span className="inbox-qual-fact-body"><strong>{t(`leadQualification.keys.${fact.factKey}`, { defaultValue: fact.factKey })}</strong>{fact.value && <span>{fact.value}</span>}</span></li>)}</ul>}
+              {qualLeadId && canManageSelected && (qualAddOpen
+                ? <form className="inbox-qual-add-form" onSubmit={(e) => void addInlineQualFact(e)}>
+                    <SelectField value={qualAddFactKey} onChange={(e) => setQualAddFactKey(e.target.value)}>{LEAD_QUALIFICATION_FACT_KEYS.map((key) => <option key={key} value={key}>{t(`leadQualification.keys.${key}`)}</option>)}</SelectField>
+                    <TextField value={qualAddValue} onChange={(e) => setQualAddValue(e.target.value)} placeholder={t('leadQualification.value')} maxLength={2000} required />
+                    <TextField value={qualAddEvidence} onChange={(e) => setQualAddEvidence(e.target.value)} placeholder={t('leadQualification.evidence')} maxLength={2000} required />
+                    {qualAddError && <p className="inbox-qual-error" role="alert">{qualAddError}</p>}
+                    <div className="inbox-qual-add-actions"><Button type="submit" disabled={qualAddSaving}>{qualAddSaving ? t('common.saving') : t('leadQualification.save')}</Button><Button type="button" onClick={() => { setQualAddOpen(false); setQualAddError('') }}>{t('common.cancel')}</Button></div>
+                  </form>
+                : <Button type="button" className="inbox-qual-add-trigger" onClick={() => setQualAddOpen(true)}><CirclePlus size={13} aria-hidden="true" />{t('inbox.inboxQualification.addFact')}</Button>)}
+            </div>}
+          </section>}
           {selected.assistantQualification && <section className="inbox-qualification" aria-label={t('assistantQualification.title')}><header><ClipboardList size={17} /><strong>{t('assistantQualification.title')}</strong><span>{t(`assistantQualification.intents.${selected.assistantQualification.intent}`)}</span></header><p>{selected.assistantQualification.summary}</p><div className="inbox-qualification-columns"><div><strong>{t('assistantQualification.confirmed')}</strong>{selected.assistantQualification.confirmedFacts.length ? <ul>{selected.assistantQualification.confirmedFacts.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul> : <p>{t('assistantQualification.none')}</p>}</div><div><strong>{t('assistantQualification.unknowns')}</strong>{selected.assistantQualification.unknowns.length ? <ul>{selected.assistantQualification.unknowns.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul> : <p>{t('assistantQualification.none')}</p>}</div></div><div className="inbox-qualification-next"><strong>{t('assistantQualification.nextStep')}</strong><p>{selected.assistantQualification.nextStep}</p></div><small>{t('assistantQualification.updated', { date: new Date(selected.assistantQualification.updatedAt).toLocaleString(i18n.language) })}</small></section>}
           <div className="inbox-tag-manager"><strong>{t('inboxComposer.tagsLabel')}</strong><div className="inbox-tag-list">{selected.tags.map((tag) => <span key={tag.id} className={`inbox-tag-origin-${tag.origin} inbox-tag-sync-${tag.providerSyncState}`} title={tag.origin === 'local' ? t('inboxComposer.tagLocal') : tag.providerSyncState === 'provider_accepted' ? t('inboxComposer.tagProviderAccepted') : tag.providerSyncState === 'failed' ? t('inboxComposer.tagSyncFailed') : t('inboxComposer.tagWhatsapp')} style={{ '--tag-color': tag.color } as React.CSSProperties}>{tag.name}{canEditTags && <IconButton label={t('inboxComposer.removeTag', { name: tag.name })} disabled={tagBusy} onClick={() => void removeTag(tag.id)}><X size={12} aria-hidden="true" /></IconButton>}</span>)}</div>{canEditTags && <div className="inbox-tag-create"><TextField value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} maxLength={32} placeholder={t('inboxComposer.tagPlaceholder')} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addTag() } }} /><label className="inbox-tag-color"><span>{t('inboxComposer.tagColor')}</span><input type="color" value={tagColor} onChange={(event) => setTagColor(event.target.value)} aria-label={t('inboxComposer.tagColor')} /></label><Button type="button" disabled={tagBusy || tagDraft.trim().length < 2} onClick={() => void addTag()}>{tagBusy ? t('common.saving') : t('inboxComposer.addTag')}</Button></div>}</div>
         </>}
@@ -1300,10 +1402,10 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             {!selected.ownerUserId && <Button type="button" variant="primary" disabled={controlling} onClick={() => void controlConversation('claim')}><UserRoundPlus size={15} aria-hidden="true" />{controlling ? t('inbox.claiming') : t('inbox.claim')}</Button>}
             {canManageSelected && selected.automationMode === 'human' && <IconButton className="inbox-icon-action inbox-icon-action-pause" label={t('inbox.pauseAssistant')} disabled={controlling} onClick={() => void controlConversation('pause')}><Pause size={16} aria-hidden="true" /></IconButton>}
             {selected.automationMode === 'paused' && selected.assistantResumeAvailable && canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.resumeAssistant')} disabled={controlling} onClick={() => void controlConversation('assistant')}><Play size={16} aria-hidden="true" /></IconButton>}
-            {canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.release')} disabled={controlling} onClick={() => void controlConversation('release')}><LogOut size={16} aria-hidden="true" /></IconButton>}
-            {canManageSelected && selected.replyAssessmentCanRestore && <IconButton className="inbox-icon-action" label={t('inbox.replyAssessmentRestore')} disabled={controlling} onClick={() => void controlConversation('restoreReplyAssessment')}><Clock3 size={16} aria-hidden="true" /></IconButton>}{canManageSelected && selected.status !== 'resolved' && <IconButton className="inbox-icon-action inbox-icon-action-resolve" label={t('inbox.resolve')} disabled={controlling} onClick={() => void controlConversation('resolve')}><CheckCheck size={16} aria-hidden="true" /></IconButton>}
+            {canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.release')} disabled={controlling} onClick={() => setPendingConversationControl('release')}><LogOut size={16} aria-hidden="true" /></IconButton>}
+            {canManageSelected && selected.replyAssessmentCanRestore && <IconButton className="inbox-icon-action" label={t('inbox.replyAssessmentRestore')} disabled={controlling} onClick={() => void controlConversation('restoreReplyAssessment')}><Clock3 size={16} aria-hidden="true" /></IconButton>}{canManageSelected && selected.status !== 'resolved' && <IconButton className="inbox-icon-action inbox-icon-action-resolve" label={t('inbox.resolve')} disabled={controlling} onClick={() => setPendingConversationControl('resolve')}><CheckCheck size={16} aria-hidden="true" /></IconButton>}
             {canManageSelected && selected.status === 'resolved' && <IconButton className="inbox-icon-action" label={t('inbox.reopen')} disabled={controlling} onClick={() => void controlConversation('reopen')}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
-            <span className="tag">{t(`inbox.status.${selected.status}`)}</span></div></header>
+            <span className="tag">{t(`inbox.status.${selected.status}`)}</span>{controlError && <p className="inbox-control-error" role="alert">{controlError}</p>}</div></header>
           <form className="inbox-message-search" onSubmit={(event) => { event.preventDefault(); setMessageSearch(messageSearchDraft.trim()) }}><label htmlFor="inbox-message-search">{t('inboxSearch.label')}</label><span className="inbox-search-input-wrap"><TextField id="inbox-message-search" value={messageSearchDraft} onChange={(event) => setMessageSearchDraft(event.target.value)} maxLength={200} placeholder={t('inboxSearch.placeholder')} />{messageSearchDraft && <button type="button" className="inbox-search-clear" aria-label={t('inbox.clearSearch')} onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}><X size={15} aria-hidden="true" /></button>}</span><Button type="submit" disabled={messagesLoading}>{t('inboxSearch.search')}</Button>{messageSearch && <Button type="button" onClick={() => { setMessageSearchDraft(''); setMessageSearch('') }}>{t('inboxSearch.clear')}</Button>}</form>
           <div className="inbox-messages-container">{selectionMode && <div className="inbox-selection-toolbar" role="toolbar" aria-label={t('inbox.selectionMode')}><strong>{t('inbox.selectedCount', { count: selectedMessageIds.length })}</strong><Button type="button" disabled={!messages.some((message) => selectedMessageIds.includes(message.id) && Boolean(message.bodyText || message.transcriptText))} onClick={() => void copySelectedMessages()}><Copy size={14} />{t('inbox.copySelected')}</Button><Button type="button" disabled={!selectedMessageIds.length || bulkDeletingMessages} onClick={() => setPendingHideAction({ kind: "selected" })}><X size={14} />{t('inbox.deleteSelected')}</Button><Button type="button" onClick={() => { setSelectionMode(false); setSelectedMessageIds([]) }}>{t('inbox.cancelSelection')}</Button></div>}<div ref={messagesContainerRef} className="inbox-messages" onScroll={handleMessagesScroll} role="log" aria-label={t('inbox.thread')} aria-relevant="additions text" aria-atomic="false">
             {messagesLoading ? <div className="inbox-message-state"><WorkspaceState kind="loading" compact message={t('common.loading')} /></div> : messagesLoadError && messages.length === 0 ? <div className="inbox-message-state"><WorkspaceState kind="error" compact message={t('inbox.messagesFailed')}><Button type="button" onClick={() => refreshMessagesRef.current()}>{t('platform.retry')}</Button></WorkspaceState></div> : <>{messagesLoadError && <WorkspaceState kind="error" compact message={t('inbox.messagesFailed')} detail={t('table.resultsRetained')}><Button type="button" onClick={() => refreshMessagesRef.current()}>{t('platform.retry')}</Button></WorkspaceState>}{messages.length === 0 ? <div className="inbox-message-state"><WorkspaceState kind="empty" compact message={messageSearch ? t('inboxSearch.empty') : t('inbox.noMessagesYet')} detail={messageSearch ? undefined : t('inbox.emptyMessagesHint')} /></div> : <>{olderMessagesAvailable && <div className="inbox-load-older"><Button type="button" disabled={olderMessagesLoading} onClick={async () => { const beforeHeight = messagesContainerRef.current?.scrollHeight ?? 0; setOlderMessagesLoading(true); try { const older = await api.inbox.messages(selected.id, { limit: 100, offset: olderMessagesOffset, search: messageSearch }); setMessages((current) => [...new Map([...older, ...current].map((message) => [message.id, message])).values()].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id))); setOlderMessagesAvailable(older.length === 100); setOlderMessagesOffset((current) => current + older.length); requestAnimationFrame(() => { const node = messagesContainerRef.current; if (node) node.scrollTop += node.scrollHeight - beforeHeight }) } catch { setMessagesLoadError(true) } finally { setOlderMessagesLoading(false) } }}>{olderMessagesLoading ? t('inbox.loadingOlderMessages') : t('inbox.loadOlderMessages')}</Button></div>}{visibleMessages.map((message, index) => { const prev = visibleMessages[index - 1]; const next = visibleMessages[index + 1]; const reactions = messageReactions.byMessageId.get(message.id); const hasTranscriptAudio = Boolean(message.transcriptText && message.attachments.some((attachment) => attachment.mediaType === 'audio' || attachment.mimeType?.toLowerCase().startsWith('audio/'))); const inlineTextMeta = message.direction !== 'internal' && Boolean(message.bodyText && message.attachments.length === 0 && !message.transcriptText && !message.providerMetadata?.evolution?.richContent); const showDateSep = !prev || operationDateKey(message.occurredAt) !== operationDateKey(prev.occurredAt); return <Fragment key={message.id}>{showDateSep && <div className="inbox-date-separator" role="separator"><span>{formatMessageDate(message.occurredAt)}</span></div>}<article data-message-id={message.id} data-direction={message.direction} data-selected={selectedMessageIds.includes(message.id)} className={`inbox-message ${message.direction}${hasTranscriptAudio ? ' has-transcript-audio' : ''}${message.direction === 'internal' && message.actorType === 'assistant' ? ' is-ai-note' : ''}${getGroupClass(message, prev, next)}`}>
@@ -1318,8 +1420,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
             {composerMode === INBOX_COMPOSER_MODE.reply && !canSend && <p className="inbox-composer-notice" role="status">{t('inbox.replyUnavailable')}</p>}
             {composerMode === INBOX_COMPOSER_MODE.note && !canAddNote && <p className="inbox-composer-notice is-private" role="status">{t('inboxComposer.noteUnavailable')}</p>}
             {replyTarget && composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-reply-target"><span><strong>{t('inbox.replyingTo')}</strong>{replyTarget.bodyText != null ? (replyTarget.bodyText.length > 100 ? replyTarget.bodyText.slice(0, 100) + '…' : replyTarget.bodyText) : t('inbox.nonTextMessage')}</span><IconButton label={t('inbox.cancelReply')} onClick={() => setReplyTarget(null)}><X size={14} /></IconButton></div>}
-            <TextareaField ref={messageDraftRef} value={messageDraft} onBlur={() => stopTypingPresence()} onChange={(event) => { const draft = event.target.value; messageDraftLiveRef.current = draft; if (selectedId) { if (draft) draftsByConversationRef.current.set(selectedId, draft); else draftsByConversationRef.current.delete(selectedId) } setMessageDraft(draft); updateTypingPresence(draft); setMessageSendError(mediaDraft?.type.startsWith(INBOX_AUDIO_MIME_PREFIX) && draft.trim() ? t('inboxComposer.audioCaptionUnsupported') : '') }} onKeyDown={(event) => { if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return; event.preventDefault(); event.currentTarget.form?.requestSubmit() }} maxLength={4096} placeholder={t(composerMode === INBOX_COMPOSER_MODE.note ? 'inboxComposer.notePlaceholder' : 'inbox.replyPlaceholder')} disabled={(composerMode === INBOX_COMPOSER_MODE.reply ? !canSend : !canAddNote) || sendingMessage || contactMode} aria-label={t(composerMode === INBOX_COMPOSER_MODE.note ? 'inboxComposer.notePlaceholder' : 'inbox.replyPlaceholder')} />
-            {composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-composer-tools" role="toolbar" aria-label={t('inboxComposer.replyTools')}><details ref={composerEmojiPickerRef} className="inbox-composer-emoji-picker" onKeyDown={(event) => { if (event.key === 'Escape') { composerEmojiPickerRef.current && (composerEmojiPickerRef.current.open = false); event.preventDefault(); event.stopPropagation() } }}><summary aria-label={t('inboxComposer.insertEmoji')}><Smile size={17} aria-hidden="true" /></summary><div className="inbox-composer-emoji-grid" role="group" aria-label={t('inboxComposer.emojiOptions')} onKeyDown={(event) => { const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]; const idx = buttons.indexOf(event.target as HTMLButtonElement); if (idx === -1) return; const cols = 8; const delta: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }; if (event.key in delta) { event.preventDefault(); buttons[(idx + delta[event.key]! + buttons.length) % buttons.length]?.focus() } }}>{INBOX_COMPOSER_EMOJIS.map((emoji, index) => <button key={index} type="button" aria-label={t('inboxComposer.emojiOption', { emoji })} onClick={() => insertComposerEmoji(emoji)}>{emoji}</button>)}</div></details>{composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-quick-replies" ref={quickRepliesContainerRef}><Button type="button" className="inbox-quick-reply-trigger" aria-haspopup="true" id="inbox-quick-replies-trigger" aria-expanded={quickRepliesOpen} aria-controls="inbox-quick-reply-options" disabled={!canSend || sendingMessage || contactMode} onClick={() => setQuickRepliesOpen((open) => !open)}><Reply size={14} aria-hidden="true" />{t('inboxComposer.quickReplies')}</Button>{quickRepliesOpen && <div id="inbox-quick-reply-options" className="inbox-quick-reply-options" role="group" aria-label={t('inboxComposer.quickReplies')} onKeyDown={(event) => { if (event.key === 'Escape') { setQuickRepliesOpen(false); document.getElementById('inbox-quick-replies-trigger')?.focus() } }}>{replySnippetsLoading ? <span className="inbox-quick-reply-status">{t('inboxComposer.quickSnippetLoading')}</span> : replySnippetsFailed ? <span className="inbox-quick-reply-status" role="alert">{t('inboxComposer.quickSnippetLoadFailed')}<Button type="button" onClick={() => setReplySnippetsRetry((current) => current + 1)}>{t('inboxComposer.quickSnippetRetry')}</Button></span> : replySnippets.length ? replySnippets.map((snippet) => <Button type="button" key={snippet.id} title={snippet.bodyText} onClick={() => insertQuickReply(snippet.bodyText)}><span>{snippet.title}</span><small>{t(`inboxComposer.quickSnippetCategories.${snippet.category}`)}</small></Button>) : <span className="inbox-quick-reply-status">{t('inboxComposer.quickSnippetEmpty')}</span>}{replySnippetsCanManage && <Button type="button" className="inbox-quick-reply-manage" onClick={() => { setReplySnippetManagerOpen(true); setQuickRepliesOpen(false); setReplySnippetError('') }}><Pencil size={14} aria-hidden="true" />{t('inboxComposer.quickSnippetManage')}</Button>}</div>}</div>}<input ref={attachmentInputRef} type="file" accept={INBOX_ATTACHMENT_ACCEPT} hidden onChange={selectMedia} /><Button type="button" className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => void draftReplyWithAssistant()}><Sparkles size={15} />{draftingReply ? t('inboxComposer.aiDrafting') : t('inboxComposer.aiDraft')}</Button><Button type="button" className="inbox-media-action" disabled={!canSend || assistantConsultLoading || contactMode} onClick={() => { setAssistantConsultMode(ASSISTANT_CONVERSATION_ASSIST_MODE.summary); setAssistantQuestion(''); setAssistantQuestionValidationAttempted(false); setAssistantConsultResult(null); setAssistantConsultError(false); setAssistantConsultOpen(true) }}><MessageSquareText size={15} />{t('inboxComposer.aiConsult')}</Button><IconButton className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => attachmentInputRef.current?.click()} label={t('inboxComposer.attachFile')}><Paperclip size={17} aria-hidden="true" /></IconButton><IconButton className={`inbox-media-action${audioRecording ? ' is-recording' : ''}`} disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => audioRecording ? stopAudioRecording() : void startAudioRecording()} aria-pressed={audioRecording} label={t(audioRecording ? 'inboxComposer.stopAudioRecording' : 'inboxComposer.sendAudio')}>{audioRecording ? <Square size={16} aria-hidden="true" /> : <Mic size={17} aria-hidden="true" />}</IconButton><Button type="button" className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || Boolean(mediaDraft)} onClick={() => { setContactMode((active) => !active); setContactDraft({ fullName: '', phoneNumber: '', organization: '', email: '', url: '' }); setMessageDraft(''); setMessageSendError('') }}><UserRound size={15} />{t(contactMode ? 'inboxComposer.cancelContact' : 'inboxComposer.attachContact')}</Button>{mediaDraft && <span className="inbox-media-selection"><span>{mediaDraft.type.startsWith(INBOX_AUDIO_MIME_PREFIX) ? <Mic size={14} /> : <Paperclip size={14} />}{mediaDraft.name}</span><small>{(mediaDraft.size / 1024 / 1024).toFixed(1)} MiB</small><IconButton label={t('inboxComposer.removeAttachment')} disabled={sendingMessage} onClick={() => { setMediaDraft(null); setMessageSendError('') }}><X size={15} /></IconButton></span>}</div>}
+            <TextareaField ref={messageDraftRef} value={messageDraft} onBlur={() => stopTypingPresence()} onChange={(event) => { const draft = event.target.value; messageDraftLiveRef.current = draft; if (selectedId) { if (draft) draftsByConversationRef.current.set(selectedId, draft); else draftsByConversationRef.current.delete(selectedId) } setMessageDraft(draft); updateTypingPresence(draft); setMessageSendError(mediaDraft?.type.startsWith(INBOX_AUDIO_MIME_PREFIX) && draft.trim() ? t('inboxComposer.audioCaptionUnsupported') : '') }} onKeyDown={(event) => { if (event.key === '/' && !messageDraft.trim() && composerMode === INBOX_COMPOSER_MODE.reply && !quickRepliesOpen && canSend && !contactMode && !sendingMessage) { event.preventDefault(); quickRepliesKeyboardOpenRef.current = true; setQuickRepliesOpen(true); return } if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return; event.preventDefault(); event.currentTarget.form?.requestSubmit() }} maxLength={4096} placeholder={t(composerMode === INBOX_COMPOSER_MODE.note ? 'inboxComposer.notePlaceholder' : 'inbox.replyPlaceholder')} disabled={(composerMode === INBOX_COMPOSER_MODE.reply ? !canSend : !canAddNote) || sendingMessage || contactMode} aria-label={t(composerMode === INBOX_COMPOSER_MODE.note ? 'inboxComposer.notePlaceholder' : 'inbox.replyPlaceholder')} />
+            {composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-composer-tools" role="toolbar" aria-label={t('inboxComposer.replyTools')}><details ref={composerEmojiPickerRef} className="inbox-composer-emoji-picker" onKeyDown={(event) => { if (event.key === 'Escape') { composerEmojiPickerRef.current && (composerEmojiPickerRef.current.open = false); event.preventDefault(); event.stopPropagation() } }}><summary aria-label={t('inboxComposer.insertEmoji')}><Smile size={17} aria-hidden="true" /></summary><div className="inbox-composer-emoji-grid" role="group" aria-label={t('inboxComposer.emojiOptions')} onKeyDown={(event) => { const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')]; const idx = buttons.indexOf(event.target as HTMLButtonElement); if (idx === -1) return; const cols = 8; const delta: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }; if (event.key in delta) { event.preventDefault(); buttons[(idx + delta[event.key]! + buttons.length) % buttons.length]?.focus() } }}>{INBOX_COMPOSER_EMOJIS.map((emoji, index) => <button key={index} type="button" aria-label={t('inboxComposer.emojiOption', { emoji })} onClick={() => insertComposerEmoji(emoji)}>{emoji}</button>)}</div></details>{composerMode === INBOX_COMPOSER_MODE.reply && <div className="inbox-quick-replies" ref={quickRepliesContainerRef}><Button type="button" className="inbox-quick-reply-trigger" aria-haspopup="true" id="inbox-quick-replies-trigger" aria-expanded={quickRepliesOpen} aria-controls="inbox-quick-reply-options" disabled={!canSend || sendingMessage || contactMode} onClick={() => setQuickRepliesOpen((open) => !open)}><Reply size={14} aria-hidden="true" />{t('inboxComposer.quickReplies')}</Button>{quickRepliesOpen && <div id="inbox-quick-reply-options" className="inbox-quick-reply-options" role="group" aria-label={t('inboxComposer.quickReplies')} onKeyDown={(event) => { if (event.key === 'Escape') { setQuickRepliesOpen(false); document.getElementById('inbox-quick-replies-trigger')?.focus() } }}>{replySnippetsLoading ? <span className="inbox-quick-reply-status">{t('inboxComposer.quickSnippetLoading')}</span> : replySnippetsFailed ? <span className="inbox-quick-reply-status" role="alert">{t('inboxComposer.quickSnippetLoadFailed')}<Button type="button" onClick={() => setReplySnippetsRetry((current) => current + 1)}>{t('inboxComposer.quickSnippetRetry')}</Button></span> : replySnippets.length ? replySnippets.map((snippet) => <Button type="button" key={snippet.id} title={resolveSnippetVars(snippet.bodyText)} onClick={() => insertQuickReply(snippet.bodyText)}><span>{snippet.title}</span><small>{t(`inboxComposer.quickSnippetCategories.${snippet.category}`)}</small></Button>) : <span className="inbox-quick-reply-status">{t('inboxComposer.quickSnippetEmpty')}</span>}{replySnippetsCanManage && <Button type="button" className="inbox-quick-reply-manage" onClick={() => { setReplySnippetManagerOpen(true); setQuickRepliesOpen(false); setReplySnippetError('') }}><Pencil size={14} aria-hidden="true" />{t('inboxComposer.quickSnippetManage')}</Button>}</div>}</div>}<input ref={attachmentInputRef} type="file" accept={INBOX_ATTACHMENT_ACCEPT} hidden onChange={selectMedia} /><Button type="button" className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => void draftReplyWithAssistant()}><Sparkles size={15} />{draftingReply ? t('inboxComposer.aiDrafting') : t('inboxComposer.aiDraft')}</Button><Button type="button" className="inbox-media-action" disabled={!canSend || assistantConsultLoading || contactMode} onClick={() => { setAssistantConsultMode(ASSISTANT_CONVERSATION_ASSIST_MODE.summary); setAssistantQuestion(''); setAssistantQuestionValidationAttempted(false); setAssistantConsultResult(null); setAssistantConsultError(false); setAssistantConsultOpen(true) }}><MessageSquareText size={15} />{t('inboxComposer.aiConsult')}</Button><IconButton className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => attachmentInputRef.current?.click()} label={t('inboxComposer.attachFile')}><Paperclip size={17} aria-hidden="true" /></IconButton><IconButton className={`inbox-media-action${audioRecording ? ' is-recording' : ''}`} disabled={!canSend || sendingMessage || draftingReply || contactMode || Boolean(mediaDraft)} onClick={() => audioRecording ? stopAudioRecording() : void startAudioRecording()} aria-pressed={audioRecording} label={t(audioRecording ? 'inboxComposer.stopAudioRecording' : 'inboxComposer.sendAudio')}>{audioRecording ? <Square size={16} aria-hidden="true" /> : <Mic size={17} aria-hidden="true" />}</IconButton><Button type="button" className="inbox-media-action" disabled={!canSend || sendingMessage || draftingReply || Boolean(mediaDraft)} onClick={() => { setContactMode((active) => !active); setContactDraft({ fullName: '', phoneNumber: '', organization: '', email: '', url: '' }); setMessageDraft(''); setMessageSendError('') }}><UserRound size={15} />{t(contactMode ? 'inboxComposer.cancelContact' : 'inboxComposer.attachContact')}</Button>{mediaDraft && <span className="inbox-media-selection"><span>{mediaDraft.type.startsWith(INBOX_AUDIO_MIME_PREFIX) ? <Mic size={14} /> : <Paperclip size={14} />}{mediaDraft.name}</span><small>{(mediaDraft.size / 1024 / 1024).toFixed(1)} MiB</small><IconButton label={t('inboxComposer.removeAttachment')} disabled={sendingMessage} onClick={() => { setMediaDraft(null); setMessageSendError('') }}><X size={15} /></IconButton></span>}</div>}
             {audioRecording && <div className="inbox-audio-recording" role="status" aria-label={t('inboxComposer.audioRecordingInProgress')}><span className="inbox-audio-recording-live"><i aria-hidden="true" />{t('inboxComposer.audioRecordingInProgress')}</span><div className="inbox-audio-waveform" aria-hidden="true">{audioRecordingWaveform.map((height, index) => <span key={index} style={{ height: `${height}%` }} />)}</div><time>{formatAudioTime(audioRecordingDuration)}</time></div>}
             {mediaDraft?.type.startsWith(INBOX_AUDIO_MIME_PREFIX) && <div className="inbox-audio-preview"><span>{t("inbox.audioPreview")}</span><InboxAudioPlayer file={mediaDraft} label={mediaDraft.name} compact /></div>}
             {contactMode && <div className="inbox-contact-draft"><label>{t('inboxComposer.contactName')}<TextField required maxLength={160} value={contactDraft.fullName} onChange={(event) => setContactDraft((current) => ({ ...current, fullName: event.target.value }))} /></label><label>{t('inboxComposer.contactPhone')}<PhoneField required value={contactDraft.phoneNumber} onValueChange={(value) => setContactDraft((current) => ({ ...current, phoneNumber: value }))} placeholder="+55 11 99999-0000" requireInternational /></label><label>{t('inboxComposer.contactOrganization')}<TextField maxLength={160} value={contactDraft.organization} onChange={(event) => setContactDraft((current) => ({ ...current, organization: event.target.value }))} /></label><label>{t('inboxComposer.contactEmail')}<TextField type="email" maxLength={254} value={contactDraft.email} onChange={(event) => setContactDraft((current) => ({ ...current, email: event.target.value }))} /></label><label>{t('inboxComposer.contactUrl')}<TextField type="url" maxLength={2048} value={contactDraft.url} onChange={(event) => setContactDraft((current) => ({ ...current, url: event.target.value }))} placeholder="https://" /></label></div>}
@@ -1394,11 +1496,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         {leadOptions.length > 0 && <div className="inbox-contact-reconcile-options" role="group" aria-label={t('inbox.contactReconciliation.results')}>{leadOptions.map((lead) => <Button key={lead.id} type="button" className={reconcileLeadId === lead.id ? 'active' : ''} aria-pressed={reconcileLeadId === lead.id} onClick={() => { setReconcileLeadId(lead.id); setReconcileLead(lead); setOpportunityError('') }}>{lead.accountName} · {lead.contactName ?? t('inbox.unknownContact')}</Button>)}</div>}
         {reconcileLead && <p className="inbox-contact-reconcile-selected"><strong>{t('inbox.contactReconciliation.selectedLead')}:</strong> {reconcileLead.accountName} · {reconcileLead.contactName ?? t('inbox.unknownContact')}</p>}
         <Button type="button" disabled={!reconcileLeadId || opportunityGenerating} onClick={() => void generateOpportunityContext()}><Sparkles size={15} />{opportunityGenerating ? t('inbox.opportunityCreation.generating') : t('inbox.opportunityCreation.generate')}</Button>
-        <label>{t('inbox.opportunityCreation.summary')}<TextareaField value={opportunitySummary} onChange={(event) => { setOpportunitySummary(event.target.value); setOpportunityError('') }} maxLength={8000} /></label>
+        <FormField label={t('inbox.opportunityCreation.summary')}><TextareaField value={opportunitySummary} onChange={(event) => { setOpportunitySummary(event.target.value); setOpportunityError('') }} maxLength={8000} /></FormField>
         {opportunityFacts.length > 0 && <div><strong>{t('inbox.opportunityCreation.facts')}</strong><ul>{opportunityFacts.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
         {opportunityUnknowns.length > 0 && <div><strong>{t('inbox.opportunityCreation.unknowns')}</strong><p className="inbox-opportunity-unknowns-hint">{t('inbox.opportunityCreation.unknownsHint')}</p><ul>{opportunityUnknowns.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
-        <label>{t('inbox.opportunityCreation.nextAction')}<TextField value={opportunityNextAction} onChange={(event) => { setOpportunityNextAction(event.target.value); setOpportunityError('') }} maxLength={500} /></label>
-        <label>{t('inbox.opportunityCreation.dueAt')}<CalendarField mode="datetime-local" min={opportunityDueAtMinimum} value={opportunityDueAt} onValueChange={(value) => { setOpportunityDueAt(value); setOpportunityError('') }} required /></label>
+        <FormField label={t('inbox.opportunityCreation.nextAction')} required><TextField value={opportunityNextAction} onChange={(event) => { setOpportunityNextAction(event.target.value); setOpportunityError('') }} maxLength={500} required /></FormField>
+        <FormField label={t('inbox.opportunityCreation.dueAt')} required><CalendarField mode="datetime-local" min={opportunityDueAtMinimum} value={opportunityDueAt} onValueChange={(value) => { setOpportunityDueAt(value); setOpportunityError('') }} required /></FormField>
         {opportunityError && <WorkspaceState kind="error" compact message={opportunityError} />}
         <Button type="submit" disabled={opportunitySaving || !reconcileLeadId || opportunitySummary.trim().length < 10 || opportunityNextAction.trim().length < 3 || !opportunityDueAt}>{opportunitySaving ? t('common.saving') : t('inbox.opportunityCreation.save')}</Button>
       </form>
@@ -1416,7 +1518,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         </section>
         {followUpSummaryError && <WorkspaceState kind="error" compact message={t('inbox.followUp.summaryFailed')} />}
         {followUpError && <WorkspaceState kind="error" compact message={followUpError} />}
-        <div className="inbox-contact-reconcile-actions"><Button type="button" disabled={followUpSaving || followUpSummaryLoading} onClick={() => setFollowUpOpen(false)}>{t('common.cancel')}</Button><Button type="submit" className="primary" disabled={followUpSaving || followUpSummaryLoading || !followUpTitle.trim() || !followUpDueAt}>{followUpSaving ? t('common.saving') : t('inbox.followUp.save')}</Button></div>
+        <div className="inbox-contact-reconcile-actions"><Button type="button" disabled={followUpSaving || followUpSummaryLoading} onClick={() => setFollowUpOpen(false)}>{t('common.cancel')}</Button><Button type="submit" variant="primary" disabled={followUpSaving || followUpSummaryLoading || !followUpTitle.trim() || !followUpDueAt}>{followUpSaving ? t('common.saving') : t('inbox.followUp.save')}</Button></div>
       </form>
     </Modal>
     <Modal open={replySnippetManagerOpen} onOpenChange={(open) => { setReplySnippetManagerOpen(open); if (!open) { setReplySnippetEditing(null); setReplySnippetFormOpen(false); setReplySnippetError('') } }} title={t('inboxComposer.quickSnippetManage')} description={t('inboxComposer.quickSnippetManageHint')} closeLabel={t('common.close')} className="inbox-quick-snippet-modal">
@@ -1426,7 +1528,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
         {replySnippetFormOpen ? <form onSubmit={(event) => { event.preventDefault(); void saveReplySnippet() }} className="inbox-quick-snippet-form">
           <label>{t('inboxComposer.quickSnippetTitle')}<TextField required minLength={2} maxLength={80} value={replySnippetForm.title} onChange={(event) => setReplySnippetForm((current) => ({ ...current, title: event.target.value }))} /></label>
           <label>{t('inboxComposer.quickSnippetCategory')}<SelectField value={replySnippetForm.category} onChange={(event) => { const parsed = z.enum(['general', 'presentation', 'qualification', 'pricing', 'scheduling', 'follow_up']).safeParse(event.target.value); if (parsed.success) setReplySnippetForm((current) => ({ ...current, category: parsed.data })) }}>{(['general', 'presentation', 'qualification', 'pricing', 'scheduling', 'follow_up'] as const).map((category) => <option key={category} value={category}>{t(`inboxComposer.quickSnippetCategories.${category}`)}</option>)}</SelectField></label>
-          <label>{t('inboxComposer.quickSnippetBody')}<TextareaField required maxLength={4096} rows={5} value={replySnippetForm.bodyText} onChange={(event) => setReplySnippetForm((current) => ({ ...current, bodyText: event.target.value }))} /></label>
+          <label>{t('inboxComposer.quickSnippetBody')}<TextareaField required maxLength={4096} rows={5} value={replySnippetForm.bodyText} onChange={(event) => setReplySnippetForm((current) => ({ ...current, bodyText: event.target.value }))} /><small className="inbox-quick-snippet-var-hint">{t('inboxComposer.quickSnippetVariableHint')}</small></label>
           <div className="inbox-quick-snippet-actions"><Button type="button" disabled={replySnippetSaving} onClick={() => { setReplySnippetEditing(null); setReplySnippetFormOpen(false); setReplySnippetForm({ title: '', category: 'general', bodyText: '' }); setReplySnippetError('') }}>{t('inboxComposer.quickSnippetCancel')}</Button><Button type="submit" variant="primary" disabled={replySnippetSaving}>{replySnippetSaving ? t('common.saving') : t('inboxComposer.quickSnippetSave')}</Button></div>
         </form> : null}
         <div className="inbox-quick-snippet-list">{replySnippets.map((snippet) => <article key={snippet.id}><div><strong>{snippet.title}</strong><small>{t(`inboxComposer.quickSnippetCategories.${snippet.category}`)}</small><p>{snippet.bodyText}</p></div><div className="inbox-quick-snippet-actions"><Button type="button" onClick={() => openReplySnippetEditor(snippet)}>{t('inboxComposer.quickSnippetEdit')}</Button><Button type="button" variant="danger" onClick={() => setReplySnippetDeleteTarget(snippet)}>{t('inboxComposer.quickSnippetDelete')}</Button></div></article>)}</div>
@@ -1458,6 +1560,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       {attachmentPreview?.mimeType.startsWith('audio/') && <InboxAudioPlayer src={attachmentPreview.url} label={attachmentPreview.name} />}
       {attachmentPreview && <a href={attachmentPreview.url} download={attachmentPreview.name}>{t('inbox.download')}</a>}
     </Modal>
+    <ConfirmDialog open={pendingConversationControl === 'release'} title={t('inbox.release')} description={t('inbox.releaseConfirm')} confirmLabel={t('inbox.release')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setPendingConversationControl(null) }} onConfirm={() => controlConversation('release')} />
+    <ConfirmDialog open={pendingConversationControl === 'resolve'} title={t('inbox.resolve')} description={t('inbox.resolveConfirm')} confirmLabel={t('inbox.resolve')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setPendingConversationControl(null) }} onConfirm={() => controlConversation('resolve')} />
     <ConfirmDialog open={pendingHideAction !== null} title={t('inbox.hideMessage')} description={pendingHideAction?.kind === 'selected' ? t('inbox.hideSelectedConfirm', { count: selectedMessageIds.length }) : t('inbox.hideMessageConfirm')} confirmLabel={pendingHideAction?.kind === 'selected' ? t('inbox.deleteSelected') : t('inbox.hideMessage')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setPendingHideAction(null) }} onConfirm={confirmHideAction} />
   </section>
 }

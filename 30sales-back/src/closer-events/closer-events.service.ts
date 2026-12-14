@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { CloserEventActionInputDto, CloserEventMutationDto, CloserEventsListDto, CloserEventsPageDto, CloserEventSlaPoliciesInputDto, CloserEventSlaPoliciesSaveDto, CloserEventSlaPolicyDto, CloserEventSlaSettingsDto, closerEventTypeValues, CloserSlaNotificationsListDto, CloserSlaNotificationReadDto, ListCloserEventsQueryDto, ListCloserSlaNotificationsQueryDto } from './closer-events.dto';
 import { CloserEventsRepository } from './closer-events.repository';
 import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';

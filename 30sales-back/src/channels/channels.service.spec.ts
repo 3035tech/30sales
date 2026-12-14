@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { ORGANIZATION_ROLE } from '../auth/authorization.constants';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantContextDto } from '../leads/leads.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { ChannelConnectionHealthProvider } from './channel-connection-health.provider';
 import { ChannelCredentialCryptoService } from './channel-credential-crypto.service';
 import { ChannelCredentialResolverService } from './channel-credential-resolver.service';

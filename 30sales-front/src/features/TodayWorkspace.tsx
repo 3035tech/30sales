@@ -11,6 +11,7 @@ import './TodayWorkspaceOverrides.css'
 import './TodayActivity.css'
 import { formatOperationDateTime, operationDayBoundary } from '../lib/dateTime'
 import { businessMinutesBetween } from '../lib/businessTime'
+import { displayValue } from '../lib/formatters'
 
 type Navigate = (page: Page, query?: Record<string, string | null | undefined>) => void
 type TodayData = { overdue: TaskDto[]; dueToday: TaskDto[]; handoffs: HandoffDto[]; responded: LeadDto[]; unassignedResponded: LeadDto[]; opportunities: OpportunityDto[] }
@@ -18,11 +19,6 @@ type TodayAvailability = { overdue: boolean; dueToday: boolean; handoffs: boolea
 const noTodayData: TodayData = { overdue: [], dueToday: [], handoffs: [], responded: [], unassignedResponded: [], opportunities: [] }
 const noTodayAvailability: TodayAvailability = { overdue: false, dueToday: false, handoffs: false, responded: false, unassignedResponded: false, opportunities: false }
 const isOpen = (opportunity: OpportunityDto) => opportunity.stage !== 'won' && opportunity.stage !== 'lost'
-const displayValue = (value: string | null | undefined) => {
-  const normalized = value?.trim()
-  return normalized && normalized.toLowerCase() !== 'null' && normalized.toLowerCase() !== 'undefined' ? normalized : null
-}
-
 function TodayActivityMetric({ label, value, valueLabel, hint, goal, tone = 'daily', showGoalHint = true, emphasis = false }: { label: string; value: number; valueLabel?: string; hint?: string; goal: number | null; tone?: 'daily' | 'monthly'; showGoalHint?: boolean; emphasis?: boolean }) {
   const { t } = useTranslation()
   const progress = goal === null ? null : Math.min(100, value / goal * 100)

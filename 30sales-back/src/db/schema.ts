@@ -816,6 +816,8 @@ export const conversations = pgTable('conversations', {
   index('conversations_org_channel_last_message_idx').on(table.organizationId, table.channelId, table.lastMessageAt),
   index('conversations_org_opportunity_type_idx').on(table.organizationId, table.opportunityId, table.conversationType),
   index('conversations_org_type_automation_idx').on(table.organizationId, table.conversationType, table.automationMode),
+  index('conversations_org_person_id_idx').on(table.organizationId, table.personId),
+  index('conversations_org_account_id_idx').on(table.organizationId, table.accountId),
 ]);
 
 export const conversationGroupParticipants = pgTable('conversation_group_participants', {
@@ -1293,6 +1295,7 @@ export const auditEvents = pgTable('audit_events', {
 }, (table) => [
   index('audit_events_org_entity_time_idx').on(table.organizationId, table.entityType, table.entityId, table.occurredAt),
   index('audit_events_org_actor_time_idx').on(table.organizationId, table.actorUserId, table.occurredAt),
+  index('audit_events_org_action_time_idx').on(table.organizationId, table.action, table.occurredAt),
 ]);
 
 export const platformEvolutionConfiguration = pgTable('platform_evolution_configuration', {

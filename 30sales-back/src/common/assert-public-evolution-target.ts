@@ -41,7 +41,7 @@ async function resolvePublicAddresses(host: string): Promise<Array<{ address: st
   return lookup(host, { all: true, verbatim: true });
 }
 
-function isPrivateAddress(address: string): boolean {
+export function isPrivateAddress(address: string): boolean {
   if (isIP(address) === 4) {
     const [a, b, c] = address.split('.').map(Number);
     return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||

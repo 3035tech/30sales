@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { ListNotificationsQueryDto, MarkAllUserNotificationsReadDto, MarkUserNotificationReadDto, UserNotificationsListDto } from './notifications.dto';
 import { NotificationsRepository } from './notifications.repository';
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';

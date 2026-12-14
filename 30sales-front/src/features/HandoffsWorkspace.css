@@ -12,3 +12,10 @@
 @media(max-width:900px){.handoff-brief{grid-template-columns:repeat(2,minmax(0,1fr))}.handoff-brief>div:last-child{grid-column:1/-1}}
 @media(max-width:620px){.handoff-card-head{padding:12px 13px}.handoff-brief{grid-template-columns:minmax(0,1fr);gap:10px;padding:11px 13px}.handoff-brief>div:last-child{grid-column:auto}.handoff-details-toggle{max-width:calc(100% - 26px);margin-inline:13px;white-space:normal;text-align:left}.handoff-context-panel{grid-template-columns:minmax(0,1fr);gap:10px;margin-inline:13px;padding:10px}.handoff-response-clock{margin-inline:13px}.handoff-card-foot{align-items:stretch;gap:8px;padding-inline:13px}.handoff-card-foot>.ui-button{align-self:flex-start}.handoff-return-reason{padding-inline:13px}}
 @media(prefers-reduced-motion:reduce){.handoff-details-toggle svg{transition:none}}
+.handoff-conversation-preview{grid-column:1/-1;border-top:1px solid #e2e8f0;padding-top:11px;margin-top:2px}.handoff-conversation-preview>strong{color:#64748b;font-size:var(--font-size-xs)}
+.handoff-preview-messages{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:5px}
+.handoff-preview-msg{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;font-size:var(--font-size-xs)}
+.handoff-preview-actor{color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+.handoff-preview-msg--inbound .handoff-preview-actor{color:#2563eb}
+.handoff-preview-body{color:#334155;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;line-height:1.4}
+.handoff-open-conversation{display:inline-flex;align-items:center;gap:5px;margin-top:10px;padding:6px 10px;border-color:#dbe4ee;background:#f8fafc;color:#335779;font-size:var(--font-size-xs);font-weight:600}.handoff-open-conversation:hover:not(:disabled){border-color:#94a3b8;background:#f1f5f9}

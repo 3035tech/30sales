@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { AiUsageReportDto, DailyActivityQueryDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportQueryDto, FunnelReportRepositoryQueryDto, MonthlyContactTrendDto, MonthlyContactTrendQueryDto, MonthlyContactTrendRepositoryQueryDto, ResponseWaitQueryDto, ResponseWaitReportDto, ResponseWaitRepositoryQueryDto } from './reports.dto';
 import { ReportsRepository } from './reports.repository';
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES, ORGANIZATION_REPORT_ROLES } from '../auth/authorization.constants';

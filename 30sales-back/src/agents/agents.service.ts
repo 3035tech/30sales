@@ -2,7 +2,7 @@ import { BadGatewayException, BadRequestException, ConflictException, ForbiddenE
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { env } from '../config/env';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { AssistantProfileDto, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsInputDto, AssistantSettingsRepositoryDto, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantProfilePreviewInputDto } from './agents.dto';
 import { AgentsRepository } from './agents.repository';
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from './assistant-language-model.service';

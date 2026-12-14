@@ -97,7 +97,7 @@ export function PlatformAiUsagePanel() {
     <form className="platform-ai-usage-filters" onSubmit={applyRange} aria-label={t('platformAiUsage.title')}>
       <label>{t('platformAiUsage.from')}<TextField type="date" value={draftRange.from} max={draftRange.to} onChange={(event) => { setRangeError(false); setDraftRange((current) => ({ ...current, from: event.target.value })) }} required /></label>
       <label>{t('platformAiUsage.to')}<TextField type="date" value={draftRange.to} min={draftRange.from} onChange={(event) => { setRangeError(false); setDraftRange((current) => ({ ...current, to: event.target.value })) }} required /></label>
-      <Button className="primary" type="submit">{t('platformAiUsage.apply')}</Button>
+      <Button variant="primary" type="submit">{t('platformAiUsage.apply')}</Button>
       <Button type="button" aria-label={t('platformAiUsage.refresh')} onClick={refresh} disabled={loading}><RefreshCw size={16} aria-hidden="true" />{t('platformAiUsage.refresh')}</Button>
     </form>
     {rangeError && <p className="platform-ai-usage-range-error" role="alert">{t('platformAiUsage.rangeInvalid')}</p>}

@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, Logger, ServiceUnava
 import { createHash, randomBytes } from 'node:crypto';
 import { env } from '../config/env';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { GoogleCalendarAuthorizationDto, GoogleCalendarStatusDto, GoogleMeetLinkDto, GoogleTaskMeetLinkDto, ScheduledGoogleMeetDto } from './google-calendar.dto';
 import { GoogleCalendarCryptoService } from './google-calendar-crypto.service';
 import { GoogleCalendarRepository } from './google-calendar.repository';

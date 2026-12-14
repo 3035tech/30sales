@@ -50,6 +50,7 @@ export function CampaignsWorkspace({ onOpenInbox }: { onOpenInbox: (conversation
   const [campaignDraftsLoading, setCampaignDraftsLoading] = useState(false)
   const [campaignDraftSaving, setCampaignDraftSaving] = useState(false)
   const [campaignStartingId, setCampaignStartingId] = useState('')
+  const [campaignStartPending, setCampaignStartPending] = useState<CampaignDraftDto | null>(null)
   const [campaignStartedCount, setCampaignStartedCount] = useState<number | null>(null)
   const [campaignDraftError, setCampaignDraftError] = useState('')
   const [campaignDraftForm, setCampaignDraftForm] = useState<CreateCampaignDraftInput>({ name: '', openingMessage: '', channelId: '', channelIds: [], windowStart: '09:00', windowEnd: '17:00', timeZone: CAMPAIGN_TIME_ZONE_DEFAULT, dailyMessageLimit: 50, minimumDelaySeconds: 30, allowSaturday: false, allowSunday: false, respectHolidayCalendar: true })
@@ -207,7 +208,7 @@ export function CampaignsWorkspace({ onOpenInbox }: { onOpenInbox: (conversation
               <Button type="button" onClick={() => setCampaignAudienceDraft(draft)} disabled={draft.status !== CAMPAIGN_DRAFT_STATUS.draft}>{t('campaignAudience.select')}</Button>
               {draft.status === CAMPAIGN_DRAFT_STATUS.active && <Button type="button" disabled={campaignStartingId !== ''} onClick={() => void changeCampaignStatus(draft, 'pause')}>{campaignStartingId === draft.id ? t('common.saving') : t('campaignDrafts.pause')}</Button>}
               {draft.status === CAMPAIGN_DRAFT_STATUS.paused && <Button type="button" variant="primary" disabled={campaignStartingId !== ''} onClick={() => void changeCampaignStatus(draft, 'resume')}>{campaignStartingId === draft.id ? t('common.saving') : t('campaignDrafts.resume')}</Button>}
-              {draft.status === CAMPAIGN_DRAFT_STATUS.draft && <Button type="button" variant="primary" disabled={draft.audienceLeadCount === 0 || campaignStartingId !== ''} onClick={() => void startCampaign(draft)}>{campaignStartingId === draft.id ? t('common.saving') : t('campaignDrafts.start')}</Button>}
+              {draft.status === CAMPAIGN_DRAFT_STATUS.draft && <Button type="button" variant="primary" disabled={draft.audienceLeadCount === 0 || campaignStartingId !== ''} onClick={() => setCampaignStartPending(draft)}>{campaignStartingId === draft.id ? t('common.saving') : t('campaignDrafts.start')}</Button>}
             </div>
             {campaignPerformanceDraftId === draft.id && <div className="campaign-performance" role="region" aria-label={t('campaignPerformanceReport.performance')}>
               {campaignPerformanceLoadingId === draft.id ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : campaignPerformanceError ? <WorkspaceState kind="error" compact message={t('campaignPerformanceReport.performanceFailed')}><Button type="button" onClick={() => void loadCampaignPerformance(draft.id)}>{t('campaignPerformanceReport.retry')}</Button></WorkspaceState> : campaignPerformance && <>
@@ -280,6 +281,7 @@ export function CampaignsWorkspace({ onOpenInbox }: { onOpenInbox: (conversation
     </Modal>
     {campaignAudienceDraft && <CampaignAudienceEditor draft={campaignAudienceDraft} onClose={() => setCampaignAudienceDraft(null)} onSaved={() => void loadCampaignDrafts(campaignDrafts?.pagination.offset ?? 0)} />}
     {campaignReadinessDraft && <CampaignOperationalReadinessModal draft={campaignReadinessDraft} onClose={() => setCampaignReadinessDraft(null)} />}
+    <ConfirmDialog open={campaignStartPending !== null} title={t('campaignDrafts.start')} description={t('campaignDrafts.startConfirm', { count: campaignStartPending?.audienceLeadCount ?? 0 })} confirmLabel={t('campaignDrafts.start')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} onOpenChange={(open) => { if (!open) setCampaignStartPending(null) }} onConfirm={async () => { if (campaignStartPending) await startCampaign(campaignStartPending) }} />
     <ConfirmDialog open={campaignDeliveryToRetry !== ''} onOpenChange={(open) => { if (!open) setCampaignDeliveryToRetry('') }} title={t('common.confirmAction')} description={t('campaignDrafts.retryNotSentConfirm')} confirmLabel={t('campaignDrafts.confirmNotSent')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={retryCampaignDelivery} />
   </>
 }

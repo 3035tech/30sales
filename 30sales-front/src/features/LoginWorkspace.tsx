@@ -102,20 +102,20 @@ export function LoginWorkspace({ onError, twoFactorChallenge = false }: { onErro
         </div>
         <Button className="ui-visually-hidden" type="submit" disabled={busy}>{t('userProfile.twoFactorVerify')}</Button>
       </div>}
-      {useBackupCode && <Button className="primary" disabled={busy || verificationCode.length < 8}>{busy ? t('common.loading') : t('userProfile.twoFactorVerify')}<ArrowRight size={16} /></Button>}
+      {useBackupCode && <Button variant="primary" disabled={busy || verificationCode.length < 8}>{busy ? t('common.loading') : t('userProfile.twoFactorVerify')}<ArrowRight size={16} /></Button>}
       <Button className="text-button" type="button" onClick={() => { setUseBackupCode((enabled) => !enabled); setVerificationCode(''); setVerificationDigits(Array.from({ length: 6 }, () => '')); onError('') }}>{t(useBackupCode ? 'userProfile.useAuthenticatorCode' : 'userProfile.useBackupCode')}</Button>
     </form> : requestingReset ? resetRequested ? <div className="auth-reset-confirmation" role="status">
       <p>{t('auth.resetRequestSent')}</p>
       <Button type="button" className="text-button" onClick={() => { setRequestingReset(false); setResetRequested(false); onError('') }}>{t('auth.backToSignIn')}</Button>
     </div> : <form className="login-form" onSubmit={submit}>
       <label>{t('common.email')}<TextField type="email" normalize="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-      <Button className="primary" disabled={busy}>{busy ? t('auth.sendingResetLink') : t('auth.sendResetLink')}<ArrowRight size={16} /></Button>
+      <Button variant="primary" disabled={busy}>{busy ? t('auth.sendingResetLink') : t('auth.sendResetLink')}<ArrowRight size={16} /></Button>
       <Button type="button" className="text-button" onClick={() => { setRequestingReset(false); onError('') }}>{t('auth.backToSignIn')}</Button>
     </form> : <form className="login-form" onSubmit={submit}>
       <label>{t('common.email')}<TextField type="email" normalize="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
       <label>{t('auth.password')}<TextField type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
       <div className="login-options"><label className="remember-option"><CheckboxField checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} />{t('auth.rememberMe')}</label><Button type="button" className="text-button" onClick={() => { setRequestingReset(true); onError('') }}>{t('auth.forgotPassword')}</Button></div>
-      <Button className="primary" disabled={busy}>{busy ? t('auth.signingIn') : t('auth.signIn')}<ArrowRight size={16} /></Button>
+      <Button variant="primary" disabled={busy}>{busy ? t('auth.signingIn') : t('auth.signIn')}<ArrowRight size={16} /></Button>
     </form>}
   </>
 }

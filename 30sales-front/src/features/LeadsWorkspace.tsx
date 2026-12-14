@@ -52,7 +52,7 @@ const readinessActionForBlocker = (blocker: SdrReadinessDto['blockers'][number])
   return null
 }
 
-export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbox, onOpenInbox, isPlatformAdmin = false }: { initialSearch?: string; currentUserId?: string; onSearchInbox: (search: string) => void; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean }) {
+export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbox, onOpenInbox, isPlatformAdmin = false, businessLines: businessLinesProp }: { initialSearch?: string; currentUserId?: string; onSearchInbox: (search: string) => void; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean; businessLines?: BusinessLineDto[] }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const contactsRequestId = useRef(0)
@@ -83,7 +83,8 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
   const [citiesFailed, setCitiesFailed] = useState(false)
   const [assignees, setAssignees] = useState<LeadAssigneeDto[] | null>(null)
   const [segments, setSegments] = useState<AccountSegmentDto[]>([])
-  const [businessLines, setBusinessLines] = useState<BusinessLineDto[]>([])
+  const [businessLinesFetched, setBusinessLinesFetched] = useState<BusinessLineDto[]>([])
+  const businessLines = businessLinesProp ?? businessLinesFetched
   const [businessLineFilter, setBusinessLineFilter] = useState('')
   const [sortBy, setSortBy] = useState<LeadSortBy>('nextActionAt')
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
@@ -441,15 +442,18 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
     return () => { active = false }
   }, [stateFilter, states])
   useEffect(() => {
+    if (businessLinesProp) return
     let active = true
     api.businessLines.list().then((result) => {
       if (!active) return
       const lines = result.data.filter((line) => line.status === 'active')
-      setBusinessLines(lines)
-      setForm((current) => ({ ...current, businessLineId: lines.some((line) => line.id === globalBusinessLineId) ? globalBusinessLineId : lines.some((line) => line.id === current.businessLineId) ? current.businessLineId : lines.find((line) => line.isDefault)?.id ?? lines[0]?.id ?? '' }))
-    }).catch(() => { if (active) setBusinessLines([]) })
+      setBusinessLinesFetched(lines)
+    }).catch(() => { if (active) setBusinessLinesFetched([]) })
     return () => { active = false }
-  }, [globalBusinessLineId])
+  }, [businessLinesProp])
+  useEffect(() => {
+    setForm((current) => ({ ...current, businessLineId: businessLines.some((line) => line.id === globalBusinessLineId) ? globalBusinessLineId : businessLines.some((line) => line.id === current.businessLineId) ? current.businessLineId : businessLines.find((line) => line.isDefault)?.id ?? businessLines[0]?.id ?? '' }))
+  }, [businessLines, globalBusinessLineId])
 
   const updateLeadForm = (update: Partial<CreateLeadInput>) => {
     setForm((current) => ({ ...current, ...update }))
@@ -686,7 +690,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
 
   return <section className="leads-page">
     <header className="leads-heading"><div><p className="eyebrow">{t('leads.eyebrow')}</p><h2>{t('leads.title')}</h2><p className="muted">{t('leads.description')}</p></div>
-      <div className="lead-actions"><Button type="button" className="primary add-lead" disabled={businessLines.length === 0} onClick={() => setShowForm(true)}><Plus size={16} />{t('leads.addLead')}</Button><CampaignsWorkspace onOpenInbox={onOpenInbox} /><Button type="button" onClick={openSdrPreview}><Bot size={16} />{t('sdrPreview.open')}</Button><Button type="button" className="refresh" onClick={() => setRefreshVersion((version) => version + 1)} aria-label={t('leads.refresh')}><RefreshCw size={16} /></Button></div>
+      <div className="lead-actions"><Button type="button" variant="primary" className="add-lead" disabled={businessLines.length === 0} onClick={() => setShowForm(true)}><Plus size={16} />{t('leads.addLead')}</Button><CampaignsWorkspace onOpenInbox={onOpenInbox} /><Button type="button" onClick={openSdrPreview}><Bot size={16} />{t('sdrPreview.open')}</Button><Button type="button" className="refresh" onClick={() => setRefreshVersion((version) => version + 1)} aria-label={t('leads.refresh')}><RefreshCw size={16} /></Button></div>
     </header>
     <Tabs className="lead-queue-tabs" role="tablist" aria-label={t('leads.queueViews')} onKeyDown={handleTabListKeyDown}>
       <Button type="button" role="tab" aria-selected={isAllLeadsQueue} tabIndex={isAllLeadsQueue ? 0 : -1} className={isAllLeadsQueue ? 'selected' : ''} onClick={showAllLeads}>{t('leads.allLeadsView')}</Button>
@@ -712,13 +716,13 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
         {startConversationChannels.length > 0 && <label>{t('leads.startConversationMessage')}<TextareaField value={startConversationMessage} onChange={(event) => { setStartConversationMessage(event.target.value); setStartConversationMessageEdited(true) }} required maxLength={4096} rows={5} /></label>}
         {!startConversationHasTemplate && !startConversationMessageEdited && <p className="lead-start-conversation-guidance">{t('leads.startConversationNoTemplate')}</p>}
         {startConversationError && <p className="form-error" role="alert">{startConversationError}</p>}
-        <Button type="submit" className="primary" disabled={!startConversationContactId || startConversationPhoneCheck?.key !== startConversationPhoneCheckKey || startConversationPhoneCheck.status !== 'available' || !startConversationChannelId || !startConversationMessage.trim() || startConversationLoading || (startConversationContactId === 'company-phone' && (!startConversationCompanyContactName.trim() || !startConversationCompanyPermissionBasis || startConversationCompanyPermissionEvidence.trim().length < 3)) || (startConversationContactId !== 'company-phone' && startConversationContacts.find((contact) => contact.id === startConversationContactId)?.outreachDecision !== CONTACT_OUTREACH_DECISION.approved && (!startConversationContactPermissionBasis || startConversationContactPermissionEvidence.trim().length < 3))}><MessageCirclePlus size={16} />{startConversationLoading ? t('common.loading') : t('leads.startConversationAction')}</Button>
+        <Button type="submit" variant="primary" disabled={!startConversationContactId || startConversationPhoneCheck?.key !== startConversationPhoneCheckKey || startConversationPhoneCheck.status !== 'available' || !startConversationChannelId || !startConversationMessage.trim() || startConversationLoading || (startConversationContactId === 'company-phone' && (!startConversationCompanyContactName.trim() || !startConversationCompanyPermissionBasis || startConversationCompanyPermissionEvidence.trim().length < 3)) || (startConversationContactId !== 'company-phone' && startConversationContacts.find((contact) => contact.id === startConversationContactId)?.outreachDecision !== CONTACT_OUTREACH_DECISION.approved && (!startConversationContactPermissionBasis || startConversationContactPermissionEvidence.trim().length < 3))}><MessageCirclePlus size={16} />{startConversationLoading ? t('common.loading') : t('leads.startConversationAction')}</Button>
       </form>}
     </Modal>
     <ConfirmDialog open={confirmAssignedLeadSend} onOpenChange={(open) => { setConfirmAssignedLeadSend(open); if (!open) { setStartConversationLead(null); setStartConversationError('') } }} title={t('leads.assignedLeadSendTitle')} description={t('leads.assignedLeadSendConfirm', { name: startConversationLead?.assignedToName ?? t('leads.unknownAssignee') })} confirmLabel={t('leads.sendAnyway')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} onConfirm={async () => await sendStartConversationMessage(false) || false} />
     <Modal open={showForm} onOpenChange={(open) => { setShowForm(open); if (!open) { setError(''); setDuplicateCandidates(null); setDuplicateOverrideReason('') } }} title={t('leads.newLead')} description={t('leads.newLeadHint')} closeLabel={t('common.close')} className="lead-create-modal">
     <form className="lead-form" onSubmit={createLead}>
-      {businessLines.length === 0 ? <WorkspaceState kind="empty" compact message={t('businessLines.empty')} /> : <div className="lead-fields">
+      {businessLines.length === 0 ? <WorkspaceState kind="empty" compact message={t('businessLines.empty')}><Button type="button" onClick={() => { setShowForm(false); navigate('/settings/business-lines') }}>{t('businessLines.createFirstLine')}</Button></WorkspaceState> : <div className="lead-fields">
         <label>{t('businessLines.title')}<SelectField value={form.businessLineId} onChange={(event) => updateLeadForm({ businessLineId: event.target.value })} required><option value="" disabled>{t('businessLines.selectLine')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
         <label>{t('leads.company')}<TextField value={form.accountName} onChange={(event) => updateLeadForm({ accountName: event.target.value })} minLength={2} maxLength={160} required /></label>
         <label>{t('leads.contactName')}<TextField value={form.contactName ?? ''} onChange={(event) => updateLeadForm({ contactName: event.target.value })} minLength={2} maxLength={160} /></label>
@@ -726,8 +730,8 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
         <label>{t('common.phone')}<PhoneField value={form.phone ?? ''} onValueChange={(phone) => updateLeadForm({ phone })} /></label>
       </div>}
       <p className="form-hint">{t('leads.contactChannelHint')}</p>
-      {duplicateCandidates && <section className="lead-duplicate-review" aria-live="polite"><div><strong>{t('leadDuplicateReview.title')}</strong><p>{t('leadDuplicateReview.hint')}</p></div><ul>{duplicateCandidates.map((candidate) => <li key={candidate.id}><span><strong>{candidate.accountName}{candidate.contactName ? ` · ${candidate.contactName}` : ''}</strong><small>{t(`leadStatuses.${candidate.status}`)} · {candidate.matchedBy.map((match) => t(`leadDuplicateReview.matchedBy.${match}`)).join(', ')}</small></span></li>)}</ul><label>{t('leadDuplicateReview.overrideReason')}<TextareaField value={duplicateOverrideReason} onChange={(event) => setDuplicateOverrideReason(event.target.value)} minLength={3} maxLength={500} required /></label><div className="lead-duplicate-actions"><Button type="button" className="status-change-cancel" disabled={saving} onClick={() => { setDuplicateCandidates(null); setDuplicateOverrideReason('') }}>{t('common.cancel')}</Button><Button type="button" className="primary" disabled={saving || duplicateOverrideReason.trim().length < 3} onClick={() => void saveLead(duplicateOverrideReason.trim())}>{saving ? t('common.saving') : t('leadDuplicateReview.createAnyway')}</Button></div></section>}
-      {!duplicateCandidates && <Button className="primary" disabled={saving || checkingDuplicates || businessLines.length === 0}>{checkingDuplicates ? t('leadDuplicateReview.checking') : saving ? t('common.saving') : t('leads.saveLead')}</Button>}
+      {duplicateCandidates && <section className="lead-duplicate-review" aria-live="polite"><div><strong>{t('leadDuplicateReview.title')}</strong><p>{t('leadDuplicateReview.hint')}</p></div><ul>{duplicateCandidates.map((candidate) => <li key={candidate.id}><span><strong>{candidate.accountName}{candidate.contactName ? ` · ${candidate.contactName}` : ''}</strong><small>{t(`leadStatuses.${candidate.status}`)} · {candidate.matchedBy.map((match) => t(`leadDuplicateReview.matchedBy.${match}`)).join(', ')}</small></span></li>)}</ul><label>{t('leadDuplicateReview.overrideReason')}<TextareaField value={duplicateOverrideReason} onChange={(event) => setDuplicateOverrideReason(event.target.value)} minLength={3} maxLength={500} required /></label><div className="lead-duplicate-actions"><Button type="button" className="status-change-cancel" disabled={saving} onClick={() => { setDuplicateCandidates(null); setDuplicateOverrideReason('') }}>{t('common.cancel')}</Button><Button type="button" variant="primary" disabled={saving || duplicateOverrideReason.trim().length < 3} onClick={() => void saveLead(duplicateOverrideReason.trim())}>{saving ? t('common.saving') : t('leadDuplicateReview.createAnyway')}</Button></div></section>}
+      {!duplicateCandidates && businessLines.length > 0 && <Button variant="primary" disabled={saving || checkingDuplicates}>{checkingDuplicates ? t('leadDuplicateReview.checking') : saving ? t('common.saving') : t('leads.saveLead')}</Button>}
     </form>
     </Modal>
     <Modal open={contactsLead !== null} onOpenChange={(open) => { if (!open) { contactsRequestId.current += 1; setContactsLead(null); setContactsError(''); setContactsGuidance(''); setAccountContactsError(''); setAccountContacts(null); setQualificationFactsError(''); setQualificationFacts(null); setQualificationFactForm(defaultQualificationFactForm); setContactForm({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' }); setActiveContactsTab(LEAD_CONTACT_MODAL_TAB.contacts) } }} title={t('leadContacts.title', { company: contactsLead?.accountName ?? '' })} description={t('leadContacts.description')} closeLabel={t('common.close')} className="lead-contacts-modal">
@@ -784,7 +788,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
           </div>
           <p className="lead-contact-form-hint">{t('leadContacts.optionalChannelHint')}</p>
           <label className="lead-contact-interest-field"><CheckboxField checked={contactForm.isInterested} onChange={(event) => setContactForm((current) => ({ ...current, isInterested: event.target.checked }))} />{t('leadContacts.markInterested')}</label>
-          <Button className="primary" disabled={contactsSaving}>{contactsSaving ? t('common.saving') : t('leadContacts.save')}</Button>
+          <Button variant="primary" disabled={contactsSaving}>{contactsSaving ? t('common.saving') : t('leadContacts.save')}</Button>
         </form>
         </div>
         <div hidden={activeContactsTab !== LEAD_CONTACT_MODAL_TAB.qualification} className="lead-contacts-tab-panel" role="tabpanel" id={LEAD_CONTACT_MODAL_TAB_ID.qualificationPanel} aria-labelledby={LEAD_CONTACT_MODAL_TAB_ID.qualification} tabIndex={0}>
@@ -820,7 +824,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
               {qualificationFactForm.state !== LEAD_QUALIFICATION_FACT_STATE.unknown && qualificationFactForm.state !== LEAD_QUALIFICATION_FACT_STATE.notApplicable && <label>{t('leadQualification.value')}<TextField value={qualificationFactForm.value ?? ''} onChange={(event) => setQualificationFactForm((current) => ({ ...current, value: event.target.value }))} maxLength={LEAD_QUALIFICATION_FACT_LIMITS.valueMaxLength} required /></label>}
               {qualificationFactForm.state !== LEAD_QUALIFICATION_FACT_STATE.unknown && qualificationFactForm.state !== LEAD_QUALIFICATION_FACT_STATE.notApplicable && <label>{t('leadQualification.evidence')}<TextareaField value={qualificationFactForm.evidence ?? ''} onChange={(event) => setQualificationFactForm((current) => ({ ...current, evidence: event.target.value }))} minLength={LEAD_QUALIFICATION_FACT_LIMITS.evidenceMinLength} maxLength={LEAD_QUALIFICATION_FACT_LIMITS.valueMaxLength} required /></label>}
             </div>
-            <Button className="primary" disabled={qualificationFactsSaving}>{qualificationFactsSaving ? t('common.saving') : t('leadQualification.save')}</Button>
+            <Button variant="primary" disabled={qualificationFactsSaving}>{qualificationFactsSaving ? t('common.saving') : t('leadQualification.save')}</Button>
           </form>
         </section>
         </div>

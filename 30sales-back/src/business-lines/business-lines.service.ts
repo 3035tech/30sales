@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { randomUUID } from 'node:crypto';
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { BusinessLineCreateCommandDto, BusinessLineListDto, BusinessLineMembersCommandDto, BusinessLineMembersDto, BusinessLineProposalProfileDto, BusinessLineProposalTemplateDto, BusinessLineRecordDto, BusinessLineUpdateCommandDto, type CreateBusinessLineDto, type SetBusinessLineMembersDto, type UpdateBusinessLineDto, type UpdateBusinessLineProposalProfileDto, type UpdateBusinessLineProposalTemplateDto } from './business-lines.dto';
 import { BUSINESS_LINE_ERROR } from './business-lines.constants';
 import { BusinessLinesRepository } from './business-lines.repository';

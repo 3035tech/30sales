@@ -49,7 +49,7 @@ export function ResetPassword() {
       </div> : <form className="login-form" onSubmit={submit}>
         <label>{t('auth.newPassword')}<TextField type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
         <label>{t('auth.confirmPassword')}<TextField type="password" autoComplete="new-password" minLength={8} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required /></label>
-        <Button className="primary" disabled={busy}>{busy ? t('auth.resettingPassword') : t('auth.resetPassword')}<ArrowRight size={16} /></Button>
+        <Button variant="primary" disabled={busy}>{busy ? t('auth.resettingPassword') : t('auth.resetPassword')}<ArrowRight size={16} /></Button>
         {error && <p className="access-error" role="alert">{error}</p>}
       </form>}
     </section>

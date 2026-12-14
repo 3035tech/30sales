@@ -1,6 +1,7 @@
 import { request, requestBlob } from '../request';
 import { z } from 'zod';
 import { type ActivityType, type OpportunityStage, type ProposalEditorNode, activitySchema, opportunityAssigneeSchema, opportunityAttachmentSchema, opportunityCommitmentSchema, opportunityConversationContextSchema, opportunityHistorySchema, opportunityTimelineTaskSchema, opportunityPageSchema, opportunityPipelineSummarySchema, opportunityProposalSchema, opportunityProposalTemplateSchema, opportunitySchema, pipelineStagesSchema, pipelinesSchema } from '../contracts';
+import { buildQueryString } from '../buildQueryString';
 
 
 export const opportunitiesApi = {
@@ -18,7 +19,7 @@ export const opportunitiesApi = {
       archive: (id: string) => request(`/api/v1/opportunities/pipelines/${encodeURIComponent(id)}`, pipelinesSchema, { method: 'DELETE' }),
     },
     pipelineStages: {
-      list: (pipelineId?: string) => request(`/api/v1/opportunities/pipeline-stages${pipelineId ? `?pipelineId=${encodeURIComponent(pipelineId)}` : ''}`, pipelineStagesSchema),
+      list: (pipelineId?: string) => request(`/api/v1/opportunities/pipeline-stages${buildQueryString({ pipelineId })}`, pipelineStagesSchema),
       create: (input: { pipelineId: string; name: string; afterStageKey: string }) => request('/api/v1/opportunities/pipeline-stages', pipelineStagesSchema, { method: 'POST', body: JSON.stringify(input) }),
       update: (key: string, input: { pipelineId: string; name: string }) => request(`/api/v1/opportunities/pipeline-stages/${encodeURIComponent(key)}`, pipelineStagesSchema, { method: 'PATCH', body: JSON.stringify(input) }),
       reorder: (pipelineId: string, stageKeys: string[]) => request('/api/v1/opportunities/pipeline-stages/order', pipelineStagesSchema, { method: 'PATCH', body: JSON.stringify({ pipelineId, stageKeys }) }),
@@ -26,70 +27,9 @@ export const opportunitiesApi = {
     },
     assignees: () => request('/api/v1/opportunities/assignees', z.array(opportunityAssigneeSchema)),
     assignOwner: (id: string, ownerUserId: string | null) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/owner`, opportunitySchema, { method: 'PATCH', body: JSON.stringify({ ownerUserId }) }),
-    list: (params: { businessLineId?: string; view?: 'mine' | 'all' | 'unassigned' | 'no_next_action' | 'overdue' | 'stale'; stage?: OpportunityStage; pipelineStageKey?: string; assignedToUserId?: string; dueAfter?: string; dueBefore?: string; forecastCategory?: 'pipeline' | 'best_case' | 'commit' | 'omitted'; expectedCloseFrom?: string; expectedCloseTo?: string; currency?: string; lossReasonCategory?: 'timing' | 'competitor' | 'price' | 'fit' | 'priority' | 'product' | 'no_decision_maker' | 'no_response' | 'other' | 'uncategorized'; closedAfter?: string; closedBefore?: string; noNextAction?: boolean; search?: string; opportunityId?: string; limit?: number; offset?: number } = {}) => {
-      const search = new URLSearchParams();
-      if (params.businessLineId) search.set('businessLineId', params.businessLineId);
-      if (params.view) search.set('view', params.view);
-      if (params.stage) search.set('stage', params.stage);
-      if (params.pipelineStageKey) search.set('pipelineStageKey', params.pipelineStageKey);
-      if (params.assignedToUserId) search.set('assignedToUserId', params.assignedToUserId);
-      if (params.dueAfter) search.set('dueAfter', params.dueAfter);
-      if (params.dueBefore) search.set('dueBefore', params.dueBefore);
-      if (params.forecastCategory) search.set('forecastCategory', params.forecastCategory);
-      if (params.expectedCloseFrom) search.set('expectedCloseFrom', params.expectedCloseFrom);
-      if (params.expectedCloseTo) search.set('expectedCloseTo', params.expectedCloseTo);
-      if (params.currency) search.set('currency', params.currency);
-      if (params.lossReasonCategory) search.set('lossReasonCategory', params.lossReasonCategory);
-      if (params.closedAfter) search.set('closedAfter', params.closedAfter);
-      if (params.closedBefore) search.set('closedBefore', params.closedBefore);
-      if (params.noNextAction) search.set('noNextAction', 'true');
-      if (params.search) search.set('search', params.search);
-      if (params.opportunityId) search.set('opportunityId', params.opportunityId);
-      if (params.limit !== undefined) search.set('limit', String(params.limit));
-      if (params.offset !== undefined) search.set('offset', String(params.offset));
-      return request(`/api/v1/opportunities?${search.toString()}`, z.array(opportunitySchema));
-    },
-    listPage: (params: { businessLineId?: string; pipelineId?: string; view?: 'mine' | 'all' | 'unassigned' | 'no_next_action' | 'overdue' | 'stale'; stage?: OpportunityStage; pipelineStageKey?: string; assignedToUserId?: string; dueAfter?: string; dueBefore?: string; forecastCategory?: 'pipeline' | 'best_case' | 'commit' | 'omitted'; expectedCloseFrom?: string; expectedCloseTo?: string; currency?: string; lossReasonCategory?: 'timing' | 'competitor' | 'price' | 'fit' | 'priority' | 'product' | 'no_decision_maker' | 'no_response' | 'other' | 'uncategorized'; closedAfter?: string; closedBefore?: string; noNextAction?: boolean; opportunityId?: string; search?: string; sortBy: 'nextActionAt' | 'accountName' | 'contactName' | 'stageChangedAt' | 'opportunityName' | 'stage' | 'ownerName'; sortDirection: 'asc' | 'desc'; limit: number; offset: number }) => {
-      const search = new URLSearchParams({ view: params.view ?? 'mine', sortBy: params.sortBy, sortDirection: params.sortDirection, limit: String(params.limit), offset: String(params.offset) });
-      if (params.businessLineId) search.set('businessLineId', params.businessLineId);
-      if (params.stage) search.set('stage', params.stage);
-      if (params.pipelineId) search.set('pipelineId', params.pipelineId);
-      if (params.pipelineStageKey) search.set('pipelineStageKey', params.pipelineStageKey);
-      if (params.assignedToUserId) search.set('assignedToUserId', params.assignedToUserId);
-      if (params.dueAfter) search.set('dueAfter', params.dueAfter);
-      if (params.dueBefore) search.set('dueBefore', params.dueBefore);
-      if (params.forecastCategory) search.set('forecastCategory', params.forecastCategory);
-      if (params.expectedCloseFrom) search.set('expectedCloseFrom', params.expectedCloseFrom);
-      if (params.expectedCloseTo) search.set('expectedCloseTo', params.expectedCloseTo);
-      if (params.currency) search.set('currency', params.currency);
-      if (params.lossReasonCategory) search.set('lossReasonCategory', params.lossReasonCategory);
-      if (params.closedAfter) search.set('closedAfter', params.closedAfter);
-      if (params.closedBefore) search.set('closedBefore', params.closedBefore);
-      if (params.noNextAction) search.set('noNextAction', 'true');
-      if (params.opportunityId) search.set('opportunityId', params.opportunityId);
-      if (params.search) search.set('search', params.search);
-      return request(`/api/v1/opportunities/page?${search.toString()}`, opportunityPageSchema);
-    },
-    summary: (params: { businessLineId?: string; pipelineId?: string; view?: 'mine' | 'all' | 'unassigned' | 'no_next_action' | 'overdue' | 'stale'; stage?: OpportunityStage; pipelineStageKey?: string; assignedToUserId?: string; dueAfter?: string; dueBefore?: string; forecastCategory?: 'pipeline' | 'best_case' | 'commit' | 'omitted'; expectedCloseFrom?: string; expectedCloseTo?: string; currency?: string; lossReasonCategory?: 'timing' | 'competitor' | 'price' | 'fit' | 'priority' | 'product' | 'no_decision_maker' | 'no_response' | 'other' | 'uncategorized'; closedAfter?: string; closedBefore?: string; noNextAction?: boolean; search?: string }) => {
-      const search = new URLSearchParams({ view: params.view ?? 'mine' });
-      if (params.businessLineId) search.set('businessLineId', params.businessLineId);
-      if (params.pipelineId) search.set('pipelineId', params.pipelineId);
-      if (params.stage) search.set('stage', params.stage);
-      if (params.pipelineStageKey) search.set('pipelineStageKey', params.pipelineStageKey);
-      if (params.assignedToUserId) search.set('assignedToUserId', params.assignedToUserId);
-      if (params.dueAfter) search.set('dueAfter', params.dueAfter);
-      if (params.dueBefore) search.set('dueBefore', params.dueBefore);
-      if (params.forecastCategory) search.set('forecastCategory', params.forecastCategory);
-      if (params.expectedCloseFrom) search.set('expectedCloseFrom', params.expectedCloseFrom);
-      if (params.expectedCloseTo) search.set('expectedCloseTo', params.expectedCloseTo);
-      if (params.currency) search.set('currency', params.currency);
-      if (params.lossReasonCategory) search.set('lossReasonCategory', params.lossReasonCategory);
-      if (params.closedAfter) search.set('closedAfter', params.closedAfter);
-      if (params.closedBefore) search.set('closedBefore', params.closedBefore);
-      if (params.noNextAction) search.set('noNextAction', 'true');
-      if (params.search) search.set('search', params.search);
-      return request(`/api/v1/opportunities/summary?${search.toString()}`, opportunityPipelineSummarySchema);
-    },
+    list: (params: { businessLineId?: string; view?: 'mine' | 'all' | 'unassigned' | 'no_next_action' | 'overdue' | 'stale'; stage?: OpportunityStage; pipelineStageKey?: string; assignedToUserId?: string; dueAfter?: string; dueBefore?: string; forecastCategory?: 'pipeline' | 'best_case' | 'commit' | 'omitted'; expectedCloseFrom?: string; expectedCloseTo?: string; currency?: string; lossReasonCategory?: 'timing' | 'competitor' | 'price' | 'fit' | 'priority' | 'product' | 'no_decision_maker' | 'no_response' | 'other' | 'uncategorized'; closedAfter?: string; closedBefore?: string; noNextAction?: boolean; search?: string; opportunityId?: string; limit?: number; offset?: number } = {}) => request(`/api/v1/opportunities${buildQueryString(params)}`, z.array(opportunitySchema)),
+    listPage: (params: { businessLineId?: string; pipelineId?: string; view?: 'mine' | 'all' | 'unassigned' | 'no_next_action' | 'overdue' | 'stale'; stage?: OpportunityStage; pipelineStageKey?: string; assignedToUserId?: string; dueAfter?: string; dueBefore?: string; forecastCategory?: 'pipeline' | 'best_case' | 'commit' | 'omitted'; expectedCloseFrom?: string; expectedCloseTo?: string; currency?: string; lossReasonCategory?: 'timing' | 'competitor' | 'price' | 'fit' | 'priority' | 'product' | 'no_decision_maker' | 'no_response' | 'other' | 'uncategorized'; closedAfter?: string; closedBefore?: string; noNextAction?: boolean; opportunityId?: string; search?: string; sortBy: 'nextActionAt' | 'accountName' | 'contactName' | 'stageChangedAt' | 'opportunityName' | 'stage' | 'ownerName'; sortDirection: 'asc' | 'desc'; limit: number; offset: number }) => request(`/api/v1/opportunities/page${buildQueryString({ ...params, view: params.view ?? 'mine' })}`, opportunityPageSchema),
+    summary: (params: { businessLineId?: string; pipelineId?: string; view?: 'mine' | 'all' | 'unassigned' | 'no_next_action' | 'overdue' | 'stale'; stage?: OpportunityStage; pipelineStageKey?: string; assignedToUserId?: string; dueAfter?: string; dueBefore?: string; forecastCategory?: 'pipeline' | 'best_case' | 'commit' | 'omitted'; expectedCloseFrom?: string; expectedCloseTo?: string; currency?: string; lossReasonCategory?: 'timing' | 'competitor' | 'price' | 'fit' | 'priority' | 'product' | 'no_decision_maker' | 'no_response' | 'other' | 'uncategorized'; closedAfter?: string; closedBefore?: string; noNextAction?: boolean; search?: string }) => request(`/api/v1/opportunities/summary${buildQueryString({ ...params, view: params.view ?? 'mine' })}`, opportunityPipelineSummarySchema),
     transition: (id: string, input: { expectedPipelineId: string; pipelineId: string; expectedStage: OpportunityStage; expectedPipelineStageKey?: string; stage: OpportunityStage; pipelineStageKey?: string; reason?: string; nextAction?: string; nextActionAt?: string; amount?: string; currency?: string; closedAt?: string; estimatedCloseDate?: string | null; forecastCategory?: "pipeline" | "best_case" | "commit" | "omitted"; lossReasonCategory?: "timing" | "competitor" | "price" | "fit" | "priority" | "product" | "no_decision_maker" | "no_response" | "other"; lossReason?: string; ownerUserId?: string | null }) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/stage`, opportunitySchema, { method: 'PATCH', body: JSON.stringify(input) }),
     updateNextAction: (id: string, input: { expectedUpdatedAt: string; nextAction: string; nextActionAt: string }) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/next-action`, z.object({ updated: z.literal(true) }), { method: 'PATCH', body: JSON.stringify(input) }),
     history: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/history`, z.array(opportunityHistorySchema)),

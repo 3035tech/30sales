@@ -52,7 +52,7 @@ export function CloserSlaSettingsWorkspace() {
         </div>
       </div>)}
       {!settings.canManage && <p className="notice">{t('closerSlaSettings.managerOnly')}</p>}
-      {settings.canManage && <div className="closer-sla-footer"><Button className="primary" type="submit" disabled={saving}>{saving ? t('closerSlaSettings.saving') : <><Save size={15} />{t('closerSlaSettings.save')}</>}</Button></div>}
+      {settings.canManage && <div className="closer-sla-footer"><Button variant="primary" type="submit" disabled={saving}>{saving ? t('closerSlaSettings.saving') : <><Save size={15} />{t('closerSlaSettings.save')}</>}</Button></div>}
       {error && <WorkspaceState kind="error" compact message={error} />}
     </form> : <WorkspaceState kind="error" message={error || t('closerSlaSettings.loadFailed')} />}
   </section>

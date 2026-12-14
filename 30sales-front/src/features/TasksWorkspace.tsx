@@ -262,7 +262,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
       <div className="task-header-actions">
         {pageView === 'list' ? <>
           <Button type="button" onClick={() => setPageView('calendar')}><CalendarDays size={16} aria-hidden="true" />{t('tasks.calendar.show')}</Button>
-          <Button type="button" className="primary" onClick={() => openCreateTask()}><Plus size={16} />{t('tasks.newTask')}</Button>
+          <Button type="button" variant="primary" onClick={() => openCreateTask()}><Plus size={16} />{t('tasks.newTask')}</Button>
         </> : <Button type="button" onClick={() => setPageView('list')}><ListTodo size={16} aria-hidden="true" />{t('tasks.calendar.showList')}</Button>}
         <Button type="button" className="refresh" onClick={() => pageView === 'calendar' ? setCalendarRefreshTick((tick) => tick + 1) : void refresh()} aria-label={t('tasks.refresh')}><RefreshCw size={16} /></Button>
       </div>
@@ -337,7 +337,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
         <label>{t('tasks.action')}<TextField value={title} onChange={(event) => setTitle(event.target.value)} minLength={2} maxLength={240} placeholder={t('tasks.actionPlaceholder')} required /></label>
         <label>{t('tasks.typeLabel')}<SelectField value={taskTypeValue} onChange={(event) => setTaskTypeValue(event.target.value as TaskDto['type'])}>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField>{taskTypeValue === 'google_meet' && <small>{t('tasks.googleMeetHint')}</small>}</label>
         <label>{t('tasks.dueAt')}<CalendarField mode="datetime-local" value={dueAt} onValueChange={(value) => setDueAt(value)} required /></label>
-        <Button className="primary" disabled={saving || !selectedLead}>{saving ? t('common.saving') : t('tasks.addTask')}</Button>
+        <Button variant="primary" disabled={saving || !selectedLead}>{saving ? t('common.saving') : t('tasks.addTask')}</Button>
       </div>
     </form>
     </Modal>
@@ -375,7 +375,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
           <label>{t('taskCompletion.result')}<SelectField ref={completionSelectRef} value={completionResult} onChange={(event) => setCompletionResult(event.target.value as typeof completionResult)}><option value="completed">{t('taskCompletion.results.completed')}</option><option value="contacted">{t('taskCompletion.results.contacted')}</option><option value="no_response">{t('taskCompletion.results.no_response')}</option><option value="follow_up">{t('taskCompletion.results.follow_up')}</option></SelectField></label>
           <label>{t('taskCompletion.resultNote')}<TextareaField value={completionNote} onChange={(event) => setCompletionNote(event.target.value)} maxLength={2000} /></label>
           {completionResult === 'follow_up' && <div className="task-follow-up"><label>{t('taskCompletion.followUpTitle')}<TextField value={followUpTitle} onChange={(event) => setFollowUpTitle(event.target.value)} minLength={2} maxLength={240} required /></label><label>{t('taskCompletion.followUpDueAt')}<CalendarField mode="datetime-local" value={followUpDueAt} onValueChange={(value) => setFollowUpDueAt(value)} required /></label></div>}
-          <div className="task-completion-actions"><Button type="button" onClick={() => setCompletionTaskId('')}>{t('common.cancel')}</Button><Button className="primary" disabled={completionSaving}>{completionSaving ? t('common.saving') : t('taskCompletion.saveResult')}</Button></div>
+          <div className="task-completion-actions"><Button type="button" onClick={() => setCompletionTaskId('')}>{t('common.cancel')}</Button><Button variant="primary" disabled={completionSaving}>{completionSaving ? t('common.saving') : t('taskCompletion.saveResult')}</Button></div>
         </form>}
       </li> })}</ul>}
       <footer className="task-pagination"><span>{t('table.range', { from: total ? offset + 1 : 0, to: Math.min(offset + pageSize, total), total })}</span><label>{t('table.rowsPerPage')}<SelectField value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setOffset(0) }}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option></SelectField></label><div><Button type="button" aria-label={t('table.previous')} onClick={() => setOffset(Math.max(0, offset - pageSize))} disabled={loading || offset === 0}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(offset / pageSize) + 1} pageCount={Math.max(1, Math.ceil(total / pageSize))} onPageChange={(page) => setOffset((page - 1) * pageSize)} disabled={loading} /><Button type="button" aria-label={t('table.next')} onClick={() => setOffset(offset + pageSize)} disabled={loading || !hasNextPage}><ChevronRight size={16} aria-hidden="true" /></Button></div></footer>

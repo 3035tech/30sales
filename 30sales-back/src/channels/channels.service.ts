@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { CHANNEL_HEALTH_STATUS, ChannelBusinessLineTransferDto, ChannelConnectionStatusUpdateDto, ChannelCredentialsDto, ChannelHealthCheckAuditDto, ChannelHealthCheckDto, ChannelMonitoringCheckDto, ChannelMonitoringStatusDto, ChannelRecordDto, ChannelRepositoryCreateDto, ChannelRepositoryCredentialsDto, ChannelRepositoryDeleteScheduleExceptionDto, ChannelRepositoryScheduleExceptionDto, ChannelRepositoryUpdateDto, channelCredentialsSchema, CreateChannelDto, platformEvolutionSecretsSchema, TransferChannelBusinessLineDto, UpdateChannelDto, WhatsappNumberCheckDto, type WhatsappNumberCheckInputDto } from './channels.dto';
 import type { ChannelConnectionStatus, ChannelHealthStatus, ChannelMonitoringCheckInputDto, ChannelScheduleExceptionDto, ChannelScheduleExceptionInputDto, ConfigureChannelCredentialsDto, EvolutionWebhookConfigurationStatus } from './channels.dto';
 import { ChannelCredentialCryptoService } from './channel-credential-crypto.service';

@@ -1,47 +1,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { lookup } from 'dns/promises';
 import type { MessageEvent } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { LinkPreviewService } from '../common/link-preview.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { AssignConversationDto, ConversationAssignDto, ConversationAutomationMode, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, ConversationFollowUpCreateDto, CreateConversationNoteDto, CreateConversationTagDto, LinkPreviewDto, ListConversationsQueryDto, MarkConversationReadInputDto, MessageRecordDto, SendConversationMessageDto, SendConversationMediaDto, SendConversationContactDto, type ConversationStatusUpdateInputDto, type ReconcileConversationContactInputDto, type CreateConversationOpportunityInputDto, type CreateConversationFollowUpInputDto, type ConversationTypingPresenceInputDto, type UpdateConversationContactDetailsInputDto, type StartLeadConversationInputDto, type SendLeadFirstMessageInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
-
-function isPrivateIp(ip: string): boolean {
-  if (ip === '::1' || ip === '0:0:0:0:0:0:0:1' || ip.startsWith('::ffff:')) return true
-  if (ip.startsWith('fd') || ip.startsWith('fe80') || ip.startsWith('fc') || ip.startsWith('::')) return true
-  const parts = ip.split('.').map(Number)
-  if (parts.length !== 4 || parts.some((n) => isNaN(n) || n < 0 || n > 255)) return false
-  const [a, b] = parts
-  if (a === 10 || a === 127 || a === 0) return true
-  if (a === 172 && b >= 16 && b <= 31) return true
-  if (a === 192 && b === 168) return true
-  if (a === 169 && b === 254) return true
-  if (a === 100 && b >= 64 && b <= 127) return true
-  return false
-}
-
-function extractOgTag(html: string, property: string): string | null {
-  const escaped = property.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const a = new RegExp(`<meta[^>]+property=["']${escaped}["'][^>]+content=["']([^"']{1,500})["']`, 'i').exec(html)
-  if (a) return a[1].trim()
-  const b = new RegExp(`<meta[^>]+content=["']([^"']{1,500})["'][^>]+property=["']${escaped}["']`, 'i').exec(html)
-  return b ? b[1].trim() : null
-}
-
-function extractMetaName(html: string, name: string): string | null {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const a = new RegExp(`<meta[^>]+name=["']${escaped}["'][^>]+content=["']([^"']{1,500})["']`, 'i').exec(html)
-  if (a) return a[1].trim()
-  const b = new RegExp(`<meta[^>]+content=["']([^"']{1,500})["'][^>]+name=["']${escaped}["']`, 'i').exec(html)
-  return b ? b[1].trim() : null
-}
-
-function extractHtmlTitle(html: string): string | null {
-  const match = /<title[^>]*>([^<]{1,300})<\/title>/i.exec(html)
-  return match ? match[1].trim() : null
-}
 import { InboxRepository } from './inbox.repository';
 import { ChannelCredentialResolverService } from '../channels/channel-credential-resolver.service';
 import { ChannelMessagingAdapterRegistry } from './channel-messaging-adapter.registry';
@@ -58,7 +23,6 @@ import { EvolutionLabelsAdapter } from './evolution-labels.adapter';
 
 const PROFILE_PICTURE_CACHE_MS = 30 * 24 * 60 * 60 * 1000;
 const PROFILE_PICTURE_MISS_CACHE_MS = 24 * 60 * 60 * 1000;
-const profilePictureRequests = new Map<string, Promise<void>>();
 type NotModifiedProfilePicture = { notModified: true; etag: string };
 type CachedProfilePicture = { stream: Awaited<ReturnType<MediaStorage['read']>>; mimeType: string; etag: string | null };
 function profilePictureEtag(fetchedAt: Date | null): string | null {
@@ -68,10 +32,28 @@ function matchesIfNoneMatch(header: string | undefined, etag: string | null): bo
   return Boolean(header && etag && header.split(',').some((candidate) => candidate.trim() === '*' || candidate.trim() === etag));
 }
 
+interface SendHumanMessageCommand {
+  organizationId: string;
+  userId: string;
+  conversationId: string;
+  bodyText: string | null;
+  idempotencyKey: string;
+  correlationId: string | null;
+  media: PreparedOutboundMedia | null;
+  contact: SendConversationContactDto | null;
+  isPlatformOrganizationContext: boolean;
+  targetMessageId?: string | null;
+  mode?: 'reply' | 'reaction';
+  allowLeadQueueSend?: boolean;
+  leadId?: string | null;
+  leadContactId?: string | null;
+}
+
 @Injectable()
 export class InboxService {
   private readonly logger = new Logger(InboxService.name);
-  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: InboxRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly realtime: InboxRealtimeService, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage, private readonly profilePictures: EvolutionProfilePictureAdapter, private readonly evolutionLabels: EvolutionLabelsAdapter) {}
+  private readonly profilePictureRequests = new Map<string, Promise<void>>();
+  constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: InboxRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly realtime: InboxRealtimeService, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage, private readonly profilePictures: EvolutionProfilePictureAdapter, private readonly evolutionLabels: EvolutionLabelsAdapter, private readonly linkPreview: LinkPreviewService) {}
 
   async profilePicture(request: ApiRequestDto, conversationId: string, ifNoneMatch?: string): Promise<NotModifiedProfilePicture | CachedProfilePicture | null> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
@@ -89,7 +71,7 @@ export class InboxService {
     }
 
     const requestKey = `${context.organizationId}:${target.personId}`;
-    let pending = profilePictureRequests.get(requestKey);
+    let pending = this.profilePictureRequests.get(requestKey);
     if (!pending) {
       pending = (async () => {
         const credentials = await this.credentialResolver.resolve(context.organizationId, target.channelId, target.credentials);
@@ -101,8 +83,8 @@ export class InboxService {
         }
         const storageKey = await this.storage.putProfilePicture(context.organizationId, target.personId, photo.content, photo.mimeType);
         await this.repository.saveProfilePicture(context.organizationId, target.personId, storageKey, photo.mimeType, new Date());
-      })().finally(() => profilePictureRequests.delete(requestKey));
-      profilePictureRequests.set(requestKey, pending);
+      })().finally(() => this.profilePictureRequests.delete(requestKey));
+      this.profilePictureRequests.set(requestKey, pending);
     }
     try { await pending; }
     catch (error: unknown) {
@@ -165,7 +147,7 @@ export class InboxService {
   async sendLeadFirstMessage(request: ApiRequestDto, input: SendLeadFirstMessageInputDto): Promise<{ conversationId: string; existing: boolean; message: MessageRecordDto }> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     const started = await this.startFromLead(request, { leadId: input.leadId, leadContactId: input.leadContactId, channelId: input.channelId });
-    const message = await this.sendHumanMessage(context.organizationId, context.userId, started.conversationId, input.bodyText, input.idempotencyKey, request.correlationId, null, null, context.isPlatformOrganizationContext, null, 'reply', true, input.leadId, input.leadContactId);
+    const message = await this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId: started.conversationId, bodyText: input.bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext, allowLeadQueueSend: true, leadId: input.leadId, leadContactId: input.leadContactId });
     return { conversationId: started.conversationId, existing: started.existing, message };
   }
   async channels(request: ApiRequestDto) {
@@ -253,58 +235,7 @@ export class InboxService {
   }
   async getLinkPreview(request: ApiRequestDto, rawUrl: string): Promise<LinkPreviewDto | null> {
     await this.tenantAccess.require(request, 'read', 'inbox');
-    if (!rawUrl || rawUrl.length > 2048) return null;
-    let parsed: URL;
-    try { parsed = new URL(rawUrl) } catch { return null }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    // Follow redirects manually so every hop is DNS-resolved and private-IP-checked.
-    // redirect:'follow' would re-resolve without our check, allowing DNS rebinding attacks.
-    let currentUrl = rawUrl;
-    let html: string | null = null;
-    for (let hop = 0; hop <= 5; hop++) {
-      let hopParsed: URL;
-      try { hopParsed = new URL(currentUrl) } catch { return null }
-      if (hopParsed.protocol !== 'http:' && hopParsed.protocol !== 'https:') return null;
-      let resolvedAddress: string;
-      try { resolvedAddress = (await lookup(hopParsed.hostname)).address } catch { return null }
-      if (isPrivateIp(resolvedAddress)) return null;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5_000);
-      let response: Response;
-      try {
-        response = await fetch(currentUrl, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; bot/1.0)', Accept: 'text/html' }, redirect: 'manual' });
-      } catch { return null } finally { clearTimeout(timer) }
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
-        if (!location) return null;
-        try { currentUrl = new URL(location, currentUrl).href } catch { return null }
-        continue;
-      }
-      if (!response.ok) return null;
-      const contentType = response.headers.get('content-type') ?? '';
-      if (!contentType.includes('text/html')) return null;
-      const decoder = new TextDecoder();
-      const reader = response.body?.getReader();
-      let chunk = ''; let totalBytes = 0;
-      if (reader) {
-        while (totalBytes < 300_000) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunk += decoder.decode(value, { stream: true }); totalBytes += value.byteLength;
-          if (chunk.includes('</head>') || chunk.includes('<body')) break;
-        }
-        await reader.cancel().catch(() => undefined);
-      }
-      html = chunk;
-      break;
-    }
-    if (!html) return null;
-    const title = extractOgTag(html, 'og:title') ?? extractHtmlTitle(html);
-    const description = extractOgTag(html, 'og:description') ?? extractMetaName(html, 'description');
-    const rawImage = extractOgTag(html, 'og:image');
-    let image: string | null = null;
-    if (rawImage) { try { const imgUrl = new URL(rawImage, currentUrl); if (imgUrl.protocol === 'http:' || imgUrl.protocol === 'https:') image = imgUrl.href } catch { /* ignore */ } }
-    return new LinkPreviewDto(rawUrl, title, description, image);
+    return this.linkPreview.getLinkPreview(rawUrl);
   }
   async claim(request: ApiRequestDto, conversationId: string) {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
@@ -391,23 +322,29 @@ export class InboxService {
   async sendMessage(request: ApiRequestDto, conversationId: string, input: SendConversationMessageDto): Promise<MessageRecordDto> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     if (input.mode === 'reaction' && (!input.targetMessageId || [...new Intl.Segmenter().segment(input.bodyText)].length !== 1 || !/[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(input.bodyText))) throw new BadRequestException({ code: 'INVALID_MESSAGE_REACTION', message: 'A reaction must be a single emoji and target a message.' });
-    return this.sendHumanMessage(context.organizationId, context.userId, conversationId, input.bodyText, input.idempotencyKey, request.correlationId, null, null, context.isPlatformOrganizationContext, input.targetMessageId ?? null, input.mode);
+    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText: input.bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext, targetMessageId: input.targetMessageId ?? null, mode: input.mode });
   }
   async sendMediaMessage(request: ApiRequestDto, conversationId: string, input: SendConversationMediaDto, file: IncomingMediaFile | undefined): Promise<MessageRecordDto> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     const media = prepareOutboundMedia(file);
     const bodyText = input.bodyText?.trim() || null;
     if (media.metadata.mediaType === OUTBOUND_MEDIA_TYPE.audio && bodyText) throw new BadRequestException({ code: OUTBOUND_MEDIA_ERROR.audioCaptionUnsupported, message: 'Audio messages cannot include a caption. Send the text separately.' });
-    return this.sendHumanMessage(context.organizationId, context.userId, conversationId, bodyText, input.idempotencyKey, request.correlationId, media, null, context.isPlatformOrganizationContext);
+    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media, contact: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
   }
   async sendContactMessage(request: ApiRequestDto, conversationId: string, input: SendConversationContactDto): Promise<MessageRecordDto> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     const phoneDigits = input.phoneNumber.replace(/\D/g, '');
     if (phoneDigits.length < 8 || phoneDigits.length > 15 || phoneDigits.startsWith('0')) throw new BadRequestException({ code: 'INVALID_CONTACT_PHONE', message: 'Enter a valid international phone number, including the country code.' });
     const bodyText = [input.fullName, `+${phoneDigits}`, input.organization, input.email, input.url].filter(Boolean).join(' · ');
-    return this.sendHumanMessage(context.organizationId, context.userId, conversationId, bodyText, input.idempotencyKey, request.correlationId, null, input, context.isPlatformOrganizationContext);
+    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: input, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
   }
-  private async sendHumanMessage(organizationId: string, userId: string, conversationId: string, bodyText: string | null, idempotencyKey: string, correlationId: string | null, media: PreparedOutboundMedia | null, contact: SendConversationContactDto | null, isPlatformOrganizationContext: boolean, targetMessageId: string | null = null, mode: 'reply' | 'reaction' = 'reply', allowLeadQueueSend = false, leadId: string | null = null, leadContactId: string | null = null): Promise<MessageRecordDto> {
+  private async sendHumanMessage(cmd: SendHumanMessageCommand): Promise<MessageRecordDto> {
+    const { organizationId, userId, conversationId, bodyText, idempotencyKey, correlationId, media, contact, isPlatformOrganizationContext } = cmd;
+    const targetMessageId = cmd.targetMessageId ?? null;
+    const mode = cmd.mode ?? 'reply';
+    const allowLeadQueueSend = cmd.allowLeadQueueSend ?? false;
+    const leadId = cmd.leadId ?? null;
+    const leadContactId = cmd.leadContactId ?? null;
     const prepared = await this.repository.prepareMessageSend(new ConversationMessageSendDto(organizationId, conversationId, userId, bodyText, idempotencyKey, correlationId, media?.metadata ?? null, isPlatformOrganizationContext, targetMessageId, mode, allowLeadQueueSend, leadId, leadContactId));
     if (prepared === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (prepared === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can send a human reply.' });

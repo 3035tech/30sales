@@ -81,7 +81,7 @@ export function AcceptInvitation() {
       {!loginMode && <label>{t('invitation.yourName')}<TextField autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required /></label>}
       <label>{t('invitation.invitedEmail')}<TextField type="email" normalize="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
       <label>{t('invitation.password')}<TextField type="password" autoComplete={loginMode ? 'current-password' : 'new-password'} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-      <Button className="primary" disabled={busy}>{busy ? t('invitation.signingIn') : loginMode ? t('invitation.signInAccept') : t('invitation.createAccount')}<ArrowRight size={16} /></Button>
+      <Button variant="primary" disabled={busy}>{busy ? t('invitation.signingIn') : loginMode ? t('invitation.signInAccept') : t('invitation.createAccount')}<ArrowRight size={16} /></Button>
       <Button type="button" className="text-button" onClick={() => { setLoginMode(!loginMode); setError('') }}>{loginMode ? t('invitation.newAccount') : t('invitation.existingAccount')}</Button>
     </form>}
     {hasSession && verified && !error && <span className="invite-status"><Check size={15} />{t('invitation.accessConfirmed')}</span>}

@@ -255,7 +255,7 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
           <label>{t('userProfile.name')}<TextField autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={120} /></label>
           <label>{t('userProfile.email')}<TextField type="email" autoComplete="email" value={user.email} readOnly hint={t('userProfile.emailChangeHint')} /></label>
           <div className="user-profile-actions">
-            <Button className="primary" disabled={busy || !name.trim()}>{t('userProfile.saveProfile')}</Button>
+            <Button variant="primary" disabled={busy || !name.trim()}>{t('userProfile.saveProfile')}</Button>
             {profileMessage && <p role={profileMessageIsError ? 'alert' : 'status'}>{profileMessage}</p>}
           </div>
         </form>
@@ -271,7 +271,7 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
           <label>{t('userProfile.newPassword')}<TextField type="password" autoComplete="new-password" value={newPassword} onChange={(event) => { setNewPassword(event.target.value); setPasswordConfirmationError('') }} required minLength={8} /></label>
           <label>{t('userProfile.confirmPassword')}<TextField type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => { setConfirmPassword(event.target.value); setPasswordConfirmationError('') }} error={passwordConfirmationError} required minLength={8} /></label>
           <div className="user-profile-actions">
-            <Button className="primary" disabled={busy}>{t('userProfile.updatePassword')}</Button>
+            <Button variant="primary" disabled={busy}>{t('userProfile.updatePassword')}</Button>
             {passwordMessage && <p role={passwordMessageIsError ? 'alert' : 'status'}>{passwordMessage}</p>}
           </div>
         </form>
@@ -306,11 +306,11 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
                 </div>
                 <form className="user-profile-form" onSubmit={confirmTwoFactor}>
                   <label>{t('userProfile.twoFactorCode')}<TextField type="text" inputMode="numeric" autoComplete="one-time-code" value={twoFactorCode} onChange={(event) => setTwoFactorCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} required minLength={6} maxLength={6} /></label>
-                  <div className="user-profile-actions"><Button className="primary" type="submit" disabled={busy || twoFactorCode.length !== 6}>{t('userProfile.confirmTwoFactor')}</Button></div>
+                  <div className="user-profile-actions"><Button variant="primary" type="submit" disabled={busy || twoFactorCode.length !== 6}>{t('userProfile.confirmTwoFactor')}</Button></div>
                 </form>
               </div> : <form className="user-profile-form enable-two-factor-form" onSubmit={startTwoFactor}>
                 <label>{t('userProfile.currentPassword')}<TextField type="password" autoComplete="current-password" value={enablePassword} onChange={(event) => setEnablePassword(event.target.value)} required /></label>
-                <div className="user-profile-actions"><Button className="primary" type="submit" disabled={busy || !enablePassword}>{t('userProfile.enableTwoFactor')}</Button></div>
+                <div className="user-profile-actions"><Button variant="primary" type="submit" disabled={busy || !enablePassword}>{t('userProfile.enableTwoFactor')}</Button></div>
               </form>}
         {securityMessage && <p className="user-profile-feedback" role="alert">{securityMessage}</p>}
       </>}
@@ -324,8 +324,8 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
           {!googleStatus.configured ? <WorkspaceState kind="empty" compact message={t('userProfile.googleNotConfigured')} /> : googleStatus.connected ? <>
             <p className="user-profile-status"><CalendarDays size={17} aria-hidden="true" />{t('userProfile.googleConnectedAs', { email: googleStatus.email ?? '' })}</p>
             {(!googleStatus.canCreateMeet || !googleStatus.canScheduleMeeting) && <p>{t('userProfile.googleMeetPermissionMissing')}</p>}
-            <div className="user-profile-actions">{!googleStatus.canCreateMeet && <Button className="primary" type="button" disabled={googleBusy} onClick={() => void connectGoogleCalendar()}>{googleBusy ? t('userProfile.googleConnecting') : t('userProfile.googleAuthorizeMeet')}</Button>}<Button type="button" disabled={googleBusy} onClick={() => void disconnectGoogleCalendar()}>{t('userProfile.googleDisconnect')}</Button></div>
-          </> : <div className="user-profile-actions"><Button className="primary" type="button" disabled={googleBusy} onClick={() => void connectGoogleCalendar()}>{googleBusy ? t('userProfile.googleConnecting') : t('userProfile.googleConnect')}</Button></div>}
+            <div className="user-profile-actions">{!googleStatus.canCreateMeet && <Button variant="primary" type="button" disabled={googleBusy} onClick={() => void connectGoogleCalendar()}>{googleBusy ? t('userProfile.googleConnecting') : t('userProfile.googleAuthorizeMeet')}</Button>}<Button type="button" disabled={googleBusy} onClick={() => void disconnectGoogleCalendar()}>{t('userProfile.googleDisconnect')}</Button></div>
+          </> : <div className="user-profile-actions"><Button variant="primary" type="button" disabled={googleBusy} onClick={() => void connectGoogleCalendar()}>{googleBusy ? t('userProfile.googleConnecting') : t('userProfile.googleConnect')}</Button></div>}
           {googleMessage && <p className="user-profile-feedback" role={googleMessageError ? 'alert' : 'status'}>{googleMessage}</p>}
         </div>}
       </>}

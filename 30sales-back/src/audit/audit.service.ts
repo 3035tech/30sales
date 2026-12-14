@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { AuditEventsPageDto, AuditRepositoryListDto, ListAuditEventsQueryDto } from './audit.dto';
 import { AuditRepository } from './audit.repository';
 

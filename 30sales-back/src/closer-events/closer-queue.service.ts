@@ -1,14 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { InboxService } from '../inbox/inbox.service';
 import { listConversationsSchema, type ConversationListItemDto } from '../inbox/inbox.dto';
 import { HandoffsService } from '../handoffs/handoffs.service';
 import { listHandoffsSchema, type HandoffRecordDto, type HandoffStatus } from '../handoffs/handoffs.dto';
-import { LeadsService } from '../leads/leads.service';
 import { listTasksSchema, type TaskRecordDto } from '../leads/leads.dto';
+import { type IInboxReadService, type ILeadsReadService, INBOX_READ_SERVICE, LEADS_READ_SERVICE } from './closer-queue.contracts';
 import { OpportunitiesService } from '../opportunities/opportunities.service';
 import { listOpportunitiesSchema, type OpportunityRecordDto } from '../opportunities/opportunities.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import {
   type CloserEventDto,
   CloserQueueItemDto,
@@ -90,8 +89,8 @@ export class CloserQueueService {
     private readonly handoffs: HandoffsService,
     private readonly opportunities: OpportunitiesService,
     private readonly closerEvents: CloserEventsService,
-    private readonly leads: LeadsService,
-    private readonly inbox: InboxService,
+    @Inject(LEADS_READ_SERVICE) private readonly leads: ILeadsReadService,
+    @Inject(INBOX_READ_SERVICE) private readonly inbox: IInboxReadService,
   ) {}
 
   async list(request: ApiRequestDto, query: ListCloserQueueQueryDto): Promise<CloserQueuePageDto> {

@@ -10,5 +10,6 @@ import { InboxRealtimeService } from './inbox-realtime.service';
 import { AttachmentsModule } from '../attachments/attachments.module';
 import { EvolutionProfilePictureAdapter } from './evolution-profile-picture.adapter';
 import { EvolutionLabelsAdapter } from './evolution-labels.adapter';
-@Module({ imports: [ChannelsModule, AttachmentsModule], controllers: [InboxController], providers: [InboxService, InboxRepository, ChannelMessagingAdapterRegistry, EvolutionMessagingAdapter, MetaCloudMessagingAdapter, EvolutionProfilePictureAdapter, EvolutionLabelsAdapter, InboxRealtimeService], exports: [ChannelMessagingAdapterRegistry, InboxRepository, InboxService, EvolutionLabelsAdapter] })
+import { LinkPreviewService } from '../common/link-preview.service';
+@Module({ imports: [ChannelsModule, AttachmentsModule], controllers: [InboxController], providers: [InboxService, InboxRepository, ChannelMessagingAdapterRegistry, EvolutionMessagingAdapter, MetaCloudMessagingAdapter, EvolutionProfilePictureAdapter, EvolutionLabelsAdapter, InboxRealtimeService, LinkPreviewService], exports: [ChannelMessagingAdapterRegistry, InboxRepository, InboxService, EvolutionLabelsAdapter] })
 export class InboxModule {}

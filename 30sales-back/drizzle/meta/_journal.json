@@ -1016,6 +1016,20 @@
       "when": 1796988021258,
       "tag": "0144_workable_major_mapleleaf",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1797075302357,
+      "tag": "0145_chief_lady_ursula",
+      "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1797075715938,
+      "tag": "0146_loose_red_wolf",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantAccessService } from '../leads/tenant-access.service';
+import { TenantAccessService } from '../common/tenant-access.service';
 import { AttachmentsRepository } from './attachments.repository';
 import { MEDIA_STORAGE, type MediaStorage } from './media-storage';
 import { RetryMediaAttachmentDto } from './attachments.dto';

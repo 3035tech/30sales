@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, LogOut, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -53,13 +53,13 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const page = pagesByPath[location.pathname] ?? 'home'
   const activeRole = current?.activeOrganizationRole ?? ''
-  const activeRoles = getOrganizationRoles(activeRole)
-  const canViewAllBusinessLines = activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managerRole) => managerRole === role))
-  const canManageSegments = activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managementRole) => managementRole === role))
-  const canUpdateAccountProfile = activeRoles.some((role) => ORGANIZATION_PROFILE_UPDATE_ROLES.some((updateRole) => updateRole === role))
-  const activeDefaultPage = activeRoles.map((role) => roleDefaultPages[role]).find((defaultPage) => defaultPage !== undefined) ?? 'home'
-  const allowedPages = [...new Set(activeRoles.flatMap((role) => rolePages[role] ?? []))]
-  const canViewPage = (target: Page) => target === 'profile' || Boolean(current?.platformOrganizationContext || allowedPages.includes(target))
+  const activeRoles = useMemo(() => getOrganizationRoles(activeRole), [activeRole])
+  const canViewAllBusinessLines = useMemo(() => activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managerRole) => managerRole === role)), [activeRoles])
+  const canManageSegments = useMemo(() => activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managementRole) => managementRole === role)), [activeRoles])
+  const canUpdateAccountProfile = useMemo(() => activeRoles.some((role) => ORGANIZATION_PROFILE_UPDATE_ROLES.some((updateRole) => updateRole === role)), [activeRoles])
+  const activeDefaultPage = useMemo(() => activeRoles.map((role) => roleDefaultPages[role]).find((defaultPage) => defaultPage !== undefined) ?? 'home', [activeRoles])
+  const allowedPages = useMemo(() => [...new Set(activeRoles.flatMap((role) => rolePages[role] ?? []))], [activeRoles])
+  const canViewPage = useCallback((target: Page) => target === 'profile' || Boolean(current?.platformOrganizationContext || allowedPages.includes(target)), [current?.platformOrganizationContext, allowedPages])
   const canViewCurrentPage = canViewPage(page)
   const breadcrumbItems = page === 'home'
     ? []
@@ -72,7 +72,7 @@ export default function App() {
   const businessLinesOrganizationId = current?.activeOrganizationId ?? current?.platformOrganization?.id ?? ''
   const businessLinesLoaded = !businessLinesOrganizationId || businessLinesResult?.organizationId === businessLinesOrganizationId
   const allBusinessLines = businessLinesResult?.organizationId === businessLinesOrganizationId ? businessLinesResult.data : EMPTY_BUSINESS_LINES
-  const businessLines = allBusinessLines.filter((line) => line.status === 'active')
+  const businessLines = useMemo(() => allBusinessLines.filter((line) => line.status === 'active'), [allBusinessLines])
   const businessLinesLoadFailed = businessLinesResult?.organizationId === businessLinesOrganizationId && businessLinesResult.failed
   const leadSearchSeed = page === 'leads' ? searchParams.get('search') ?? '' : ''
   const inboxSearchSeed = page === 'inbox' ? searchParams.get('search') ?? '' : ''
@@ -118,7 +118,7 @@ export default function App() {
     })
   }
 
-  const navigateToPage = (targetPage: Page, query: Record<string, string | null | undefined> = {}, options: { replace?: boolean } = {}) => {
+  const navigateToPage = useCallback((targetPage: Page, query: Record<string, string | null | undefined> = {}, options: { replace?: boolean } = {}) => {
     const params = new URLSearchParams()
     const lineId = query.businessLineId === undefined ? activeBusinessLineId : query.businessLineId ?? ''
     if (lineId) params.set('businessLineId', lineId)
@@ -126,7 +126,7 @@ export default function App() {
     const queryString = params.toString()
     navigate({ pathname: pagePaths[targetPage], search: queryString ? `?${queryString}` : '' }, options)
     setMobileMenuOpen(false)
-  }
+  }, [activeBusinessLineId, navigate])
 
   const clearNotificationScope = () => {
     notificationScopeRevision.current += 1
@@ -244,7 +244,7 @@ export default function App() {
     }
     requestNotificationRefreshRef.current = refresh
     refresh()
-    const interval = window.setInterval(refresh, 30_000)
+    const interval = window.setInterval(refresh, 60_000)
     document.addEventListener('visibilitychange', refresh)
     return () => { active = false; window.clearInterval(interval); document.removeEventListener('visibilitychange', refresh); requestNotificationRefreshRef.current = () => {}; requestUnreadConversationRefreshRef.current = () => {} }
   }, [current?.activeOrganizationId])
@@ -522,11 +522,11 @@ export default function App() {
           : page === 'closerQueue' ? <CloserQueueWorkspace userId={current.user.id} onOpenPipeline={() => navigateToPage('pipeline')} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} onOpenTask={(taskId) => navigateToPage('tasks', { taskId })} />
           : page === 'channels' ? <ChannelsWorkspace />
           : page === 'assistant' ? <AssistantSettingsWorkspace />
-          : page === 'inbox' ? <InboxWorkspace initialSearch={inboxSearchSeed} initialConversationId={inboxConversationSeed} onConversationRead={() => requestUnreadConversationRefreshRef.current()} isPlatformOrganizationContext={current?.platformOrganizationContext ?? false} businessLines={businessLines} currentUserId={current?.user.id ?? ''} />
-          : page === 'leads' ? <LeadsWorkspace initialSearch={leadSearchSeed} currentUserId={current?.user.id} isPlatformAdmin={current?.user.platformRole === PLATFORM_ROLE.superAdmin && current.platformOrganizationContext} onSearchInbox={(search) => navigateToPage('inbox', { businessLineId: null, search })} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} />
+          : page === 'inbox' ? <InboxWorkspace initialSearch={inboxSearchSeed} initialConversationId={inboxConversationSeed} onConversationRead={() => requestUnreadConversationRefreshRef.current()} onRealtimeUpdate={() => requestUnreadConversationRefreshRef.current()} isPlatformOrganizationContext={current?.platformOrganizationContext ?? false} businessLines={businessLines} currentUserId={current?.user.id ?? ''} />
+          : page === 'leads' ? <LeadsWorkspace initialSearch={leadSearchSeed} currentUserId={current?.user.id} isPlatformAdmin={current?.user.platformRole === PLATFORM_ROLE.superAdmin && current.platformOrganizationContext} onSearchInbox={(search) => navigateToPage('inbox', { businessLineId: null, search })} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} businessLines={businessLines} />
           : page === 'accounts' ? <AccountsWorkspace onOpenLeads={(name) => navigateToPage('leads', { search: name })} canManageSegments={canManageSegments} canUpdateProfile={canUpdateAccountProfile} />
             : page === 'tasks' ? <TasksWorkspace onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} />
-            : page === 'handoffs' ? <HandoffsWorkspace />
+            : page === 'handoffs' ? <HandoffsWorkspace onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} />
               : page === 'pipeline' ? <PipelineWorkspace onPrepareInbox={(conversationId, draftText) => { sessionStorage.setItem(`30sales:meet-draft:${conversationId}`, draftText); navigateToPage('inbox', { conversationId }) }} />
               : page === 'reports' && current?.activeOrganizationId ? <FunnelReportWorkspace organizationId={current.activeOrganizationId} canManageActivity={activeRoles.some((role) => ORGANIZATION_SEGMENT_MANAGEMENT_ROLES.some((managementRole) => managementRole === role))} onOpenPipeline={({ ownerId, stageKey, view, forecast, loss }) => navigateToPage('pipeline', { businessLineId: activeBusinessLineId, assignedToUserId: ownerId === undefined ? undefined : ownerId ?? 'unassigned', view, stage: stageKey ?? (loss ? 'lost' : undefined), forecastCategory: forecast?.forecastCategory, forecastCurrency: forecast?.currency, expectedCloseFrom: forecast?.expectedCloseFrom, expectedCloseTo: forecast?.expectedCloseTo, lossReasonCategory: loss?.lossReasonCategory, closedAfter: loss?.closedAfter, closedBefore: loss?.closedBefore })} />
                 : page === 'audit' ? <AuditWorkspace />

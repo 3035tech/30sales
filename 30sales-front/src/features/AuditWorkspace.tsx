@@ -1,11 +1,12 @@
 import { Button, CalendarField, SelectField, TextField } from '../components/ui/FormControls'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Eye, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
 import { Modal } from '../components/ui/Modal'
 import { api, type AuditEventDto, type AuditEventsPageDto } from '../lib/api'
+import { useApiQuery } from '../lib/useApiQuery'
 import './AuditWorkspace.css'
 import './AuditTable.css'
 
@@ -13,7 +14,6 @@ type AuditSortKey = 'occurredAt' | 'action' | 'actorName' | 'entityType' | 'reas
 
 export function AuditWorkspace() {
   const { t, i18n } = useTranslation()
-  const [page, setPage] = useState<AuditEventsPageDto | null>(null)
   const [action, setAction] = useState('')
   const [entityType, setEntityType] = useState('')
   const [from, setFrom] = useState('')
@@ -22,23 +22,10 @@ export function AuditWorkspace() {
   const [offset, setOffset] = useState(0)
   const [sortBy, setSortBy] = useState<AuditSortKey>('occurredAt')
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc')
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
   const [selectedEvent, setSelectedEvent] = useState<AuditEventDto | null>(null)
-  const loadRevision = useRef(0)
 
-  const refresh = useCallback(async () => {
-    const revision = ++loadRevision.current
-    setLoading(true); setError(false)
-    try {
-      const result = await api.audit.list({ action: action.trim() || undefined, entityType: entityType || undefined, from: from ? new Date(from).toISOString() : undefined, to: to ? new Date(to).toISOString() : undefined, sortBy, sortDirection, limit, offset })
-      if (revision !== loadRevision.current) return
-      setPage(result)
-    } catch { if (revision === loadRevision.current) setError(true) }
-    finally { if (revision === loadRevision.current) setLoading(false) }
-  }, [action, entityType, from, to, sortBy, sortDirection, limit, offset])
-
-  useEffect(() => { void refresh() }, [refresh])
+  const fetcher = useCallback(() => api.audit.list({ action: action.trim() || undefined, entityType: entityType || undefined, from: from ? new Date(from).toISOString() : undefined, to: to ? new Date(to).toISOString() : undefined, sortBy, sortDirection, limit, offset }), [action, entityType, from, to, sortBy, sortDirection, limit, offset])
+  const { data: page, loading, error, refresh } = useApiQuery<AuditEventsPageDto>(fetcher)
   const dateFormatter = useMemo(() => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }), [i18n.language])
   const dateLabel = (value: string) => dateFormatter.format(new Date(value))
   const entityLabel = (value: string) => value === 'messaging_channel' ? t('channels.columns.name') : t(`audit.entities.${value}`, { defaultValue: value })

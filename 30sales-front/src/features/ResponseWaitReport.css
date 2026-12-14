@@ -1,4 +1,4 @@
-.response-wait-report .funnel-report-metrics{grid-template-columns:repeat(2,minmax(0,1fr));padding:16px 19px}
+.response-wait-report .funnel-report-metrics{grid-template-columns:repeat(4,minmax(0,1fr));padding:16px 19px}
 .response-wait-report .funnel-report-metrics article{border:1px solid #e2e8f0;border-radius:8px}
 .response-wait-report .funnel-report-definition{margin:12px 19px 16px;color:#64748b;font-size:var(--font-size-xs);line-height:1.5}
 .response-wait-warning{margin:14px 19px;padding:12px 14px;border:1px solid #f3d49b;border-radius:8px;background:#fffbeb;color:#854d0e;font-size:var(--font-size-sm);line-height:1.5}
@@ -11,4 +11,5 @@
 .response-wait-report tbody th{font-weight:600;color:#27364b}
 .response-wait-report td small{display:block;color:#64748b;margin-top:3px}
 .response-wait-report .stage-aging-empty{padding:14px 19px;color:#64748b}
-@media(max-width:700px){.response-wait-report .funnel-report-metrics{grid-template-columns:1fr}.response-wait-report .funnel-report-panel-head{align-items:flex-start;gap:12px}.response-wait-report .funnel-report-panel-head>button{flex:none}}
+@media(max-width:700px){.response-wait-report .funnel-report-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.response-wait-report .funnel-report-panel-head{align-items:flex-start;gap:12px}.response-wait-report .funnel-report-panel-head>button{flex:none}}
+@media(max-width:480px){.response-wait-report .funnel-report-metrics{grid-template-columns:1fr}}

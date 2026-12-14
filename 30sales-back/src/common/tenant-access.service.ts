@@ -1,8 +1,8 @@
 import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { auth } from '../auth/auth';
-import { ApiRequestDto } from '../common/api-request.dto';
-import { TenantContextDto } from './leads.dto';
-import { toWebHeaders } from '../common/http-headers';
+import { ApiRequestDto } from './api-request.dto';
+import { TenantContextDto } from '../leads/leads.dto';
+import { toWebHeaders } from './http-headers';
 import { PLATFORM_ORGANIZATION_CONTEXT_HEADER } from '../auth/authorization.constants';
 import { z } from 'zod';
 import { TenantAccessRepository } from './tenant-access.repository';

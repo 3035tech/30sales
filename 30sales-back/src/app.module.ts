@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { HealthController } from './health/health.controller';
 import { LeadsModule } from './leads/leads.module';
-import { TenantAccessModule } from './leads/tenant-access.module';
+import { TenantAccessModule } from './common/tenant-access.module';
 import { SessionModule } from './session/session.module';
 import { HandoffsModule } from './handoffs/handoffs.module';
 import { OpportunitiesModule } from './opportunities/opportunities.module';
@@ -17,9 +17,8 @@ import { AgentsModule } from './agents/agents.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { PlatformModule } from './platform/platform.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
-import { AuthRedisService } from './auth/auth-redis.service';
 import { BusinessLinesModule } from './business-lines/business-lines.module';
 import { LocationsModule } from './locations/locations.module';
 import { GoogleCalendarModule } from './google-calendar/google-calendar.module';
-@Module({ imports: [TenantAccessModule, LeadsModule, CampaignsModule, SessionModule, PlatformModule, BusinessLinesModule, LocationsModule, HandoffsModule, OpportunitiesModule, InboxModule, AuditModule, ImportsModule, ReportsModule, AccountsModule, ChannelsModule, WebhooksModule, CloserEventsModule, NotificationsModule, AgentsModule, GoogleCalendarModule], controllers: [HealthController], providers: [AuthRedisService] })
+@Module({ imports: [TenantAccessModule, LeadsModule, CampaignsModule, SessionModule, PlatformModule, BusinessLinesModule, LocationsModule, HandoffsModule, OpportunitiesModule, InboxModule, AuditModule, ImportsModule, ReportsModule, AccountsModule, ChannelsModule, WebhooksModule, CloserEventsModule, NotificationsModule, AgentsModule, GoogleCalendarModule], controllers: [HealthController], providers: [] })
 export class AppModule {}

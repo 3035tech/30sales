@@ -149,15 +149,17 @@ export class InboxRepository {
       if (!conversation) return;
       await transaction.update(conversationGroupParticipants).set({ isPresent: false, updatedAt: new Date() })
         .where(and(eq(conversationGroupParticipants.organizationId, input.organizationId), eq(conversationGroupParticipants.conversationId, input.conversationId), eq(conversationGroupParticipants.provider, input.provider)));
-      for (const participant of input.participants.slice(0, 1000)) {
-        if (!participant.id || participant.id.length > 250) continue;
-        await transaction.insert(conversationGroupParticipants).values({
-          organizationId: input.organizationId, conversationId: input.conversationId, provider: input.provider,
-          externalParticipantId: participant.id, phone: participant.phone, displayName: participant.name,
-          isAdmin: participant.isAdmin, isPresent: true, updatedAt: new Date(),
-        }).onConflictDoUpdate({
+      const validParticipants = input.participants.slice(0, 1000).filter((p) => p.id && p.id.length <= 250);
+      if (validParticipants.length > 0) {
+        await transaction.insert(conversationGroupParticipants).values(
+          validParticipants.map((participant) => ({
+            organizationId: input.organizationId, conversationId: input.conversationId, provider: input.provider,
+            externalParticipantId: participant.id, phone: participant.phone, displayName: participant.name,
+            isAdmin: participant.isAdmin, isPresent: true, updatedAt: new Date(),
+          })),
+        ).onConflictDoUpdate({
           target: [conversationGroupParticipants.organizationId, conversationGroupParticipants.conversationId, conversationGroupParticipants.provider, conversationGroupParticipants.externalParticipantId],
-          set: { phone: participant.phone, displayName: participant.name, isAdmin: participant.isAdmin, isPresent: true, updatedAt: new Date() },
+          set: { phone: sql`excluded.phone`, displayName: sql`excluded.display_name`, isAdmin: sql`excluded.is_admin`, isPresent: true, updatedAt: new Date() },
         });
       }
     });
@@ -480,12 +482,16 @@ export class InboxRepository {
       .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
       .where(and(eq(conversations.organizationId, organizationId), eq(conversations.id, conversationId))).limit(1);
     if (!channel || (channel.businessLineId && channel.lineStatus !== 'active')) return false;
-    const [lineSettings] = channel.businessLineId ? await database.select({ enabled: agentSettings.enabled }).from(agentSettings)
-      .where(and(eq(agentSettings.organizationId, organizationId), eq(agentSettings.businessLineId, channel.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
-    if (lineSettings) return lineSettings.enabled;
-    const [settings] = await database.select({ enabled: agentSettings.enabled }).from(agentSettings)
-      .where(and(eq(agentSettings.organizationId, organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
-    return settings?.enabled ?? false;
+    const [lineSettingsRows, orgSettingsRows] = await Promise.all([
+      channel.businessLineId
+        ? database.select({ enabled: agentSettings.enabled }).from(agentSettings)
+            .where(and(eq(agentSettings.organizationId, organizationId), eq(agentSettings.businessLineId, channel.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1)
+        : Promise.resolve<Array<{ enabled: boolean }>>([] as Array<{ enabled: boolean }>),
+      database.select({ enabled: agentSettings.enabled }).from(agentSettings)
+        .where(and(eq(agentSettings.organizationId, organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1),
+    ]);
+    if (lineSettingsRows[0]) return lineSettingsRows[0].enabled;
+    return orgSettingsRows[0]?.enabled ?? false;
   }
 
   async listAssignees(organizationId: string): Promise<ConversationAssigneeDto[]> {
@@ -641,10 +647,6 @@ export class InboxRepository {
       .leftJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))
       .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
       .leftJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)));
-    const countRows = input.query.awaitingHumanReplyOnly
-      ? await countQuery.leftJoinLateral(latestAwaitingInbound, sql`true`).where(and(...conditions))
-      : await countQuery.where(and(...conditions));
-    const total = countRows[0]?.total ?? 0;
     const messageActivityAt = sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`;
     const conversationOrder = input.query.sort === 'newest'
       ? [desc(messageActivityAt), desc(conversations.id)] as const
@@ -653,39 +655,42 @@ export class InboxRepository {
         : input.query.awaitingHumanReplyOnly
           ? [asc(awaitingHumanReplySince), desc(conversations.id)] as const
           : [asc(sql`case when ${awaitingHumanReplySince} is not null then 0 else 1 end`), asc(awaitingHumanReplySince), desc(messageActivityAt), desc(conversations.id)] as const;
-    const rows = await database.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, provider: conversations.provider, conversationType: conversations.conversationType, displayName: conversations.displayName, status: conversations.status, providerArchived: conversations.providerArchived, providerPinned: conversations.providerPinned, providerUnreadCount: conversations.providerUnreadCount, providerDeleted: conversations.providerDeleted, accountName: accounts.name, personName: people.name, personEmail: people.email, personPhone: people.phone, lastMessageAt: conversations.lastMessageAt, createdAt: conversations.createdAt, channelId: conversations.channelId, channelName: messagingChannels.displayName, channelPhoneNumber: messagingChannels.phoneNumber, channelProvider: messagingChannels.provider, businessLineId: messagingChannels.businessLineId, businessLineName: businessLines.name, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, channelConfigured: messagingChannels.credentialsCiphertext, ownerUserId: conversations.ownerUserId, ownerName: authUser.name, automationMode: conversations.automationMode, qualificationIntent: conversations.assistantQualificationIntent, qualificationSummary: conversations.assistantQualificationSummary, confirmedFacts: conversations.assistantConfirmedFacts, unknowns: conversations.assistantUnknowns, nextStep: conversations.assistantNextStep, qualificationUpdatedAt: conversations.assistantQualificationUpdatedAt, unread: unreadExists, firstUnreadMessageId, awaitingHumanReplySince, replyAssessmentPending, replyAssessmentDelayed, replyAssessmentUncertain, replyAssessmentCanRestore })
-      .from(conversations)
-      .leftJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))
-      .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
-      .leftJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
-      .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
-      .leftJoin(authMember, and(eq(authMember.organizationId, conversations.organizationId), eq(authMember.userId, conversations.ownerUserId)))
-      .leftJoin(authUser, eq(authUser.id, authMember.userId))
-      .leftJoinLateral(latestAwaitingInbound, sql`true`)
-      .where(and(...conditions))
-      .orderBy(...conversationOrder)
-      .limit(input.query.limit).offset(input.query.offset);
-    const latestMessages = rows.length ? await database.selectDistinctOn([messages.conversationId], { id: messages.id, conversationId: messages.conversationId, bodyText: sql<string | null>`left(${messages.bodyText}, 180)`, direction: messages.direction, deliveryState: messages.deliveryState, providerMetadata: messages.providerMetadata }).from(messages).where(and(eq(messages.organizationId, input.organizationId), inArray(messages.conversationId, rows.map((row) => row.id)))).orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)) : [];
+    const [countRows, rows] = await Promise.all([
+      input.query.awaitingHumanReplyOnly
+        ? countQuery.leftJoinLateral(latestAwaitingInbound, sql`true`).where(and(...conditions))
+        : countQuery.where(and(...conditions)),
+      database.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, provider: conversations.provider, conversationType: conversations.conversationType, displayName: conversations.displayName, status: conversations.status, providerArchived: conversations.providerArchived, providerPinned: conversations.providerPinned, providerUnreadCount: conversations.providerUnreadCount, providerDeleted: conversations.providerDeleted, accountName: accounts.name, personName: people.name, personEmail: people.email, personPhone: people.phone, lastMessageAt: conversations.lastMessageAt, createdAt: conversations.createdAt, channelId: conversations.channelId, channelName: messagingChannels.displayName, channelPhoneNumber: messagingChannels.phoneNumber, channelProvider: messagingChannels.provider, businessLineId: messagingChannels.businessLineId, businessLineName: businessLines.name, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, channelConfigured: messagingChannels.credentialsCiphertext, ownerUserId: conversations.ownerUserId, ownerName: authUser.name, automationMode: conversations.automationMode, qualificationIntent: conversations.assistantQualificationIntent, qualificationSummary: conversations.assistantQualificationSummary, confirmedFacts: conversations.assistantConfirmedFacts, unknowns: conversations.assistantUnknowns, nextStep: conversations.assistantNextStep, qualificationUpdatedAt: conversations.assistantQualificationUpdatedAt, unread: unreadExists, firstUnreadMessageId, awaitingHumanReplySince, replyAssessmentPending, replyAssessmentDelayed, replyAssessmentUncertain, replyAssessmentCanRestore })
+        .from(conversations)
+        .leftJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))
+        .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
+        .leftJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+        .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
+        .leftJoin(authMember, and(eq(authMember.organizationId, conversations.organizationId), eq(authMember.userId, conversations.ownerUserId)))
+        .leftJoin(authUser, eq(authUser.id, authMember.userId))
+        .leftJoinLateral(latestAwaitingInbound, sql`true`)
+        .where(and(...conditions))
+        .orderBy(...conversationOrder)
+        .limit(input.query.limit).offset(input.query.offset),
+    ]);
+    const total = countRows[0]?.total ?? 0;
+    const conversationPersonIds = rows.flatMap((row) => row.personId ? [row.personId] : []);
+    const [latestMessages, leadRows, tagRows, assistantSettings] = await Promise.all([
+      rows.length ? database.selectDistinctOn([messages.conversationId], { id: messages.id, conversationId: messages.conversationId, bodyText: sql<string | null>`left(${messages.bodyText}, 180)`, direction: messages.direction, deliveryState: messages.deliveryState, providerMetadata: messages.providerMetadata }).from(messages).where(and(eq(messages.organizationId, input.organizationId), inArray(messages.conversationId, rows.map((row) => row.id)))).orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)) : Promise.resolve([]),
+      conversationPersonIds.length ? database.select({ accountId: leads.accountId, personId: sql<string>`coalesce(${leadContacts.personId}, ${leads.personId})`, status: leads.status, source: leads.source, nextActionAt: leads.nextActionAt, updatedAt: leads.updatedAt }).from(leads).leftJoin(leadContacts, and(eq(leadContacts.leadId, leads.id), eq(leadContacts.organizationId, leads.organizationId), inArray(leadContacts.personId, conversationPersonIds))).where(and(eq(leads.organizationId, input.organizationId), or(inArray(leadContacts.personId, conversationPersonIds), inArray(leads.personId, conversationPersonIds)))).orderBy(desc(leads.updatedAt), desc(leads.id)) : Promise.resolve([]),
+      rows.length ? database.select({ conversationId: conversationTagLinks.conversationId, id: conversationTags.id, name: conversationTags.name, color: conversationTags.color, origin: conversationTagLinks.origin, providerSyncState: conversationTagLinks.providerSyncState }).from(conversationTagLinks).innerJoin(conversationTags, and(eq(conversationTags.id, conversationTagLinks.tagId), eq(conversationTags.organizationId, conversationTagLinks.organizationId))).where(and(eq(conversationTagLinks.organizationId, input.organizationId), inArray(conversationTagLinks.conversationId, rows.map((row) => row.id)))).orderBy(asc(conversationTags.name)) : Promise.resolve([]),
+      rows.length ? database.select({ businessLineId: agentSettings.businessLineId, enabled: agentSettings.enabled }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.agentKey, 'assistant'))) : Promise.resolve([] as Array<{ businessLineId: string | null; enabled: boolean }>),
+    ]);
     const latestMessageByConversation = new Map(latestMessages.map((message) => [message.conversationId, message]));
     const latestAttachmentRows = latestMessages.length ? await database.select({ messageId: messageAttachments.messageId, fileName: messageAttachments.fileName }).from(messageAttachments).where(and(eq(messageAttachments.organizationId, input.organizationId), inArray(messageAttachments.messageId, latestMessages.map((message) => message.id)))) : [];
     const latestAttachmentByMessage = new Map(latestAttachmentRows.map((attachment) => [attachment.messageId, attachment.fileName]));
-    const conversationPersonIds = rows.flatMap((row) => row.personId ? [row.personId] : []);
-    const leadRows = conversationPersonIds.length ? await database.select({ accountId: leads.accountId, personId: sql<string>`coalesce(${leadContacts.personId}, ${leads.personId})`, status: leads.status, source: leads.source, nextActionAt: leads.nextActionAt, updatedAt: leads.updatedAt }).from(leads)
-      .leftJoin(leadContacts, and(eq(leadContacts.leadId, leads.id), eq(leadContacts.organizationId, leads.organizationId), inArray(leadContacts.personId, conversationPersonIds)))
-      .where(and(eq(leads.organizationId, input.organizationId), or(inArray(leadContacts.personId, conversationPersonIds), inArray(leads.personId, conversationPersonIds))))
-      .orderBy(desc(leads.updatedAt), desc(leads.id)) : [];
     const leadByContact = new Map<string, typeof leadRows[number]>();
     for (const lead of leadRows) { const key = `${lead.accountId}:${lead.personId}`; if (!leadByContact.has(key)) leadByContact.set(key, lead); }
-    const tagRows = rows.length ? await database.select({ conversationId: conversationTagLinks.conversationId, id: conversationTags.id, name: conversationTags.name, color: conversationTags.color, origin: conversationTagLinks.origin, providerSyncState: conversationTagLinks.providerSyncState }).from(conversationTagLinks)
-      .innerJoin(conversationTags, and(eq(conversationTags.id, conversationTagLinks.tagId), eq(conversationTags.organizationId, conversationTagLinks.organizationId)))
-      .where(and(eq(conversationTagLinks.organizationId, input.organizationId), inArray(conversationTagLinks.conversationId, rows.map((row) => row.id)))).orderBy(asc(conversationTags.name)) : [];
     const tagsByConversation = new Map<string, ConversationTagDto[]>();
     for (const tag of tagRows) {
       const conversationTagsForRow = tagsByConversation.get(tag.conversationId);
       if (conversationTagsForRow) conversationTagsForRow.push(new ConversationTagDto(tag.id, tag.name, tag.color, tag.origin as 'local' | 'whatsapp' | 'both', tag.providerSyncState as 'local' | 'provider_accepted' | 'provider_confirmed' | 'failed'));
       else tagsByConversation.set(tag.conversationId, [new ConversationTagDto(tag.id, tag.name, tag.color, tag.origin as 'local' | 'whatsapp' | 'both', tag.providerSyncState as 'local' | 'provider_accepted' | 'provider_confirmed' | 'failed')]);
     }
-    const assistantSettings = rows.length ? await database.select({ businessLineId: agentSettings.businessLineId, enabled: agentSettings.enabled }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.agentKey, 'assistant'))) : [];
     const lineAssistantSettings = new Map<string, boolean>(assistantSettings.flatMap((setting) => setting.businessLineId ? [[setting.businessLineId, setting.enabled] as const] : []));
     const globalAssistantEnabled = assistantSettings.find((setting) => setting.businessLineId === null)?.enabled ?? false;
     const data = rows.map((row) => { const lead = row.personId ? leadByContact.get(`${row.accountId}:${row.personId}`) : undefined; const canReply = row.conversationType === 'group' ? row.provider === 'evolution' : Boolean(row.personPhone); const latestMessage = latestMessageByConversation.get(row.id); const encryptedReaction = Boolean(latestMessage?.providerMetadata?.evolution?.encryptedReaction); const latestPreview = latestMessage?.bodyText ?? (encryptedReaction ? null : latestMessage ? latestAttachmentByMessage.get(latestMessage.id) ?? latestMessage.providerMetadata?.evolution?.reaction?.emoji ?? null : null); const previewKind = encryptedReaction ? 'encrypted_reaction' : latestPreview ? 'text' : latestMessage ? 'non_text' : null; const assistantResumeAvailable = (!row.businessLineId || row.businessLineStatus === BUSINESS_LINE_STATUS.active) && (row.businessLineId ? lineAssistantSettings.get(row.businessLineId) ?? globalAssistantEnabled : globalAssistantEnabled); const groupAuthor = latestMessage?.providerMetadata?.evolution?.author; return new ConversationListItemDto(row.id, row.provider, row.status, row.accountName, row.personName, row.personEmail, row.personPhone, lead ? new ConversationLeadSummaryDto(lead.status, lead.source, lead.nextActionAt?.toISOString() ?? null) : null, row.lastMessageAt?.toISOString() ?? null, row.createdAt.toISOString(), row.channelId, row.channelName, row.channelPhoneNumber, row.channelProvider, row.ownerUserId, row.ownerName, conversationAutomationModeSchema.parse(row.automationMode), Boolean(canReply && row.channelActive && row.channelConfigured), row.unread, tagsByConversation.get(row.id) ?? [], row.qualificationIntent && row.qualificationSummary && row.qualificationUpdatedAt ? new AssistantQualificationDto(row.qualificationIntent, row.qualificationSummary, row.confirmedFacts, row.unknowns, row.nextStep ?? '', row.qualificationUpdatedAt.toISOString()) : null, row.businessLineId, row.businessLineName, row.providerArchived, row.providerPinned, row.providerUnreadCount, row.providerDeleted, row.conversationType === 'group' ? 'group' : 'direct', row.displayName, latestPreview, latestMessage?.direction ?? null, latestMessage?.deliveryState ?? null, row.firstUnreadMessageId, previewKind, assistantResumeAvailable, groupAuthor?.name ?? null, groupAuthor?.phone ?? null, row.awaitingHumanReplySince?.toISOString() ?? null, row.replyAssessmentPending, row.replyAssessmentDelayed, row.replyAssessmentUncertain, row.replyAssessmentCanRestore); });

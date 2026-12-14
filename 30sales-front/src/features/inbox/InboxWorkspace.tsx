@@ -1324,6 +1324,10 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       await api.inbox.retryAttachment(attachment.id)
       refreshMessagesRef.current()
     } catch {
+      // Refresh first — the attachment may already be available (NOT_RETRYABLE means backend processed it
+      // successfully while the UI still showed the stale failed state). If it's still failed after
+      // refresh the user sees the failed card again with the retry button.
+      refreshMessagesRef.current()
       setAttachmentRetryFailedId(attachment.id)
     } finally {
       setRetryingAttachmentId('')

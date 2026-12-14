@@ -100,6 +100,7 @@ export function AssistantSettingsWorkspace() {
   const [profilePreviewError, setProfilePreviewError] = useState('')
   const [profileError, setProfileError] = useState('')
   const [profileToDelete, setProfileToDelete] = useState<AssistantProfileDto | null>(null)
+  const [profileChannelToUnassign, setProfileChannelToUnassign] = useState<{ profile: AssistantProfileDto; channel: ChannelDto } | null>(null)
   const [profileToAssign, setProfileToAssign] = useState<AssistantProfileDto | null>(null)
   const [assignmentChannelId, setAssignmentChannelId] = useState('')
   const [profileAssignmentSaving, setProfileAssignmentSaving] = useState(false)
@@ -229,6 +230,26 @@ export function AssistantSettingsWorkspace() {
     }
   }
 
+  const unassignProfileFromChannel = async () => {
+    const target = profileChannelToUnassign
+    if (!target) return
+    const { channel } = target
+    const update = {
+      ...(channel.inboundAssistantProfileId === target.profile.id ? { inboundAssistantProfileId: null } : {}),
+      ...(channel.campaignReplyAssistantProfileId === target.profile.id ? { campaignReplyAssistantProfileId: null } : {}),
+      ...(channel.outboundReplyAssistantProfileId === target.profile.id ? { outboundReplyAssistantProfileId: null } : {}),
+      ...(channel.outboundAssistantProfileId === target.profile.id ? { outboundAssistantProfileId: null } : {}),
+    }
+    try {
+      const updatedChannel = await api.channels.update(channel.id, update)
+      setLineChannels((current) => current.map((item) => item.id === updatedChannel.id ? updatedChannel : item))
+      setProfileChannelToUnassign(null)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('assistantSettings.profileUnassigned'))
+    } catch {
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSettings.profileUnassignFailed'))
+    }
+  }
+
   const startProfileAssignment = (profile: AssistantProfileDto) => {
     setProfileToAssign(profile)
     setAssignmentChannelId('')
@@ -338,7 +359,7 @@ export function AssistantSettingsWorkspace() {
         const lineProfiles = visibleProfiles.filter((profile) => profile.businessLineId === line.id)
         if (!lineProfiles.length) return null
         return <section className="assistant-profile-group" key={line.id} aria-labelledby={`assistant-line-${line.id}`}><header><div><h4 id={`assistant-line-${line.id}`}>{line.name}</h4><span>{t('assistantSettings.agentOverviewProfiles', { count: lineProfiles.length })}</span></div></header><div className="assistant-profile-list">{lineProfiles.map((profile) => {
-          const assignedChannels = lineChannels.filter((channel) => channel.businessLineId === line.id && (profile.direction === 'inbound' ? (profile.replyContext === 'prospecting' ? channel.outboundReplyAssistantProfileId : profile.replyContext === 'campaign' ? channel.campaignReplyAssistantProfileId : channel.inboundAssistantProfileId) === profile.id : channel.outboundAssistantProfileId === profile.id))
+          const assignedChannels = lineChannels.filter((channel) => channel.businessLineId === line.id && [channel.inboundAssistantProfileId, channel.campaignReplyAssistantProfileId, channel.outboundReplyAssistantProfileId, channel.outboundAssistantProfileId].includes(profile.id))
           const inSchedule = profile.agentType === ASSISTANT_AGENT_TYPE.firstContact
             ? isWithinLocalWindow(profile.outreachTimeZone, profile.outreachWindowStart, profile.outreachWindowEnd, [1, 2, 3, 4, 5, ...(profile.outreachAllowSaturday ? [6] : []), ...(profile.outreachAllowSunday ? [0] : [])])
             : profile.agentType === ASSISTANT_AGENT_TYPE.reply && assignedChannels.some(isChannelInAssistantWindow)
@@ -348,7 +369,7 @@ export function AssistantSettingsWorkspace() {
             <div className="assistant-profile-card-info">
               <div className="assistant-profile-card-heading"><strong>{profile.name}</strong><span className={`assistant-profile-status${profile.enabled ? ' is-enabled' : ''}`}>{profile.enabled ? t('assistantSettings.enabled') : t('assistantSettings.disabled')}</span>{profile.enabled && <span className={`assistant-profile-window${inSchedule ? ' is-open' : ''}`}>{scheduleStatus}</span>}</div>
               <span>{t(profile.agentType === ASSISTANT_AGENT_TYPE.firstContact ? 'assistantSettings.firstContactAgent' : profile.agentType === ASSISTANT_AGENT_TYPE.followUp ? 'assistantSettings.followUpAgent' : 'assistantSettings.replyAgent')} · {schedule}</span>
-              <div className="assistant-profile-assigned"><strong>{t('assistantSettings.profileAssignedNumbers')}</strong><div className="assistant-profile-assigned-list">{lineChannelsLoadFailed ? <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileAssignmentsUnavailable')}</span> : assignedChannels.length ? assignedChannels.map((channel) => <span className="assistant-profile-assigned-number" key={channel.id}>{channel.displayName} · {channel.phoneNumber}<span className={`assistant-channel-health${channel.isActive && channel.isConfigured && channel.connectionStatus === 'connected' ? ' is-connected' : ''}`}>{t(channel.isActive && channel.isConfigured && channel.connectionStatus === 'connected' ? 'assistantSettings.channelConnected' : channel.connectionStatus === 'connecting' ? 'assistantSettings.channelConnecting' : channel.connectionStatus === 'disconnected' ? 'assistantSettings.channelDisconnected' : 'assistantSettings.channelUnknown')}</span></span>) : <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileNotAssigned')}</span>}</div></div>
+              <div className="assistant-profile-assigned"><strong>{t('assistantSettings.profileAssignedNumbers')}</strong><div className="assistant-profile-assigned-list">{lineChannelsLoadFailed ? <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileAssignmentsUnavailable')}</span> : assignedChannels.length ? assignedChannels.map((channel) => <span className="assistant-profile-assigned-number" key={channel.id}>{channel.displayName} · {channel.phoneNumber}<span className={`assistant-channel-health${channel.isActive && channel.isConfigured && channel.connectionStatus === 'connected' ? ' is-connected' : ''}`}>{t(channel.isActive && channel.isConfigured && channel.connectionStatus === 'connected' ? 'assistantSettings.channelConnected' : channel.connectionStatus === 'connecting' ? 'assistantSettings.channelConnecting' : channel.connectionStatus === 'disconnected' ? 'assistantSettings.channelDisconnected' : 'assistantSettings.channelUnknown')}</span><Button type="button" onClick={() => setProfileChannelToUnassign({ profile, channel })}>{t('assistantSettings.unassignNumber')}</Button></span>) : <span className="assistant-profile-assigned-empty">{t('assistantSettings.profileNotAssigned')}</span>}</div></div>
             </div>
             <div className="assistant-profile-actions"><Button type="button" onClick={() => startProfileAssignment(profile)} disabled={lineChannelsLoadFailed}><Link2 size={15} />{t(assignedChannels.length ? 'assistantSettings.assignAnotherNumber' : 'assistantSettings.assignNumber')}</Button><Button type="button" onClick={() => startProfile(profile)}><Pencil size={15} />{t('assistantSettings.editProfileShort')}</Button><IconButton label={t('assistantSettings.deleteProfile', { name: profile.name })} onClick={() => setProfileToDelete(profile)}><Trash2 size={15} /></IconButton></div>
           </article>
@@ -394,5 +415,6 @@ export function AssistantSettingsWorkspace() {
       </Modal>
     </section>
     <ConfirmDialog open={profileToDelete !== null} onOpenChange={(open) => { if (!open) setProfileToDelete(null) }} title={t('common.confirmAction')} description={profileToDelete ? t('assistantSettings.deleteProfileConfirm', { name: profileToDelete.name }) : ''} confirmLabel={t('assistantSettings.deleteProfile', { name: profileToDelete?.name ?? '' })} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteProfile} />
+    <ConfirmDialog open={profileChannelToUnassign !== null} onOpenChange={(open) => { if (!open) setProfileChannelToUnassign(null) }} title={t('common.confirmAction')} description={profileChannelToUnassign ? t('assistantSettings.unassignNumberConfirm', { channel: `${profileChannelToUnassign.channel.displayName} · ${profileChannelToUnassign.channel.phoneNumber}` }) : ''} confirmLabel={t('assistantSettings.unassignNumber')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={unassignProfileFromChannel} />
   </section>
 }

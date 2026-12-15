@@ -151,6 +151,9 @@ export class InboxService {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     const started = await this.startFromLead(request, { leadId: input.leadId, leadContactId: input.leadContactId, channelId: input.channelId });
     const message = await this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId: started.conversationId, bodyText: input.bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext, allowLeadQueueSend: true, leadId: input.leadId, leadContactId: input.leadContactId });
+    if (!started.existing && (message.deliveryState === 'accepted' || message.deliveryState === 'delivered' || message.deliveryState === 'read')) {
+      await this.setAutomationMode(request, started.conversationId, 'assistant');
+    }
     return { conversationId: started.conversationId, existing: started.existing, message };
   }
   async channels(request: ApiRequestDto) {

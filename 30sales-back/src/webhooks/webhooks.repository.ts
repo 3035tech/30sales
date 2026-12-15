@@ -702,6 +702,7 @@ export class WebhooksRepository {
           inboundAssistantProfileId: channel.inboundAssistantProfileId,
           campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId,
           outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId,
+          outboundAssistantProfileId: channel.outboundAssistantProfileId,
         });
         const [profile] = selectedProfileId ? await transaction.select({ enabled: assistantProfiles.enabled }).from(assistantProfiles)
           .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId ?? ''))).limit(1) : [];

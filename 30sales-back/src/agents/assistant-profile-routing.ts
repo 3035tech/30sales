@@ -6,9 +6,13 @@ type AssistantReplyProfileRoutingInput = {
   inboundAssistantProfileId: string | null;
   campaignReplyAssistantProfileId: string | null;
   outboundReplyAssistantProfileId: string | null;
+  outboundAssistantProfileId?: string | null;
 };
 
 export function selectAssistantReplyProfileId(input: AssistantReplyProfileRoutingInput): string | null {
+  if (input.origin !== 'campaign' && input.outboundAssistantProfileId && input.outboundReplyAssistantProfileId) {
+    return input.outboundReplyAssistantProfileId;
+  }
   if (input.operationMode === 'outbound') {
     return input.origin === 'campaign'
       ? input.campaignReplyAssistantProfileId ?? input.outboundReplyAssistantProfileId ?? input.inboundAssistantProfileId

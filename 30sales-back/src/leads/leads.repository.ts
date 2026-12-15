@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNull, lt, lte, min, not, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, min, not, notInArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { database } from '../db';
 import { accountPeople, accountSegments, accounts, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversations, googleMeetLinks, leadContacts, leadQualificationFacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
@@ -148,12 +148,16 @@ export class LeadsRepository {
     if (requestedLineId) conditions.push(eq(leads.businessLineId, requestedLineId));
     if (input.query.channelId && (!channel || (input.query.businessLineId && channel.businessLineId !== input.query.businessLineId))) conditions.push(sql`false`);
     const [rows, [countRow]] = await Promise.all([
-      database.select({ leadId: leads.id, businessLineId: leads.businessLineId, accountName: accounts.name, source: leads.source, contactName: people.name, phone: people.phone, contactId: leadContacts.id, outreachDecision: leadContacts.outreachDecision,
-        hasConversation: exists(database.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, leadContacts.personId), inArray(conversations.status, SDR_ACTIVE_CONVERSATION_STATUSES)))),
-      }).from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
-        .leftJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.isPrimary, true)))
-        .leftJoin(people, and(eq(people.organizationId, leadContacts.organizationId), eq(people.id, leadContacts.personId)))
-        .where(and(...conditions)).orderBy(desc(leads.createdAt), asc(leads.id)).limit(input.query.limit).offset(input.query.offset),
+      (() => {
+        const recipient = database.select({ leadContactId: leadContacts.id, personId: people.id, name: people.name, phone: people.phone, outreachDecision: leadContacts.outreachDecision })
+          .from(leadContacts).innerJoin(people, and(eq(people.organizationId, leadContacts.organizationId), eq(people.id, leadContacts.personId)))
+          .where(and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), sql`length(regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g')) between 8 and 15`, sql`left(regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g'), 1) <> '0'`))
+          .orderBy(desc(leadContacts.isPrimary), asc(leadContacts.createdAt), asc(leadContacts.id)).limit(1).as('outreach_recipient');
+        return database.select({ leadId: leads.id, businessLineId: leads.businessLineId, accountName: accounts.name, source: leads.source, contactName: sql<string | null>`coalesce(${recipient.name}, ${accounts.name})`, phone: sql<string | null>`coalesce(${recipient.phone}, ${accounts.phone})`, contactId: recipient.leadContactId, outreachDecision: recipient.outreachDecision,
+          hasConversation: exists(database.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), or(and(isNotNull(recipient.personId), eq(conversations.personId, recipient.personId)), and(isNull(recipient.personId), sql`regexp_replace(coalesce(${conversations.providerRecipientId}, ''), '[^0-9]', '', 'g') = regexp_replace(coalesce(${accounts.phone}, ''), '[^0-9]', '', 'g')`)), inArray(conversations.status, SDR_ACTIVE_CONVERSATION_STATUSES)))),
+        }).from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId))).leftJoinLateral(recipient, sql`true`)
+          .where(and(...conditions)).orderBy(desc(leads.createdAt), asc(leads.id)).limit(input.query.limit).offset(input.query.offset);
+      })(),
       database.select({ total: count() }).from(leads).where(and(...conditions)),
     ]);
     const lineIds = [...new Set(rows.map((lead) => lead.businessLineId).filter((id): id is string => id !== null))];
@@ -164,7 +168,7 @@ export class LeadsRepository {
     const globalAgent = settings.find((setting) => setting.businessLineId === null);
     const leadsWithBlockers = rows.map((lead) => {
       const blockers: Array<(typeof SDR_READINESS_BLOCKERS)[number]> = [];
-      if (!lead.contactId) blockers.push(SDR_READINESS_BLOCKER.primaryContactMissing);
+      if (!lead.contactId) blockers.push(SDR_READINESS_BLOCKER.contactPermissionUnverified);
       const digits = lead.phone?.replace(/\D/g, '') ?? '';
       if (digits.length < 8 || digits.length > 15) blockers.push(SDR_READINESS_BLOCKER.phoneMissing);
       if (!channel || channel.businessLineId !== lead.businessLineId) blockers.push(SDR_READINESS_BLOCKER.activeChannelMissing);
@@ -384,7 +388,7 @@ export class LeadsRepository {
       .orderBy(leadContacts.organizationId, leadContacts.leadId, desc(leadContacts.isPrimary), asc(leadContacts.createdAt), asc(leadContacts.id))
       .as('linked_contact_with_phone');
     const primaryPhoneIsUsable = sql`length(regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g')) between 8 and 15 and left(regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g'), 1) <> '0'`;
-    const base = database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountPhone: accounts.phone, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: sql<string | null>`case when ${primaryPhoneIsUsable} then ${people.name} else coalesce(${linkedContactWithPhone.name}, ${people.name}) end`, email: sql<string | null>`case when ${primaryPhoneIsUsable} then ${people.email} else coalesce(${linkedContactWithPhone.email}, ${people.email}) end`, phone: sql<string | null>`case when ${primaryPhoneIsUsable} then ${people.phone} else ${linkedContactWithPhone.phone} end`, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, nextActionTitle: nextTask.title, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
+    const base = database.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, accountPhone: accounts.phone, accountSegmentId: accounts.segmentId, accountSegmentName: accountSegments.name, accountMarketSegment: accounts.marketSegment, accountStudentCount: accounts.studentCount, contactName: sql<string | null>`case when ${primaryPhoneIsUsable} then ${people.name} else coalesce(${linkedContactWithPhone.name}, ${people.name}, ${accounts.name}) end`, email: sql<string | null>`case when ${primaryPhoneIsUsable} then ${people.email} else coalesce(${linkedContactWithPhone.email}, ${people.email}) end`, phone: sql<string | null>`case when ${primaryPhoneIsUsable} then ${people.phone} else coalesce(${linkedContactWithPhone.phone}, ${accounts.phone}) end`, source: leads.source, status: leads.status, lastContactedAt: leads.lastContactedAt, nextActionAt: leads.nextActionAt, nextActionTitle: nextTask.title, createdAt: leads.createdAt, updatedAt: leads.updatedAt, assignedToUserId: leads.assignedToUserId, assignedToName: authUser.name, businessLineId: leads.businessLineId }).from(leads)
       .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
       .leftJoin(accountSegments, and(eq(accountSegments.id, accounts.segmentId), eq(accountSegments.organizationId, accounts.organizationId)))
       .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))

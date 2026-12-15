@@ -106,6 +106,7 @@ export class AssistantRuntimeRepository {
       inboundAssistantProfileId: context.inboundAssistantProfileId,
       campaignReplyAssistantProfileId: context.campaignReplyAssistantProfileId,
       outboundReplyAssistantProfileId: context.outboundReplyAssistantProfileId,
+      outboundAssistantProfileId: context.outboundAssistantProfileId,
     });
     const [profileAgent] = selectedProfileId ? await database.select({ enabled: assistantProfiles.enabled, model: assistantProfiles.model, transcribeAudio: assistantProfiles.transcribeAudio, systemPrompt: assistantProfiles.systemPrompt, updatedByUserId: assistantProfiles.updatedByUserId, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday, outreachRespectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
       .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, event.organizationId), eq(assistantProfiles.businessLineId, context.businessLineId ?? ''))).limit(1) : [];
@@ -308,6 +309,7 @@ export class AssistantRuntimeRepository {
         inboundAssistantProfileId: channel.inboundAssistantProfileId,
         campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId,
         outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId,
+        outboundAssistantProfileId: channel.outboundAssistantProfileId,
       });
       const [profileAgent] = selectedProfileId ? await transaction.select({ enabled: assistantProfiles.enabled, model: assistantProfiles.model, transcribeAudio: assistantProfiles.transcribeAudio, systemPrompt: assistantProfiles.systemPrompt, updatedByUserId: assistantProfiles.updatedByUserId, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday, outreachRespectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
         .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, conversation.organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId ?? ''))).limit(1) : [];

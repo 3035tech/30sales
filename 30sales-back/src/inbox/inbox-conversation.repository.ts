@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, lte, notExists, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { env } from '../config/env';
-import { accountPeople, accounts, agentSettings, assistantRuns, auditEvents, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, inboxReplyAssessments, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
+import { accountPeople, accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, inboxReplyAssessments, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto, ChannelScheduleExceptionDto } from '../channels/channels.dto';
 import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactReconcileResultDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationControlResultDto, ConversationFollowUpCreateDto, ConversationLeadSummaryDto, ConversationListItemDto, ConversationOpportunityCreateDto, ConversationPageDto, ConversationReadResultDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto, AssistantQualificationDto, conversationAutomationModeSchema, conversationStatusUpdateSchema } from './inbox.dto';
@@ -14,6 +14,8 @@ import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
 import { CONTACT_OUTREACH_DECISION, LEAD_STATUS } from '../leads/constants';
 import { conversationAssigneeRoleValues, isUniqueViolation, type InboxTransaction } from './inbox.repository.helpers';
+import { selectAssistantReplyProfileId } from '../agents/assistant-profile-routing';
+import { ASSISTANT_AGENT_TYPE, ASSISTANT_REPLY_CONTEXT } from '../agents/agents.constants';
 
 class ContactReconciliationConflictError extends Error {}
 
@@ -457,11 +459,17 @@ export class InboxConversationRepository {
   }
 
   async isAssistantEnabled(organizationId: string, conversationId: string): Promise<boolean> {
-    const [channel] = await database.select({ businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status }).from(conversations)
+    const [channel] = await database.select({ businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status, origin: conversations.origin, operationMode: messagingChannels.operationMode, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, campaignReplyAssistantProfileId: messagingChannels.campaignReplyAssistantProfileId, outboundReplyAssistantProfileId: messagingChannels.outboundReplyAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId }).from(conversations)
       .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
       .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
       .where(and(eq(conversations.organizationId, organizationId), eq(conversations.id, conversationId))).limit(1);
     if (!channel || (channel.businessLineId && channel.lineStatus !== 'active')) return false;
+    const selectedProfileId = selectAssistantReplyProfileId({ origin: channel.origin, operationMode: channelOperationModeSchema.parse(channel.operationMode), inboundAssistantProfileId: channel.inboundAssistantProfileId, campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId, outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId, outboundAssistantProfileId: channel.outboundAssistantProfileId });
+    if (selectedProfileId) {
+      const [profile] = await database.select({ enabled: assistantProfiles.enabled }).from(assistantProfiles)
+        .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId ?? ''))).limit(1);
+      return profile?.enabled === true;
+    }
     const [lineSettingsRows, orgSettingsRows] = await Promise.all([
       channel.businessLineId
         ? database.select({ enabled: agentSettings.enabled }).from(agentSettings)
@@ -495,10 +503,16 @@ export class InboxConversationRepository {
           .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, target.businessLineId), eq(authMember.userId, input.actorUserId))).limit(1);
         if (!membership) return 'forbidden';
       }
-      const [channel] = await transaction.select({ id: messagingChannels.id, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, businessLineId: messagingChannels.businessLineId, displayName: messagingChannels.displayName, isActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, connectionStatus: messagingChannels.connectionStatus, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag, lineStatus: businessLines.status }).from(messagingChannels)
+      const [channel] = await transaction.select({ id: messagingChannels.id, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, businessLineId: messagingChannels.businessLineId, displayName: messagingChannels.displayName, isActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, connectionStatus: messagingChannels.connectionStatus, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag, lineStatus: businessLines.status, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, outboundReplyAssistantProfileId: messagingChannels.outboundReplyAssistantProfileId }).from(messagingChannels)
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(messagingChannels.organizationId, input.organizationId), eq(messagingChannels.id, input.input.channelId), eq(messagingChannels.businessLineId, target.businessLineId))).limit(1);
       if (!channel || channel.provider !== CHANNEL_PROVIDER.evolution || !channel.isActive || channel.lineStatus !== BUSINESS_LINE_STATUS.active || !['outbound', 'hybrid'].includes(channel.operationMode) || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return 'channel_unavailable';
+      if (!channel.outboundAssistantProfileId || !channel.outboundReplyAssistantProfileId) return 'channel_unavailable';
+      const assignedProfiles = await transaction.select({ id: assistantProfiles.id, direction: assistantProfiles.direction, agentType: assistantProfiles.agentType, replyContext: assistantProfiles.replyContext, enabled: assistantProfiles.enabled }).from(assistantProfiles)
+        .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, target.businessLineId), inArray(assistantProfiles.id, [channel.outboundAssistantProfileId, channel.outboundReplyAssistantProfileId])));
+      const firstContactProfile = assignedProfiles.find((profile) => profile.id === channel.outboundAssistantProfileId);
+      const prospectingReplyProfile = assignedProfiles.find((profile) => profile.id === channel.outboundReplyAssistantProfileId);
+      if (!firstContactProfile?.enabled || firstContactProfile.direction !== 'outbound' || firstContactProfile.agentType !== ASSISTANT_AGENT_TYPE.firstContact || !prospectingReplyProfile?.enabled || prospectingReplyProfile.direction !== 'inbound' || prospectingReplyProfile.agentType !== ASSISTANT_AGENT_TYPE.reply || prospectingReplyProfile.replyContext !== ASSISTANT_REPLY_CONTEXT.prospecting) return 'channel_unavailable';
       const phoneDigits = target.phone?.replace(/\D/g, '') ?? '';
       if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
       if (target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.queued && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';

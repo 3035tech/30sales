@@ -88,6 +88,7 @@
 .daily-monthly-owner-copy{display:grid;gap:2px;min-width:0;text-align:left}
 .daily-monthly-owner-copy strong{font-weight:650}
 .daily-monthly-owner-channels,.daily-monthly-table-channels{display:block;color:#64748b;font-size:var(--font-size-xs);font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.daily-monthly-goal-legend{display:flex;align-items:center;gap:7px;margin-top:7px;color:#475569;font-size:var(--font-size-xs);font-weight:600}.daily-monthly-goal-legend i{width:22px;border-top:2px dashed #475569}.daily-monthly-goal-line{stroke:#475569;stroke-width:2;stroke-dasharray:7 5;pointer-events:none}.daily-monthly-tooltip-goal-mark{stroke:#475569;stroke-width:2;stroke-dasharray:7 5}
 .daily-monthly-chart-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:14px}
 .daily-monthly-charts{display:grid;gap:24px;min-width:0}
 .daily-monthly-chart-section{display:grid;gap:10px;min-width:0;padding-bottom:18px;border-bottom:1px solid #e8eef6}

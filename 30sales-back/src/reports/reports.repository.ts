@@ -156,7 +156,7 @@ export class ReportsRepository {
       .groupBy(messagingChannels.id, messagingChannels.activityOwnerUserId, authUser.name, sql`(${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`)
       .orderBy(sql`(${messages.occurredAt} at time zone ${messagingChannels.dailyLimitTimeZone})::date`);
     const [channels, activity] = await Promise.all([
-      database.select({ channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber, ownerUserId: messagingChannels.activityOwnerUserId, ownerName: authUser.name, localDate: sql<string>`to_char((now() at time zone ${messagingChannels.dailyLimitTimeZone})::date, 'YYYY-MM-DD')` })
+      database.select({ channelId: messagingChannels.id, channelName: messagingChannels.displayName, phoneNumber: messagingChannels.phoneNumber, ownerUserId: messagingChannels.activityOwnerUserId, ownerName: authUser.name, dailyContactGoal: messagingChannels.dailyContactGoal, localDate: sql<string>`to_char((now() at time zone ${messagingChannels.dailyLimitTimeZone})::date, 'YYYY-MM-DD')` })
         .from(messagingChannels).leftJoin(authUser, eq(authUser.id, messagingChannels.activityOwnerUserId))
         .where(and(eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt), input.businessLineIds === null ? undefined : inArray(messagingChannels.businessLineId, [...input.businessLineIds]))),
       activityQuery,
@@ -164,14 +164,15 @@ export class ReportsRepository {
     const daysInMonth = new Date(Date.UTC(Number(input.month.slice(0, 4)), Number(input.month.slice(5, 7)), 0)).getUTCDate();
     const lastDate = `${input.month}-${String(daysInMonth).padStart(2, '0')}`;
     const dateList = Array.from({ length: daysInMonth }, (_, index) => `${input.month}-${String(index + 1).padStart(2, '0')}`);
-    const owners = new Map<string, { ownerUserId: string | null; ownerName: string | null; channelName: string | null; throughDate: string; channels: Array<{ channelName: string; phoneNumber: string }>; metrics: Map<string, { newConversations: number; messagesSent: number; outboundAudioDurationMs: number; conversationIds: Set<string> }> }>();
+    const owners = new Map<string, { ownerUserId: string | null; ownerName: string | null; channelName: string | null; throughDate: string; channels: Array<{ channelName: string; phoneNumber: string }>; dailyContactGoal: number | null; metrics: Map<string, { newConversations: number; messagesSent: number; outboundAudioDurationMs: number; conversationIds: Set<string> }> }>();
     for (const channel of channels) {
       const key = channel.ownerUserId ?? `channel:${channel.channelId}`;
       const existing = owners.get(key);
       if (existing) {
         existing.channels.push({ channelName: channel.channelName, phoneNumber: channel.phoneNumber });
         existing.throughDate = existing.throughDate > channel.localDate ? existing.throughDate : channel.localDate;
-      } else owners.set(key, { ownerUserId: channel.ownerUserId, ownerName: channel.ownerName, channelName: channel.ownerUserId ? null : channel.channelName, throughDate: channel.localDate > lastDate ? lastDate : channel.localDate, channels: [{ channelName: channel.channelName, phoneNumber: channel.phoneNumber }], metrics: new Map() });
+        existing.dailyContactGoal = existing.dailyContactGoal === null || channel.dailyContactGoal === null ? null : existing.dailyContactGoal + channel.dailyContactGoal;
+      } else owners.set(key, { ownerUserId: channel.ownerUserId, ownerName: channel.ownerName, channelName: channel.ownerUserId ? null : channel.channelName, throughDate: channel.localDate > lastDate ? lastDate : channel.localDate, channels: [{ channelName: channel.channelName, phoneNumber: channel.phoneNumber }], dailyContactGoal: channel.dailyContactGoal, metrics: new Map() });
     }
     for (const row of activity) {
       const key = row.ownerUserId ?? `channel:${row.channelId}`;
@@ -192,7 +193,7 @@ export class ReportsRepository {
         for (const conversationId of metrics.conversationIds) seenContacts.add(conversationId);
         return { date, newConversations: metrics.newConversations, messagesSent: metrics.messagesSent, outboundAudioDurationMs: metrics.outboundAudioDurationMs, contactsToday: metrics.conversationIds.size, contactsThisMonth: seenContacts.size };
       });
-      return new MonthlyContactTrendSeriesDto(seriesId, owner.ownerUserId, owner.ownerName, owner.channelName, owner.throughDate < firstDate ? firstDate : owner.throughDate > lastDate ? lastDate : owner.throughDate, owner.channels.length, owner.channels, points);
+      return new MonthlyContactTrendSeriesDto(seriesId, owner.ownerUserId, owner.ownerName, owner.channelName, owner.throughDate < firstDate ? firstDate : owner.throughDate > lastDate ? lastDate : owner.throughDate, owner.channels.length, owner.channels, owner.dailyContactGoal, points);
     });
     return new MonthlyContactTrendDto(input.month, series, new Date().toISOString());
   }

@@ -1,10 +1,12 @@
 export const ASSISTANT_CONVERSATION_ASSIST_MODES = ['summary', 'question'] as const;
 export const ASSISTANT_CONVERSATION_ASSIST_MODE = { summary: 'summary', question: 'question' } as const;
 export const ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH = 1200;
-export const ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH = 16_000;
+// Character cap protects HTTP/storage resources; the effective prompt limit is token based.
+export const ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH = 4_000_000;
+// Anthropic models expose a 1M-token context window. Reserve 100k tokens for conversation,
+// runtime instructions, tool schema, and output so an accepted prompt remains usable.
+export const ASSISTANT_SYSTEM_PROMPT_MAX_TOKENS = 900_000;
 export const ASSISTANT_DAILY_FIRST_CONTACT_LIMIT_MAX = 2_147_483_647;
-export const ASSISTANT_MODEL_SYSTEM_MAX_LENGTH = 20_000;
-export const ASSISTANT_MODEL_SYSTEM_TAIL_LENGTH = 4_000;
 export const ASSISTANT_CONTEXT_MAX_MESSAGES = 60;
 export const ASSISTANT_CONTEXT_MAX_MESSAGE_LENGTH = 4_000;
 export const ASSISTANT_CONTEXT_MAX_TOTAL_MESSAGE_LENGTH = 40_000;

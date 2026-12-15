@@ -11,6 +11,7 @@ import { env } from './config/env';
 import { WebhooksService } from './webhooks/webhooks.service';
 import { HttpErrorLoggingInterceptor } from './common/http-error-logging.interceptor';
 const JSON_BODY_SIZE_LIMIT = '256kb';
+const ASSISTANT_CONFIGURATION_JSON_BODY_SIZE_LIMIT = '16mb';
 const WEBHOOK_JSON_BODY_SIZE_LIMIT = '4mb';
 const EVOLUTION_WEBHOOK_JSON_BODY_SIZE_LIMIT = '140mb';
 const captureRawBody = (request: Request, _response: Response, buffer: Buffer): void => { request.rawBody = buffer; };
@@ -50,6 +51,7 @@ async function bootstrap() {
  });
  app.use('/api/v1/webhooks/evolution', express.json({ limit: EVOLUTION_WEBHOOK_JSON_BODY_SIZE_LIMIT, verify: captureEvolutionBodyHash }));
  app.use('/api/v1/webhooks', express.json({ limit: WEBHOOK_JSON_BODY_SIZE_LIMIT, verify: captureRawBody }));
+ app.use(['/api/v1/agents/assistant', '/api/v1/agents/profiles'], express.json({ limit: ASSISTANT_CONFIGURATION_JSON_BODY_SIZE_LIMIT, verify: captureRawBody }));
  app.use(express.json({ limit: JSON_BODY_SIZE_LIMIT, verify: captureRawBody }));
  await app.listen(env.PORT, '0.0.0.0');
 }

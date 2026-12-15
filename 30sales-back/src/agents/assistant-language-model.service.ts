@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { env } from '../config/env';
-import { ASSISTANT_CONTEXT_MAX_MESSAGE_LENGTH, ASSISTANT_CONTEXT_MAX_TOTAL_MESSAGE_LENGTH, ASSISTANT_CONTEXT_SYNTHETIC_MESSAGE_RESERVE, ASSISTANT_MODEL_SYSTEM_MAX_LENGTH, ASSISTANT_MODEL_SYSTEM_TAIL_LENGTH } from './agents.constants';
+import { ASSISTANT_CONTEXT_MAX_MESSAGE_LENGTH, ASSISTANT_CONTEXT_MAX_TOTAL_MESSAGE_LENGTH, ASSISTANT_CONTEXT_SYNTHETIC_MESSAGE_RESERVE } from './agents.constants';
 import { assistantAgentResponseSchema, assistantConversationSummarySchema, assistantRuntimeResponseSchema, type AssistantModelExecutionDto, type AssistantRuntimeMessageDto, type AssistantRuntimeModelExecutionDto } from './assistant-runtime.dto';
 import { ASSISTANT_RESPONSE_BLOCK_TYPE, ASSISTANT_STOP_REASON_VALUES, ASSISTANT_STOP_REASONS, type AssistantStopReason } from './assistant-runtime.constants';
 import { createHash } from 'node:crypto';
@@ -159,11 +159,7 @@ function normalizeAnthropicMessages(messages: AssistantRuntimeMessageDto[], fina
 }
 
 function boundAssistantRequest(input: { systemPrompt: string; messages: AssistantRuntimeMessageDto[] }): { systemPrompt: string; messages: AssistantRuntimeMessageDto[] } {
-  const systemOmissionMarker = '\n[O contexto intermediário foi omitido para respeitar o limite.]\n';
-  const systemPrefixLength = ASSISTANT_MODEL_SYSTEM_MAX_LENGTH - ASSISTANT_MODEL_SYSTEM_TAIL_LENGTH - systemOmissionMarker.length;
-  const systemPrompt = input.systemPrompt.length <= ASSISTANT_MODEL_SYSTEM_MAX_LENGTH
-    ? input.systemPrompt
-    : `${input.systemPrompt.slice(0, systemPrefixLength)}${systemOmissionMarker}${input.systemPrompt.slice(-ASSISTANT_MODEL_SYSTEM_TAIL_LENGTH)}`;
+  const systemPrompt = input.systemPrompt;
   let remainingChars = ASSISTANT_CONTEXT_MAX_TOTAL_MESSAGE_LENGTH - ASSISTANT_CONTEXT_SYNTHETIC_MESSAGE_RESERVE;
   const selected: AssistantRuntimeMessageDto[] = [];
   for (const message of [...input.messages].reverse()) {
@@ -247,6 +243,37 @@ async function anthropicErrorDiagnostics(response: Response): Promise<AssistantM
 
 @Injectable()
 export class AssistantLanguageModelService {
+  async countSystemPromptTokens(input: { model: string; systemPrompt: string }): Promise<number> {
+    if (!env.ANTHROPIC_API_KEY) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_KEY_MISSING', false);
+    const model = anthropicModelIds[input.model] ?? input.model;
+    const tool = { ...responseTool, input_schema: normalizeAnthropicStrictSchema(responseTool.input_schema) };
+    let response: Response;
+    try {
+      response = await fetch('https://api.anthropic.com/v1/messages/count_tokens', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': env.ANTHROPIC_API_KEY },
+        body: JSON.stringify({
+          model,
+          system: `${input.systemPrompt.trim()}\n\n${assistantRuntimeInstructions}`,
+          messages: [{ role: 'user', content: 'Token budget validation.' }],
+          tools: [tool],
+        }),
+        signal: AbortSignal.timeout(20000),
+        redirect: 'error',
+      });
+    } catch {
+      throw new AssistantRuntimeModelError('ASSISTANT_PROMPT_TOKEN_COUNT_FAILED', true);
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new AssistantRuntimeModelError('ASSISTANT_PROMPT_TOKEN_COUNT_FAILED', response.status === 429 || response.status >= 500);
+    }
+    const payload: unknown = await response.json().catch(() => null);
+    const parsed = z.object({ input_tokens: z.number().int().nonnegative() }).safeParse(payload);
+    if (!parsed.success) throw new AssistantRuntimeModelError('ASSISTANT_PROMPT_TOKEN_COUNT_FAILED', false);
+    return parsed.data.input_tokens;
+  }
+
   promptFingerprint(systemPrompt: string, automatedFollowUp = false): string {
     const tool = automatedFollowUp ? assistantRuntimeResponseTool : responseTool;
     return createHash('sha256').update(`${systemPrompt.trim()}\n\n${assistantRuntimeInstructions}\n${automatedFollowUp ? `${assistantSilenceInstructions}\n${assistantFollowUpInstructions}` : ''}\n${JSON.stringify(tool)}`).digest('hex');

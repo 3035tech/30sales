@@ -8,7 +8,7 @@ import { AgentsRepository } from './agents.repository';
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from './assistant-language-model.service';
 import { InboxRepository } from '../inbox/inbox.repository';
 import { NotificationsRepository } from '../notifications/notifications.repository';
-import { ASSISTANT_CONVERSATION_ASSIST_MODE, ASSISTANT_MANUAL_CONVERSATION_MODES, ASSISTANT_MANUAL_CONVERSATION_STATUSES, ASSISTANT_SUMMARY_CHUNK_MAX_CHARS, ASSISTANT_SUMMARY_CHUNK_MAX_MESSAGES, ASSISTANT_SUMMARY_MESSAGE_SEGMENT_LENGTH } from './agents.constants';
+import { ASSISTANT_CONVERSATION_ASSIST_MODE, ASSISTANT_MANUAL_CONVERSATION_MODES, ASSISTANT_MANUAL_CONVERSATION_STATUSES, ASSISTANT_SUMMARY_CHUNK_MAX_CHARS, ASSISTANT_SUMMARY_CHUNK_MAX_MESSAGES, ASSISTANT_SUMMARY_MESSAGE_SEGMENT_LENGTH, ASSISTANT_SYSTEM_PROMPT_MAX_TOKENS } from './agents.constants';
 import type { AssistantConversationSummaryDto, AssistantRuntimeMessageDto } from './assistant-runtime.dto';
 
 @Injectable()
@@ -16,6 +16,18 @@ export class AgentsService {
   private readonly logger = new Logger(AgentsService.name);
 
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: AgentsRepository, private readonly model: AssistantLanguageModelService, private readonly inboxRepository: InboxRepository, private readonly notifications: NotificationsRepository) {}
+
+  private async validateSystemPromptCapacity(model: string, systemPrompt: string): Promise<void> {
+    let inputTokens: number;
+    try {
+      inputTokens = await this.model.countSystemPromptTokens({ model, systemPrompt });
+    } catch {
+      throw new ServiceUnavailableException({ code: 'ASSISTANT_PROMPT_VALIDATION_UNAVAILABLE', message: 'Could not validate the prompt against the model context window. Try again.' });
+    }
+    if (inputTokens > ASSISTANT_SYSTEM_PROMPT_MAX_TOKENS) {
+      throw new BadRequestException({ code: 'ASSISTANT_PROMPT_CONTEXT_LIMIT', message: `The prompt uses ${inputTokens} tokens; the maximum is ${ASSISTANT_SYSTEM_PROMPT_MAX_TOKENS} tokens.` });
+    }
+  }
 
   private async generateModelResult<T>(request: ApiRequestDto, workflow: string, generate: () => Promise<T>, quotaContext?: { organizationId: string; conversationId: string }): Promise<T> {
     try {
@@ -218,6 +230,7 @@ export class AgentsService {
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'BUSINESS_LINE_MANAGEMENT_REQUIRED', message: 'Only organization managers can configure assistant profiles.' });
     if (input.enabled && !env.ANTHROPIC_API_KEY) throw new ConflictException({ code: 'ASSISTANT_RUNTIME_NOT_CONFIGURED', message: 'The Claude API key is not configured on this server.' });
     if (input.enabled && input.transcribeAudio && !env.OPENAI_API_KEY) throw new ConflictException({ code: 'ASSISTANT_TRANSCRIPTION_NOT_CONFIGURED', message: 'The OpenAI API key is not configured on this server.' });
+    if (input.agentType !== 'first_contact' && input.systemPrompt.trim()) await this.validateSystemPromptCapacity(input.model, input.systemPrompt);
     const profile = await this.repository.saveAssistantProfile(new AssistantProfileRepositoryDto(context.organizationId, context.userId, input, profileId, request.correlationId));
     if (!profile) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'The active business line was not found in this organization.' });
     if (profile === 'not_found') throw new NotFoundException({ code: 'ASSISTANT_PROFILE_NOT_FOUND', message: 'The assistant profile was not found in this business line.' });
@@ -230,6 +243,7 @@ export class AgentsService {
     if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'BUSINESS_LINE_MANAGEMENT_REQUIRED', message: 'Only organization managers can preview assistant profiles.' });
     if (!await this.repository.hasActiveBusinessLine(context.organizationId, input.businessLineId)) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'The active business line was not found in this organization.' });
     if (!env.ANTHROPIC_API_KEY) throw new ConflictException({ code: 'ASSISTANT_RUNTIME_NOT_CONFIGURED', message: 'The Claude API key is not configured on this server.' });
+    await this.validateSystemPromptCapacity(input.model, input.systemPrompt);
     const messages = input.locale === 'en'
       ? input.direction === 'outbound'
         ? [{ role: 'assistant' as const, content: 'Hi! I am reaching out to introduce a solution that may be relevant to your company.' }, { role: 'user' as const, content: 'Could you explain how it could help my company?' }]
@@ -267,6 +281,7 @@ export class AgentsService {
     if (businessLineId && !hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'BUSINESS_LINE_MANAGEMENT_REQUIRED', message: 'Only organization managers can configure an assistant for a business line.' });
     if (input.enabled && !env.ANTHROPIC_API_KEY) throw new ConflictException({ code: 'ASSISTANT_RUNTIME_NOT_CONFIGURED', message: 'The Claude API key is not configured on this server.' });
     if (input.enabled && input.transcribeAudio && !env.OPENAI_API_KEY) throw new ConflictException({ code: 'ASSISTANT_TRANSCRIPTION_NOT_CONFIGURED', message: 'The OpenAI API key is not configured on this server.' });
+    if (input.systemPrompt.trim()) await this.validateSystemPromptCapacity(input.model, input.systemPrompt);
     const settings = await this.repository.saveAssistantSettings(new AssistantSettingsRepositoryDto(context.organizationId, context.userId, input, businessLineId, request.correlationId));
     if (!settings) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'The active business line was not found in this organization.' });
     return new AssistantSettingsDto(settings.enabled, settings.model, settings.transcribeAudio, settings.systemPrompt, settings.updatedAt, Boolean(env.ANTHROPIC_API_KEY), Boolean(env.OPENAI_API_KEY), settings.businessLineId, settings.businessLineName, settings.inherited);

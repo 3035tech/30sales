@@ -254,7 +254,7 @@ export class ChannelsRepository {
       const locked = await this.lockAccessibleChannel(transaction, input.organizationId, input.channelId, input.actorUserId, input.canManageAllLines);
       if (!locked) return false;
       if (locked.channel.provider !== CHANNEL_PROVIDER.evolution) return 'provider_mismatch';
-      if (locked.channel.pairedAt || locked.channel.connectionStatus === CHANNEL_CONNECTION_STATUS.connected) return 'paired';
+      if (!input.remoteInstanceDeleted && (locked.channel.pairedAt || locked.channel.connectionStatus === CHANNEL_CONNECTION_STATUS.connected)) return 'paired';
       const deletedAt = new Date();
       await transaction.update(messagingChannels).set({ isActive: false, deletedAt, updatedAt: deletedAt })
         .where(and(eq(messagingChannels.id, input.channelId), eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt)));

@@ -1,5 +1,20 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Exclusão de canais conectados à Evolution — 15/12/2026
+
+- A exclusão de canal Evolution agora desativa o canal no 30Sales, solicita a remoção da instância pelo adapter Evolution e arquiva o cadastro somente após confirmação. A chamada é idempotente para instância ausente; o histórico de conversas é preservado. Se a remoção externa falhar, o canal permanece desativado e a tela oferece nova tentativa.
+- A confirmação da interface avisa que a ação desconecta o WhatsApp e o botão explicita “Excluir e desconectar”. Durante a chamada mostra estado de progresso; se a Evolution falhar, o diálogo permanece aberto para nova tentativa e a tela atualiza o canal desativado. Membership/permissão é revalidada antes e depois da chamada externa. Builds Nest/Vite e `git diff --check` passaram; sem testes, commit, push ou deploy.
+
+## Perfil da empresa no detalhe da oportunidade — 15/12/2026
+
+- O resumo da oportunidade exibe dados do perfil compartilhado da empresa. O editor já permitia corrigir CNPJ, quantidade de alunos, colaboradores e uso de sistema anterior; agora também permite editar razão social e setor principal, que antes só apareciam como “não informado”. As alterações continuam usando o endpoint de perfil da conta e refletem nos leads e oportunidades ligados à mesma empresa.
+- Build de produção do frontend passou após restringir o tipo do setor às opções válidas; `git diff --check` passou. Sem testes, commit, push ou deploy.
+
+## Meta diária no gráfico de mensagens — 15/12/2026
+
+- O gráfico mensal de mensagens enviadas agora sobrepõe uma linha tracejada com a soma da meta diária de contatos dos responsáveis selecionados. A legenda e o tooltip identificam que a referência é de contatos; a linha só aparece quando todos os responsáveis selecionados têm meta configurada, evitando totais parciais.
+- O endpoint mensal agrega a meta diária atual dos canais por responsável. Build Nest/Vite e `git diff --check` passaram; sem testes, commit, push ou deploy.
+
 ## Falha ao preparar resumo da oportunidade — 15/12/2026
 
 - A chamada Anthropic usa agora os IDs 5.5 configurados sem mapeá-los para a geração anterior. Como os modelos 5.5 não aceitam chamada forçada de ferramenta, o runtime usa `tool_choice: auto` com instrução explícita e schema estrito. Haiku roda com pensamento desativado para reservar saída ao objeto estruturado; o limite de saída subiu de 1.800 para 4.096 tokens.

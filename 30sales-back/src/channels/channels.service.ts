@@ -76,11 +76,29 @@ export class ChannelsService {
     const target = await this.repository.healthCheckTarget(context.organizationId, channelId, context.userId, canManageAllLines);
     if (!target) throw new NotFoundException({ code: 'CHANNEL_NOT_FOUND', message: 'The channel was not found in the active organization.' });
     if (target.provider !== CHANNEL_PROVIDER.evolution) throw new BadRequestException({ code: 'CHANNEL_DELETE_PROVIDER_UNSUPPORTED', message: 'Only Evolution channels can currently be removed through this action.' });
-    const deleted = await this.repository.softDelete(new ChannelRepositoryDeleteDto(context.organizationId, channelId, context.userId, canManageAllLines, false, request.correlationId));
+    if (!target.credentials) throw new ConflictException({ code: 'CHANNEL_CREDENTIALS_MISSING', message: 'Configure Evolution API credentials before removing this WhatsApp number.' });
+    let credentials: ChannelCredentialsDto;
+    try { credentials = await this.credentialResolver.resolve(context.organizationId, channelId, target.credentials); }
+    catch { throw new ConflictException({ code: 'CHANNEL_CREDENTIALS_INVALID', message: 'Evolution API credentials could not be decrypted. The channel was not removed.' }); }
+    if (credentials.provider !== CHANNEL_PROVIDER.evolution) throw new BadRequestException({ code: 'CHANNEL_PROVIDER_MISMATCH', message: 'The stored credentials do not match the Evolution API provider.' });
+
+    const deactivated = await this.repository.update(new ChannelRepositoryUpdateDto(context.organizationId, channelId, context.userId, canManageAllLines, { isActive: false }, request.correlationId));
+    if (!deactivated) throw new NotFoundException({ code: 'CHANNEL_NOT_FOUND', message: 'The channel was not found in the active organization.' });
+    if (deactivated === 'schedule_required' || deactivated === 'profile_mismatch') throw new ConflictException({ code: 'CHANNEL_DELETE_PREPARATION_FAILED', message: 'The channel could not be safely disabled before removal.' });
+
+    const beforeRemoteDeleteContext = await this.tenantAccess.require(request, 'manage', 'integrations');
+    if (beforeRemoteDeleteContext.organizationId !== context.organizationId || beforeRemoteDeleteContext.userId !== context.userId) throw new ForbiddenException({ code: 'CHANNEL_DELETE_CONTEXT_CHANGED', message: 'The active organization changed before the Evolution instance could be removed.' });
+    await this.requireChannelAccess(beforeRemoteDeleteContext.organizationId, channelId, beforeRemoteDeleteContext.userId, beforeRemoteDeleteContext.role);
+    await this.evolutionConnection.delete(target.providerChannelId, credentials);
+    const finalContext = await this.tenantAccess.require(request, 'manage', 'integrations');
+    if (finalContext.organizationId !== context.organizationId || finalContext.userId !== context.userId) throw new ForbiddenException({ code: 'CHANNEL_DELETE_CONTEXT_CHANGED', message: 'The active organization changed before the channel could be archived.' });
+    await this.requireChannelAccess(finalContext.organizationId, channelId, finalContext.userId, finalContext.role);
+
+    const deleted = await this.repository.softDelete(new ChannelRepositoryDeleteDto(finalContext.organizationId, channelId, finalContext.userId, hasOrganizationRole(finalContext.role, ORGANIZATION_MANAGEMENT_ROLES), true, request.correlationId));
     if (deleted === 'paired') throw new ConflictException({ code: 'CHANNEL_ALREADY_PAIRED', message: 'A WhatsApp number that has connected to Evolution cannot be deleted.' });
     if (deleted === false) throw new NotFoundException({ code: 'CHANNEL_NOT_FOUND', message: 'The channel could not be archived.' });
     if (deleted === 'provider_mismatch') throw new BadRequestException({ code: 'CHANNEL_DELETE_PROVIDER_UNSUPPORTED', message: 'Only Evolution channels can be removed through this action.' });
-    return { deleted: true, historyPreserved: true, remoteInstanceDeleted: false };
+    return { deleted: true, historyPreserved: true, remoteInstanceDeleted: true };
   }
   async saveScheduleException(request: ApiRequestDto, channelId: string, input: ChannelScheduleExceptionInputDto): Promise<ChannelScheduleExceptionDto[]> {
     const context = await this.tenantAccess.require(request, 'manage', 'integrations');

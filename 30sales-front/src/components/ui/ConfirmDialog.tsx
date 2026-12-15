@@ -10,6 +10,7 @@ type ConfirmDialogProps = {
   title: string
   description: string
   confirmLabel: string
+  pendingLabel?: string
   cancelLabel: string
   closeLabel: string
   onOpenChange: (open: boolean) => void
@@ -17,7 +18,7 @@ type ConfirmDialogProps = {
   destructive?: boolean
 }
 
-export function ConfirmDialog({ open, title, description, confirmLabel, cancelLabel, closeLabel, onOpenChange, onConfirm, destructive = false }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, description, confirmLabel, pendingLabel, cancelLabel, closeLabel, onOpenChange, onConfirm, destructive = false }: ConfirmDialogProps) {
   const { t } = useTranslation()
   const [saving, setSaving] = useState(false)
 
@@ -36,7 +37,7 @@ export function ConfirmDialog({ open, title, description, confirmLabel, cancelLa
   return <Modal open={open} onOpenChange={(nextOpen) => { if (!saving) onOpenChange(nextOpen) }} title={title} description={description} closeLabel={closeLabel} className="ui-confirm-dialog">
     <div className="ui-confirm-actions">
       <Button type="button" disabled={saving} onClick={() => onOpenChange(false)}>{cancelLabel}</Button>
-      <Button type="button" variant={destructive ? 'danger' : 'primary'} disabled={saving} onClick={() => void confirmSelection()}>{confirmLabel}</Button>
+      <Button type="button" variant={destructive ? 'danger' : 'primary'} disabled={saving} onClick={() => void confirmSelection()}>{saving && pendingLabel ? pendingLabel : confirmLabel}</Button>
     </div>
   </Modal>
 }

@@ -279,16 +279,21 @@ export function ChannelsWorkspace() {
   }
   const deleteChannel = async () => {
     const channel = channelToDelete
-    if (!channel) return
-    setChannelToDelete(null)
+    if (!channel) return false
     setDeletingId(channel.id); setError('')
     try {
       await api.channels.delete(channel.id)
       setChannels((current) => current.filter((item) => item.id !== channel.id))
       if (offset > 0 && rows.length - 1 <= offset) setOffset((current) => Math.max(0, current - limit))
       notifySystemAlert(SYSTEM_ALERT_KIND.success, t('channels.deleteSucceeded'))
+      return true
     }
-    catch (error) { notifySystemAlert(SYSTEM_ALERT_KIND.error, t(error instanceof ApiError && error.code === 'CHANNEL_ALREADY_PAIRED' ? 'channels.deletePairedBlocked' : 'channels.deleteFailed')) }
+    catch (error) {
+      setRefresh((version) => version + 1)
+      const evolutionDeleteFailed = error instanceof ApiError && ['EVOLUTION_DELETE_UNAVAILABLE', 'EVOLUTION_DELETE_REJECTED'].includes(error.code)
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t(evolutionDeleteFailed ? 'channels.deleteEvolutionFailed' : error instanceof ApiError && error.code === 'CHANNEL_ALREADY_PAIRED' ? 'channels.deletePairedBlocked' : 'channels.deleteFailed'))
+      return false
+    }
     finally { setDeletingId('') }
   }
   const saveQuota = async (event: React.FormEvent) => {
@@ -695,7 +700,7 @@ export function ChannelsWorkspace() {
     </Modal>
     {viewMode === 'channels' && error && rows.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')}><Button type="button" onClick={() => setRefresh((version) => version + 1)}>{t('platform.retry')}</Button></WorkspaceState>}
     {viewMode === 'channels' && <DataTable rows={rows.slice(offset, offset + limit)} columns={columns} getRowId={(channel) => channel.id} sort={{ key: sortKey, direction: sortDirection }} onSortChange={(key, direction) => { setSortKey(key); setSortDirection(direction); setOffset(0) }} pagination={{ limit, offset, total: rows.length, hasNextPage: offset + limit < rows.length }} onPageChange={setOffset} onPageSizeChange={(size) => { setLimit(size); setOffset(0) }} loading={loading} emptyState={<div><strong>{error || t('channels.empty')}</strong>{error && <Button type="button" onClick={() => setRefresh((version) => version + 1)}>{t('platform.retry')}</Button>}</div>} emptyStateKind={error ? 'error' : 'empty'} filters={<label className="channel-search"><Search size={15} /><TextField type="search" value={query} onChange={(event) => { setQuery(event.target.value); setOffset(0) }} placeholder={t('channels.search')} aria-label={t('channels.search')} /></label>} />}
-    <ConfirmDialog open={channelToDelete !== null} onOpenChange={(open) => { if (!open) setChannelToDelete(null) }} title={t('common.confirmAction')} description={channelToDelete ? t('channels.deleteConfirm', { name: channelToDelete.displayName }) : ''} confirmLabel={t('channels.delete')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteChannel} />
+    <ConfirmDialog open={channelToDelete !== null} onOpenChange={(open) => { if (!open) setChannelToDelete(null) }} title={t('common.confirmAction')} description={channelToDelete ? t('channels.deleteConfirm', { name: channelToDelete.displayName }) : ''} confirmLabel={t('channels.deleteAndDisconnect')} pendingLabel={t('channels.deleting')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteChannel} />
     <Modal open={transferChannel !== null} onOpenChange={(open) => { if (!open && !transferring) setTransferChannel(null) }} title={t('channels.transferTitle', { name: transferChannel?.displayName ?? '' })} description={t('channels.transferDescription')} closeLabel={t('common.close')} className="channel-quota-modal">
       {transferChannel && <div className="channel-form"><label>{t('channels.transferTarget')}<SelectField value={transferTargetLineId} onChange={(event) => setTransferTargetLineId(event.target.value)}><option value="">{t('businessLines.selectLine')}</option>{businessLines.filter((line) => line.id !== transferChannel.businessLineId).map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label><p>{t('channels.transferImpact')}</p><div className="channel-form-footer"><Button type="button" onClick={() => setTransferChannel(null)} disabled={transferring}>{t('common.cancel')}</Button><Button variant="primary" type="button" disabled={!transferTargetLineId || transferring} onClick={() => void transferBusinessLine()}>{transferring ? t('common.saving') : t('channels.transferConfirm')}</Button></div></div>}
     </Modal>

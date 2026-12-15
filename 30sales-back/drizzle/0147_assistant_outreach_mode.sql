@@ -1,0 +1,2 @@
+ALTER TABLE "assistant_profiles" ADD COLUMN "outreach_mode" text DEFAULT 'campaign' NOT NULL;--> statement-breakpoint
+ALTER TABLE "assistant_profiles" ADD CONSTRAINT "assistant_profiles_outreach_mode_check" CHECK ("assistant_profiles"."outreach_mode" in ('campaign', 'random'));

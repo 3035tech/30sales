@@ -542,6 +542,7 @@ export const assistantProfiles = pgTable('assistant_profiles', {
   transcribeAudio: boolean('transcribe_audio').default(false).notNull(),
   systemPrompt: text('system_prompt').default('').notNull(),
   firstContactMessageVariants: text('first_contact_message_variants').array().default(sql`ARRAY[]::text[]`).notNull(),
+  outreachMode: text('outreach_mode').default('campaign').notNull(),
   outreachWindowStart: text('outreach_window_start').default('09:00').notNull(),
   outreachWindowEnd: text('outreach_window_end').default('17:00').notNull(),
   outreachTimeZone: text('outreach_time_zone').default('America/Sao_Paulo').notNull(),
@@ -555,6 +556,7 @@ export const assistantProfiles = pgTable('assistant_profiles', {
 }, (table) => [
   check('assistant_profiles_direction_check', sql`${table.direction} in ('inbound', 'outbound')`),
   check('assistant_profiles_agent_type_check', sql`${table.agentType} is null or ${table.agentType} in ('first_contact', 'follow_up', 'reply')`),
+  check('assistant_profiles_outreach_mode_check', sql`${table.outreachMode} in ('campaign', 'random')`),
   check('assistant_profiles_reply_context_check', sql`${table.replyContext} in ('inbound', 'prospecting', 'campaign')`),
   check('assistant_profiles_name_check', sql`length(trim(${table.name})) between 2 and 120`),
   check('assistant_profiles_model_check', sql`${table.model} in ('claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5')`),

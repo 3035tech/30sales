@@ -19,5 +19,6 @@ export const ASSISTANT_MANUAL_CONVERSATION_MODES = ['human', 'paused'] as const;
 export const ASSISTANT_MANUAL_CONVERSATION_STATUSES = ['open', 'pending'] as const;
 export const ASSISTANT_AGENT_TYPE = { firstContact: 'first_contact', followUp: 'follow_up', reply: 'reply' } as const;
 export const ASSISTANT_AGENT_TYPES = [ASSISTANT_AGENT_TYPE.firstContact, ASSISTANT_AGENT_TYPE.followUp, ASSISTANT_AGENT_TYPE.reply] as const;
+export const ASSISTANT_OUTREACH_MODES = ['campaign', 'random'] as const;
 export const ASSISTANT_REPLY_CONTEXT = { inbound: 'inbound', prospecting: 'prospecting', campaign: 'campaign' } as const;
 export const ASSISTANT_REPLY_CONTEXTS = [ASSISTANT_REPLY_CONTEXT.inbound, ASSISTANT_REPLY_CONTEXT.prospecting, ASSISTANT_REPLY_CONTEXT.campaign] as const;

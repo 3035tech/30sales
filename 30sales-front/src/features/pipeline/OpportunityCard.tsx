@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Tabs } from '../../components/ui/TabList'
 import { displayValue } from '../../lib/formatters'
 import { isValidCnpj } from '../../lib/brazilianDocuments'
+import { ACCOUNT_INDUSTRIES, ACCOUNT_PROFILE_EMPTY_VALUE } from '../../lib/accountConstants'
 
 const ProposalRichEditor = lazy(() => import('../ProposalRichEditor').then((module) => ({ default: module.ProposalRichEditor })))
 
@@ -231,7 +232,9 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const [companyContextSaving, setCompanyContextSaving] = useState(false)
   const [companyContextError, setCompanyContextError] = useState(false)
   const [companyContextSaved, setCompanyContextSaved] = useState(false)
+  const [companyLegalNameDraft, setCompanyLegalNameDraft] = useState(opportunity.accountLegalName ?? '')
   const [companyTaxIdDraft, setCompanyTaxIdDraft] = useState(opportunity.accountTaxId ?? '')
+  const [companyIndustryDraft, setCompanyIndustryDraft] = useState<(typeof ACCOUNT_INDUSTRIES)[number] | typeof ACCOUNT_PROFILE_EMPTY_VALUE>(opportunity.accountIndustry ?? ACCOUNT_PROFILE_EMPTY_VALUE)
   const [companyStudentCountDraft, setCompanyStudentCountDraft] = useState<number | null>(opportunity.accountStudentCount)
   const [companyEmployeeCountDraft, setCompanyEmployeeCountDraft] = useState<number | null>(opportunity.accountEmployeeCount)
   const [companyUsedSystemDraft, setCompanyUsedSystemDraft] = useState(opportunity.accountUsedSystemBefore === null ? '' : String(opportunity.accountUsedSystemBefore))
@@ -274,7 +277,9 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const canEditDetails = opportunity.canEditDetails
   const canMove = (opportunity.stage === 'lost' ? canEditDetails : opportunity.canUpdate && !terminal(opportunity.stage)) && (targetPipelineId === opportunity.pipelineId || canManagePipeline && pipelines.length > 1)
   const toggleCompanyContextEdit = () => {
+    setCompanyLegalNameDraft(opportunity.accountLegalName ?? '')
     setCompanyTaxIdDraft(opportunity.accountTaxId ?? '')
+    setCompanyIndustryDraft(opportunity.accountIndustry ?? ACCOUNT_PROFILE_EMPTY_VALUE)
     setCompanyStudentCountDraft(opportunity.accountStudentCount)
     setCompanyEmployeeCountDraft(opportunity.accountEmployeeCount)
     setCompanyUsedSystemDraft(opportunity.accountUsedSystemBefore === null ? '' : String(opportunity.accountUsedSystemBefore))
@@ -292,7 +297,9 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
     setCompanyContextSaving(true); setCompanyContextError(false)
     try {
       await api.accounts.updateProfile(opportunity.accountId, {
+        legalName: companyLegalNameDraft.trim() || null,
         taxId: companyTaxIdDraft.replace(/\D/g, '') || null,
+        industry: companyIndustryDraft === ACCOUNT_PROFILE_EMPTY_VALUE ? null : companyIndustryDraft,
         studentCount: companyStudentCountDraft,
         employeeCount: companyEmployeeCountDraft,
         usedSystemBefore: companyUsedSystemDraft === '' ? null : companyUsedSystemDraft === 'true',
@@ -593,9 +600,11 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         <div><dt>{t('accountProfileFields.industry')}</dt><dd>{opportunity.accountIndustry ? t(`accountProfileFields.industries.${opportunity.accountIndustry}`) : t('accountProfileFields.notProvided')}</dd></div>
         <div><dt>{t('accountProfileFields.usedSystemBefore')}</dt><dd>{opportunity.accountUsedSystemBefore === null ? t('accountProfileFields.notProvided') : t(opportunity.accountUsedSystemBefore ? 'accountProfileFields.usedSystemYes' : 'accountProfileFields.usedSystemNo')}{opportunity.accountPreviousSystemName ? ` · ${opportunity.accountPreviousSystemName}` : ''}</dd></div>
       </dl> : <form className="opportunity-company-context-form" onSubmit={(event) => void saveCompanyContext(event)}>
+        <label>{t('accountProfileFields.legalName')}<TextField disabled={companyContextSaving} value={companyLegalNameDraft} onChange={(event) => setCompanyLegalNameDraft(event.target.value)} maxLength={240} /></label>
         <label>{t('accountProfileFields.taxId')}<TextField inputMode="numeric" disabled={companyContextSaving} value={companyTaxIdDraft} onChange={(event) => setCompanyTaxIdDraft(event.target.value.replace(/\D/g, '').slice(0, 14))} onBlur={() => setCompanyTaxIdTouched(true)} maxLength={14} error={(companyTaxIdTouched || companyContextSubmitAttempted) && companyTaxIdDraft && !isValidCnpj(companyTaxIdDraft) ? t('formControls.invalidFormat') : undefined} /></label>
         <label>{t('accountProfileFields.studentCount')}<NumericField mode="integer" min={0} max={10000000} disabled={companyContextSaving} value={companyStudentCountDraft} onValueChange={setCompanyStudentCountDraft} /></label>
         <label>{t('accountProfileFields.employeeCount')}<NumericField mode="integer" min={0} max={10000000} disabled={companyContextSaving} value={companyEmployeeCountDraft} onValueChange={setCompanyEmployeeCountDraft} /></label>
+        <label>{t('accountProfileFields.industry')}<SelectField disabled={companyContextSaving} value={companyIndustryDraft} onChange={(event) => setCompanyIndustryDraft(ACCOUNT_INDUSTRIES.find((industry) => industry === event.target.value) ?? ACCOUNT_PROFILE_EMPTY_VALUE)}><option value={ACCOUNT_PROFILE_EMPTY_VALUE}>{t('accountProfileFields.notProvided')}</option>{ACCOUNT_INDUSTRIES.map((industry) => <option key={industry} value={industry}>{t(`accountProfileFields.industries.${industry}`)}</option>)}</SelectField></label>
         <label>{t('accountProfileFields.usedSystemBefore')}<SelectField disabled={companyContextSaving} value={companyUsedSystemDraft} onChange={(event) => setCompanyUsedSystemDraft(event.target.value)}><option value="">{t('accountProfileFields.notProvided')}</option><option value="true">{t('accountProfileFields.usedSystemYes')}</option><option value="false">{t('accountProfileFields.usedSystemNo')}</option></SelectField></label>
         {companyUsedSystemDraft === 'true' && <label>{t('accountProfileFields.previousSystemName')}<TextField disabled={companyContextSaving} value={companyPreviousSystemDraft} onChange={(event) => setCompanyPreviousSystemDraft(event.target.value)} maxLength={240} /></label>}
         {companyContextError && <p className="form-error" role="alert">{t('pipeline.companyContextSaveFailed')}</p>}

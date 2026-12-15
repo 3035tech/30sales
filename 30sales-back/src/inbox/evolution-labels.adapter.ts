@@ -9,6 +9,10 @@ const RESPONSE_LIMIT = 64 * 1024;
 
 @Injectable()
 export class EvolutionLabelsAdapter {
+  async setContactBlocked(instanceName: string, number: string, blocked: boolean, credentials: Extract<ChannelCredentialsDto, { provider: 'evolution' }>): Promise<void> {
+    await this.request(credentials, `/chat/updateBlockStatus/${encodeURIComponent(instanceName)}`, 'POST', { number, status: blocked ? 'block' : 'unblock' });
+  }
+
   async list(instanceName: string, credentials: Extract<ChannelCredentialsDto, { provider: 'evolution' }>): Promise<EvolutionLabel[]> {
     const payload = await this.request(credentials, `/label/findLabels/${encodeURIComponent(instanceName)}`, 'GET');
     const values = Array.isArray(payload) ? payload : typeof payload === 'object' && payload !== null && Array.isArray((payload as Record<string, unknown>).data) ? (payload as { data: unknown[] }).data : [];

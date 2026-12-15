@@ -1,0 +1,1 @@
+ALTER TABLE "conversations" ADD COLUMN "whatsapp_blocked" boolean DEFAULT false NOT NULL;

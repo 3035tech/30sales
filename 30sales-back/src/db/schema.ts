@@ -177,6 +177,8 @@ export const accounts = pgTable('accounts', {
   marketSegment: accountMarketSegment('market_segment'),
   studentCount: integer('student_count'),
   employeeCount: integer('employee_count'),
+  usedSystemBefore: boolean('used_system_before'),
+  previousSystemName: text('previous_system_name'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
@@ -789,6 +791,7 @@ export const conversations = pgTable('conversations', {
   providerPinned: boolean('provider_pinned'),
   providerUnreadCount: integer('provider_unread_count'),
   providerDeleted: boolean('provider_deleted'),
+  whatsappBlocked: boolean('whatsapp_blocked').default(false).notNull(),
   ownerUserId: uuid('owner_user_id').references(() => authUser.id, { onDelete: 'set null' }),
   automationMode: text('automation_mode').default('assistant').notNull(),
   assistantQualificationIntent: text('assistant_qualification_intent'),

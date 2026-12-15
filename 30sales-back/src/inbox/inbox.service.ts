@@ -126,6 +126,20 @@ export class InboxService {
       return { supported: false };
     }
   }
+  async setWhatsappContactBlocked(request: ApiRequestDto, conversationId: string, blocked: boolean): Promise<{ conversationId: string; blocked: boolean }> {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    const target = await this.repository.getContactBlockTarget(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);
+    if (!target) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
+    if (target.provider !== CHANNEL_PROVIDER.evolution || target.conversationType !== 'direct') throw new BadRequestException({ code: 'WHATSAPP_CONTACT_BLOCK_UNSUPPORTED', message: 'Blocking contacts is available for direct chats connected through Evolution API.' });
+    if (!target.phone || !target.channelId || !target.instanceName || !target.ciphertext || !target.iv || !target.authTag) throw new BadRequestException({ code: 'WHATSAPP_CONTACT_PHONE_MISSING', message: 'A valid contact phone number and configured WhatsApp channel are required.' });
+    const number = target.phone.replace(/\D/g, '');
+    if (number.length < 8 || number.length > 15) throw new BadRequestException({ code: 'WHATSAPP_CONTACT_PHONE_INVALID', message: 'The contact needs a valid WhatsApp phone number.' });
+    const credentials = await this.credentialResolver.resolve(context.organizationId, target.channelId, { ciphertext: target.ciphertext, iv: target.iv, authTag: target.authTag });
+    if (credentials.provider !== CHANNEL_PROVIDER.evolution) throw new BadRequestException({ code: 'WHATSAPP_CONTACT_BLOCK_UNSUPPORTED', message: 'Blocking contacts is available for direct chats connected through Evolution API.' });
+    await this.evolutionLabels.setContactBlocked(target.instanceName, number, blocked, credentials);
+    if (!await this.repository.saveContactBlockState({ organizationId: context.organizationId, conversationId, actorUserId: context.userId, correlationId: request.correlationId, blocked })) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
+    return { conversationId, blocked };
+  }
   async list(request: ApiRequestDto, query: ListConversationsQueryDto): Promise<ConversationPageDto> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
@@ -354,6 +368,7 @@ export class InboxService {
     const prepared = await this.messageRepo.prepareMessageSend(new ConversationMessageSendDto(organizationId, conversationId, userId, bodyText, idempotencyKey, correlationId, media?.metadata ?? null, isPlatformOrganizationContext, targetMessageId, mode, allowLeadQueueSend, leadId, leadContactId));
     if (prepared === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (prepared === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can send a human reply.' });
+    if (prepared === 'whatsapp_blocked') throw new ConflictException({ code: 'WHATSAPP_CONTACT_BLOCKED', message: 'This contact is blocked on WhatsApp. Unblock the contact before sending.' });
     if (prepared === 'automation_not_human') throw new ConflictException({ code: 'CONVERSATION_NOT_IN_HUMAN_MODE', message: 'Assume the conversation before sending a human reply.' });
     if (prepared === 'channel_unavailable') throw new ConflictException({ code: 'CHANNEL_UNAVAILABLE', message: 'The conversation has no active WhatsApp channel.' });
     if (prepared === 'credentials_missing') throw new ConflictException({ code: 'CHANNEL_CREDENTIALS_MISSING', message: 'Configure credentials for the WhatsApp channel before replying.' });

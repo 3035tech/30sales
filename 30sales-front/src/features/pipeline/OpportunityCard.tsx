@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next'
 import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityAttachmentDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode } from '../../lib/api'
 import { ApiError } from '../../lib/api/request'
 import { OPERATION_TIME_ZONE, dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey } from '../../lib/dateTime'
-import { Button, CalendarField, CurrencyField, FileField, IconButton, SelectField, TextField, TextareaField } from '../../components/ui/FormControls'
+import { Button, CalendarField, CurrencyField, FileField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../../components/ui/FormControls'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
 import { Modal } from '../../components/ui/Modal'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Tabs } from '../../components/ui/TabList'
 import { displayValue } from '../../lib/formatters'
+import { isValidCnpj } from '../../lib/brazilianDocuments'
 
 const ProposalRichEditor = lazy(() => import('../ProposalRichEditor').then((module) => ({ default: module.ProposalRichEditor })))
 
@@ -226,6 +227,17 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [companyContextEditing, setCompanyContextEditing] = useState(false)
+  const [companyContextSaving, setCompanyContextSaving] = useState(false)
+  const [companyContextError, setCompanyContextError] = useState(false)
+  const [companyContextSaved, setCompanyContextSaved] = useState(false)
+  const [companyTaxIdDraft, setCompanyTaxIdDraft] = useState(opportunity.accountTaxId ?? '')
+  const [companyStudentCountDraft, setCompanyStudentCountDraft] = useState<number | null>(opportunity.accountStudentCount)
+  const [companyEmployeeCountDraft, setCompanyEmployeeCountDraft] = useState<number | null>(opportunity.accountEmployeeCount)
+  const [companyUsedSystemDraft, setCompanyUsedSystemDraft] = useState(opportunity.accountUsedSystemBefore === null ? '' : String(opportunity.accountUsedSystemBefore))
+  const [companyPreviousSystemDraft, setCompanyPreviousSystemDraft] = useState(opportunity.accountPreviousSystemName ?? '')
+  const [companyTaxIdTouched, setCompanyTaxIdTouched] = useState(false)
+  const [companyContextSubmitAttempted, setCompanyContextSubmitAttempted] = useState(false)
   const [nextActionFormOpen, setNextActionFormOpen] = useState(false)
   const [nextActionSaved, setNextActionSaved] = useState(false)
   const [nextActionSaveError, setNextActionSaveError] = useState('')
@@ -261,6 +273,37 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const allowedStages = targetStages
   const canEditDetails = opportunity.canEditDetails
   const canMove = (opportunity.stage === 'lost' ? canEditDetails : opportunity.canUpdate && !terminal(opportunity.stage)) && (targetPipelineId === opportunity.pipelineId || canManagePipeline && pipelines.length > 1)
+  const toggleCompanyContextEdit = () => {
+    setCompanyTaxIdDraft(opportunity.accountTaxId ?? '')
+    setCompanyStudentCountDraft(opportunity.accountStudentCount)
+    setCompanyEmployeeCountDraft(opportunity.accountEmployeeCount)
+    setCompanyUsedSystemDraft(opportunity.accountUsedSystemBefore === null ? '' : String(opportunity.accountUsedSystemBefore))
+    setCompanyPreviousSystemDraft(opportunity.accountPreviousSystemName ?? '')
+    setCompanyContextEditing((editing) => !editing)
+    setCompanyContextError(false)
+    setCompanyContextSaved(false)
+    setCompanyTaxIdTouched(false)
+    setCompanyContextSubmitAttempted(false)
+  }
+  const saveCompanyContext = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setCompanyContextSubmitAttempted(true)
+    if (companyTaxIdDraft && !isValidCnpj(companyTaxIdDraft)) return
+    setCompanyContextSaving(true); setCompanyContextError(false)
+    try {
+      await api.accounts.updateProfile(opportunity.accountId, {
+        taxId: companyTaxIdDraft.replace(/\D/g, '') || null,
+        studentCount: companyStudentCountDraft,
+        employeeCount: companyEmployeeCountDraft,
+        usedSystemBefore: companyUsedSystemDraft === '' ? null : companyUsedSystemDraft === 'true',
+        previousSystemName: companyUsedSystemDraft === 'true' ? companyPreviousSystemDraft.trim() || null : null,
+      })
+      setCompanyContextEditing(false)
+      setCompanyContextSaved(true)
+      onUpdated()
+    } catch { setCompanyContextError(true) }
+    finally { setCompanyContextSaving(false) }
+  }
   const dueAt = opportunity.nextActionAt ? new Date(opportunity.nextActionAt) : null
   const health = opportunityHealth(opportunity)
   const overdue = Boolean(dueAt && dueAt.getTime() < Date.now() && !terminal(opportunity.stage))
@@ -539,6 +582,26 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
       {!terminal(opportunity.stage) && assignableClosers && (canManagePipeline || opportunity.ownerUserId === null) ? <label className="opportunity-owner-picker">{t('opportunityAssignment.assignCloser')}<SelectField aria-label={t('opportunityAssignment.assignCloserFor', { opportunity: opportunityName })} value={opportunity.ownerUserId ?? UNASSIGNED_OWNER_VALUE} disabled={ownerSaving} onChange={(event) => void assignOwner(event.target.value === UNASSIGNED_OWNER_VALUE ? '' : event.target.value)}>{opportunity.ownerUserId && !currentOwnerIsEligible && <option value={opportunity.ownerUserId} disabled>{t('opportunityAssignment.currentOutsideLine', { name: displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner') })}</option>}<option value={UNASSIGNED_OWNER_VALUE} disabled={!canManagePipeline}>{t('pipeline.unassignedOwner')}</option>{opportunityClosers.map((closer) => <option key={closer.id} value={closer.id}>{closer.name}</option>)}</SelectField></label> : <div className="opportunity-owner-fallback"><small>{t('opportunityAssignment.assignCloser')}</small><strong>{displayValue(opportunity.ownerName) ?? t('pipeline.unassignedOwner')}</strong></div>}
       <p className="opportunity-person opportunity-created-by">{opportunity.createdByType === 'human' ? t('pipeline.createdBy', { name: displayValue(opportunity.createdByName) ?? t('pipeline.unknownCreator') }) : t(`pipeline.creationModes.${opportunity.createdByType}`)}</p>
     </div>
+    <section className="opportunity-company-context" aria-labelledby={`opportunity-${opportunity.id}-company-context-title`}>
+      <div className="opportunity-company-context-heading"><div><h4 id={`opportunity-${opportunity.id}-company-context-title`}>{t('pipeline.companyContext')}</h4><small>{t('pipeline.companyContextHint')}</small></div>{canEditDetails && <Button type="button" variant="quiet" disabled={companyContextSaving} onClick={toggleCompanyContextEdit}>{t(companyContextEditing ? 'pipeline.cancelCompanyContext' : 'pipeline.editCompanyContext')}</Button>}</div>
+      {companyContextSaved && <p className="opportunity-company-context-status" role="status">{t('pipeline.companyContextSaved')}</p>}
+      {!companyContextEditing ? <dl className="opportunity-company-context-grid">
+        <div><dt>{t('accountProfileFields.legalName')}</dt><dd>{displayValue(opportunity.accountLegalName) ?? t('accountProfileFields.notProvided')}</dd></div>
+        <div><dt>{t('accountProfileFields.taxId')}</dt><dd>{displayValue(opportunity.accountTaxId) ?? t('accountProfileFields.notProvided')}</dd></div>
+        <div><dt>{t('accountProfileFields.studentCount')}</dt><dd>{opportunity.accountStudentCount === null ? t('accountProfileFields.notProvided') : opportunity.accountStudentCount.toLocaleString(i18n.language)}</dd></div>
+        <div><dt>{t('accountProfileFields.employeeCount')}</dt><dd>{opportunity.accountEmployeeCount === null ? t('accountProfileFields.notProvided') : opportunity.accountEmployeeCount.toLocaleString(i18n.language)}</dd></div>
+        <div><dt>{t('accountProfileFields.industry')}</dt><dd>{opportunity.accountIndustry ? t(`accountProfileFields.industries.${opportunity.accountIndustry}`) : t('accountProfileFields.notProvided')}</dd></div>
+        <div><dt>{t('accountProfileFields.usedSystemBefore')}</dt><dd>{opportunity.accountUsedSystemBefore === null ? t('accountProfileFields.notProvided') : t(opportunity.accountUsedSystemBefore ? 'accountProfileFields.usedSystemYes' : 'accountProfileFields.usedSystemNo')}{opportunity.accountPreviousSystemName ? ` · ${opportunity.accountPreviousSystemName}` : ''}</dd></div>
+      </dl> : <form className="opportunity-company-context-form" onSubmit={(event) => void saveCompanyContext(event)}>
+        <label>{t('accountProfileFields.taxId')}<TextField inputMode="numeric" disabled={companyContextSaving} value={companyTaxIdDraft} onChange={(event) => setCompanyTaxIdDraft(event.target.value.replace(/\D/g, '').slice(0, 14))} onBlur={() => setCompanyTaxIdTouched(true)} maxLength={14} error={(companyTaxIdTouched || companyContextSubmitAttempted) && companyTaxIdDraft && !isValidCnpj(companyTaxIdDraft) ? t('formControls.invalidFormat') : undefined} /></label>
+        <label>{t('accountProfileFields.studentCount')}<NumericField mode="integer" min={0} max={10000000} disabled={companyContextSaving} value={companyStudentCountDraft} onValueChange={setCompanyStudentCountDraft} /></label>
+        <label>{t('accountProfileFields.employeeCount')}<NumericField mode="integer" min={0} max={10000000} disabled={companyContextSaving} value={companyEmployeeCountDraft} onValueChange={setCompanyEmployeeCountDraft} /></label>
+        <label>{t('accountProfileFields.usedSystemBefore')}<SelectField disabled={companyContextSaving} value={companyUsedSystemDraft} onChange={(event) => setCompanyUsedSystemDraft(event.target.value)}><option value="">{t('accountProfileFields.notProvided')}</option><option value="true">{t('accountProfileFields.usedSystemYes')}</option><option value="false">{t('accountProfileFields.usedSystemNo')}</option></SelectField></label>
+        {companyUsedSystemDraft === 'true' && <label>{t('accountProfileFields.previousSystemName')}<TextField disabled={companyContextSaving} value={companyPreviousSystemDraft} onChange={(event) => setCompanyPreviousSystemDraft(event.target.value)} maxLength={240} /></label>}
+        {companyContextError && <p className="form-error" role="alert">{t('pipeline.companyContextSaveFailed')}</p>}
+        <Button type="submit" variant="primary" disabled={companyContextSaving}>{companyContextSaving ? t('common.saving') : t('pipeline.saveCompanyContext')}<Save size={14} aria-hidden="true" /></Button>
+      </form>}
+    </section>
     <div className="opportunity-last-activity"><History size={14} aria-hidden="true" /><span><strong>{t('pipeline.latestInteraction')}</strong>{opportunity.lastActivity ? <><small>{t(`activityTypes.${opportunity.lastActivity.type}`)}{latestActivitySubject ? ` · ${latestActivitySubject}` : ''}</small>{latestActivityResult && <small>{t('pipeline.activityResult')}: {latestActivityResult}</small>}<small>{formatOperationDateTime(opportunity.lastActivity.occurredAt, i18n.language)}</small></> : <small>{t('pipeline.noInteractions')}</small>}</span></div>
     <section className="opportunity-context-section">
       <button type="button" className="opportunity-context-toggle" aria-expanded={conversationContextExpanded} aria-controls={`opportunity-${opportunity.id}-context`} onClick={() => setConversationContextExpanded((expanded) => !expanded)}><span>{t('pipeline.conversationContext')}</span><ChevronDown size={15} aria-hidden="true" /></button>

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { OPPORTUNITY_CREATION_MODES, OPPORTUNITY_FORECAST_CATEGORIES, OPPORTUNITY_LOSS_REASON_CATEGORIES, OPPORTUNITY_PLAN_INTERESTS, OPPORTUNITY_SOURCE_ORIGINS, OPPORTUNITY_STAGES, type OpportunityStage } from './opportunities.constants';
+import { ACCOUNT_INDUSTRIES, ACCOUNT_MARKET_SEGMENTS } from '../accounts/accounts.constants';
 import type { ACTIVITY_TYPES } from './activities.dto';
 type ActivityType = (typeof ACTIVITY_TYPES)[number];
 export type OpportunityLastActivityDto = { type: ActivityType; subject: string; result: string | null; occurredAt: string };
@@ -147,10 +148,19 @@ export class OpportunityRecordDto {
     readonly id: string,
     readonly leadId: string,
     readonly name: string,
+    readonly accountId: string,
     readonly accountName: string,
     readonly contactName: string | null,
     readonly contactEmail: string | null,
     readonly contactPhone: string | null,
+    readonly accountLegalName: string | null,
+    readonly accountTaxId: string | null,
+    readonly accountStudentCount: number | null,
+    readonly accountEmployeeCount: number | null,
+    readonly accountIndustry: (typeof ACCOUNT_INDUSTRIES)[number] | null,
+    readonly accountMarketSegment: (typeof ACCOUNT_MARKET_SEGMENTS)[number] | null,
+    readonly accountUsedSystemBefore: boolean | null,
+    readonly accountPreviousSystemName: string | null,
     readonly pipelineId: string,
     readonly stage: OpportunityStage,
     readonly pipelineStageKey: string | null,

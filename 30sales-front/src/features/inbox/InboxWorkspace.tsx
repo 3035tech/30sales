@@ -3,7 +3,7 @@ import { InboxConversationAvatar, InboxInlineMessageMeta, InboxLinkPreview, Inbo
 import { formatAudioTime, InboxAudioPlayer, InboxMediaAttachment } from './MessageMedia'
 import { PhoneField } from '../../components/ui/PhoneField'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Pencil, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
+import { ArrowLeft, Ban, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Pencil, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_REPLY_SNIPPET_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type ConversationDto, type InboxReplySnippetDto, type MessageAttachmentDto, type MessageDto, type QualificationFactDto } from '../../lib/api'
@@ -393,6 +393,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [assignees, setAssignees] = useState<Array<{ id: string; name: string; role: string }>>([])
   const [assigneeTarget, setAssigneeTarget] = useState('')
   const [controlling, setControlling] = useState(false)
+  const [whatsappBlockDialogOpen, setWhatsappBlockDialogOpen] = useState(false)
+  const [whatsappBlockSaving, setWhatsappBlockSaving] = useState(false)
   const [controlError, setControlError] = useState('')
   const [channelFilter, setChannelFilter] = useState('')
   const [businessLineFilter, setBusinessLineFilter] = useState('')
@@ -941,6 +943,20 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     } catch { setQualAddError(t('leadQualification.saveFailed')) }
     finally { setQualAddSaving(false) }
   }
+  const updateWhatsappBlock = async () => {
+    if (!selected) return
+    setWhatsappBlockSaving(true)
+    try {
+      await api.inbox.setWhatsappContactBlocked(selected.id, !selected.whatsappBlocked)
+      setWhatsappBlockDialogOpen(false)
+      await refresh(true)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t(selected.whatsappBlocked ? 'inbox.whatsappUnblocked' : 'inbox.whatsappBlocked'))
+    } catch {
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inbox.whatsappBlockFailed'))
+    } finally {
+      setWhatsappBlockSaving(false)
+    }
+  }
   const controlConversation = async (action: 'claim' | 'release' | 'assistant' | 'pause' | 'assign' | 'resolve' | 'reopen' | 'restoreReplyAssessment') => {
     if (!selected) return
     setControlling(true)
@@ -1453,6 +1469,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
             <div><dt><Building2 size={14} />{t('inbox.company')}</dt><dd>{selected.accountName ?? '—'}</dd></div>
           </dl></section>
           {selected.conversationType !== 'group' && <Button type="button" onClick={openContactDetailsEdit}><Pencil size={15} aria-hidden="true" />{t('inbox.contactNameEdit.action')}</Button>}
+          {selected.conversationType === 'direct' && selected.channelProvider === 'evolution' && canManageSelected && <Button type="button" disabled={whatsappBlockSaving} onClick={() => setWhatsappBlockDialogOpen(true)}><Ban size={15} aria-hidden="true" />{t(selected.whatsappBlocked ? 'inbox.whatsappUnblockAction' : 'inbox.whatsappBlockAction')}</Button>}
           {selected && <Button type="button" onClick={openContactReconciliation}><UserRoundCheck size={15} aria-hidden="true" />{t('inbox.contactReconciliation.action')}</Button>}
           {selected.conversationType === 'direct' && (canManageSelected || selected.automationMode === 'assistant') && <Button type="button" onClick={openFollowUp}><CalendarClock size={15} aria-hidden="true" />{t('inbox.followUp.action')}</Button>}
           <section className="inbox-contact-section"><h4>{t('inbox.leadContext')}</h4><dl>
@@ -1543,7 +1560,6 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
         <div ref={loadMoreConversationsRef} className="inbox-conversation-load-sentinel" aria-hidden="true" />
         </div>
       </aside>
-
 
     </div>
     <Modal open={reconcileOpen} onOpenChange={setReconcileOpen} title={t('inbox.contactReconciliation.title')} description={t('inbox.contactReconciliation.description')} closeLabel={t('common.close')}>
@@ -1642,6 +1658,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
       {attachmentPreview?.mimeType.startsWith('audio/') && <InboxAudioPlayer src={attachmentPreview.url} label={attachmentPreview.name} />}
       {attachmentPreview && <a href={attachmentPreview.url} download={attachmentPreview.name}>{t('inbox.download')}</a>}
     </Modal>
+    <ConfirmDialog open={whatsappBlockDialogOpen} title={t(selected?.whatsappBlocked ? 'inbox.whatsappUnblockAction' : 'inbox.whatsappBlockAction')} description={t(selected?.whatsappBlocked ? 'inbox.whatsappUnblockConfirm' : 'inbox.whatsappBlockConfirm')} confirmLabel={t(selected?.whatsappBlocked ? 'inbox.whatsappUnblockAction' : 'inbox.whatsappBlockAction')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive={!selected?.whatsappBlocked} onOpenChange={(open) => { if (!open && !whatsappBlockSaving) setWhatsappBlockDialogOpen(false) }} onConfirm={updateWhatsappBlock} />
     <ConfirmDialog open={pendingConversationControl === 'release'} title={t('inbox.release')} description={t('inbox.releaseConfirm')} confirmLabel={t('inbox.release')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setPendingConversationControl(null) }} onConfirm={() => controlConversation('release')} />
     <ConfirmDialog open={pendingConversationControl === 'resolve'} title={t('inbox.resolve')} description={t('inbox.resolveConfirm')} confirmLabel={t('inbox.resolve')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setPendingConversationControl(null) }} onConfirm={() => controlConversation('resolve')} />
     <ConfirmDialog open={pendingHideAction !== null} title={t('inbox.hideMessage')} description={pendingHideAction?.kind === 'selected' ? t('inbox.hideSelectedConfirm', { count: selectedMessageIds.length }) : t('inbox.hideMessageConfirm')} confirmLabel={pendingHideAction?.kind === 'selected' ? t('inbox.deleteSelected') : t('inbox.hideMessage')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setPendingHideAction(null) }} onConfirm={confirmHideAction} />

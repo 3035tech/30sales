@@ -32,8 +32,8 @@ export type AssistantProfilePreviewInputDto = z.infer<typeof assistantProfilePre
 export class AssistantProfileDto {
   readonly availableModels = [
     { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', provider: 'Anthropic' },
-    { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5', provider: 'Anthropic' },
-    { id: 'claude-opus-5-5', name: 'Claude Opus 5', provider: 'Anthropic' },
+    { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', provider: 'Anthropic' },
+    { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', provider: 'Anthropic' },
   ];
   constructor(readonly id: string, readonly businessLineId: string, readonly direction: 'inbound' | 'outbound', readonly name: string, readonly enabled: boolean, readonly model: string, readonly transcribeAudio: boolean, readonly systemPrompt: string, readonly updatedAt: string, readonly outreachWindowStart = '09:00', readonly outreachWindowEnd = '17:00', readonly outreachTimeZone = 'America/Sao_Paulo', readonly outreachDailyFirstContactLimit = 60, readonly outreachAllowSaturday = false, readonly outreachAllowSunday = false, readonly outreachRespectHolidayCalendar = true, readonly agentType: (typeof ASSISTANT_AGENT_TYPES)[number] = direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply, readonly firstContactMessageVariants: string[] = [], readonly replyContext: (typeof ASSISTANT_REPLY_CONTEXTS)[number] = 'inbound', readonly outreachMode: (typeof ASSISTANT_OUTREACH_MODES)[number] = 'campaign') {}
 }
@@ -54,8 +54,8 @@ export type AssistantSettingsInputDto = z.infer<typeof assistantSettingsInputSch
 export class AssistantSettingsDto {
   readonly availableModels = [
     { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', provider: 'Anthropic' },
-    { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5', provider: 'Anthropic' },
-    { id: 'claude-opus-5-5', name: 'Claude Opus 5', provider: 'Anthropic' },
+    { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', provider: 'Anthropic' },
+    { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', provider: 'Anthropic' },
   ];
   constructor(readonly enabled: boolean, readonly model: string, readonly transcribeAudio: boolean, readonly systemPrompt: string, readonly updatedAt: string | null, readonly runtimeAvailable = false, readonly transcriptionAvailable = false, readonly businessLineId: string | null = null, readonly businessLineName: string | null = null, readonly inherited = false) {}
 }

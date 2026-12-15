@@ -91,14 +91,14 @@ export class AssistantRuntimeRepository {
     if (!payload.success || payload.data.organizationId !== queueEvent.organizationId) return null;
     const event = payload.data;
     const [context] = await database.select({
-      conversationId: conversations.id, origin: conversations.origin, personId: conversations.personId, channelId: conversations.channelId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId, followUpTitle: conversations.assistantFollowUpTitle, followUpDueAt: conversations.assistantFollowUpDueAt,
+      conversationId: conversations.id, origin: conversations.origin, personId: conversations.personId, channelId: conversations.channelId, automationMode: conversations.automationMode, whatsappBlocked: conversations.whatsappBlocked, ownerUserId: conversations.ownerUserId, followUpTitle: conversations.assistantFollowUpTitle, followUpDueAt: conversations.assistantFollowUpDueAt,
       provider: conversations.provider, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, campaignReplyAssistantProfileId: messagingChannels.campaignReplyAssistantProfileId, outboundReplyAssistantProfileId: messagingChannels.outboundReplyAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, activityOwnerUserId: messagingChannels.activityOwnerUserId, assistantScheduleMode: messagingChannels.assistantScheduleMode, timeZone: messagingChannels.dailyLimitTimeZone, personPhone: people.phone,
     }).from(conversations)
       .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
       .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
       .innerJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
       .where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.channelId, event.channelId))).limit(1);
-    if (!context || context.provider !== event.provider || !context.channelActive || (context.businessLineId && context.businessLineStatus !== 'active')) return null;
+    if (!context || context.whatsappBlocked || context.provider !== event.provider || !context.channelActive || (context.businessLineId && context.businessLineStatus !== 'active')) return null;
     const operationMode = channelOperationModeSchema.parse(context.operationMode);
     const selectedProfileId = selectAssistantReplyProfileId({
       origin: context.origin,
@@ -285,9 +285,9 @@ export class AssistantRuntimeRepository {
   async sendIfStillAutomated(input: { queueEventId: string; context: AssistantRuntimeContextDto; result: AssistantRuntimeResponseDto; setProcessingStage: (stage: AssistantRuntimeProcessingStage) => void; send: (channel: AgentSendChannel) => Promise<ProviderSendResult> }): Promise<{ skipped: true } | { skipped: false; outboundMessageId: string; deliveryState: AssistantProviderDeliveryState }> {
     input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyConversationPreflight);
     return database.transaction(async (transaction) => {
-      const [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, organizationId: conversations.organizationId, channelId: conversations.channelId, accountId: conversations.accountId, personId: conversations.personId, opportunityId: conversations.opportunityId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId, assistantFollowUpTitle: conversations.assistantFollowUpTitle, assistantFollowUpDueAt: conversations.assistantFollowUpDueAt })
+      const [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, organizationId: conversations.organizationId, channelId: conversations.channelId, accountId: conversations.accountId, personId: conversations.personId, opportunityId: conversations.opportunityId, automationMode: conversations.automationMode, whatsappBlocked: conversations.whatsappBlocked, ownerUserId: conversations.ownerUserId, assistantFollowUpTitle: conversations.assistantFollowUpTitle, assistantFollowUpDueAt: conversations.assistantFollowUpDueAt })
         .from(conversations).where(and(eq(conversations.id, input.context.event.conversationId), eq(conversations.organizationId, input.context.event.organizationId))).for('update').limit(1);
-      if (!conversation || !conversation.personId || conversation.automationMode !== 'assistant' || conversation.ownerUserId || conversation.channelId !== input.context.event.channelId) return { skipped: true };
+      if (!conversation || conversation.whatsappBlocked || !conversation.personId || conversation.automationMode !== 'assistant' || conversation.ownerUserId || conversation.channelId !== input.context.event.channelId) return { skipped: true };
 
       const [latestInbound] = await transaction.select({ id: messages.id, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
         .where(and(eq(messages.organizationId, conversation.organizationId), eq(messages.conversationId, conversation.id), eq(messages.direction, 'inbound')))

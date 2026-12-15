@@ -1,5 +1,23 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Falha ao preparar resumo da oportunidade — 15/12/2026
+
+- A chamada Anthropic usa agora os IDs 5.5 configurados sem mapeá-los para a geração anterior. Como os modelos 5.5 não aceitam chamada forçada de ferramenta, o runtime usa `tool_choice: auto` com instrução explícita e schema estrito. Haiku roda com pensamento desativado para reservar saída ao objeto estruturado; o limite de saída subiu de 1.800 para 4.096 tokens.
+- Corrigidos também os nomes Sonnet/Opus exibidos como geração 5 em vez de 5.5. Build Nest e `git diff --check` passaram. Não rodados testes, chamadas reais ao provider, commit, push ou deploy.
+- A captura mostra 502 na rota `assist`; a tela converte falhas do provider para esse status. O código continha payload incompatível com Sonnet/Opus 5.5; não foi possível confirmar se esse era o modelo da requisição capturada nem conferir o log específico porque a sessão AWS expirou. `ERR_QUIC_PROTOCOL_ERROR` da rota `/conversations/events` é erro de transporte separado e não foi reproduzido.
+
+## Limite de prompt dos agentes — 15/12/2026
+
+- Removido o limite antigo de 16 mil caracteres e o corte silencioso do system prompt em 20 mil caracteres. A UI/API aceita até 4 milhões de caracteres como proteção de payload; a capacidade efetiva é validada por tokens com o endpoint oficial `messages/count_tokens` da Anthropic.
+- A validação permite até 900 mil tokens contando instruções internas e schema da ferramenta, reservando margem dentro da janela de contexto de 1 milhão para histórico e saída. O JSON parser de configuração dos agentes foi ampliado para 16 MiB, isolado das demais rotas.
+- Builds de Nest e Vite passaram; `git diff --check` passou. Não foi feita chamada real ao contador Anthropic, nem teste, commit, push ou deploy.
+
+## Fechamento do agente de primeiro contato — 14/12/2026
+
+- Especificação funcional registrada em `docs/sofia_produto/17_agente_primeiro_contato.md`: o agente aborda novos leads, testa uma ou duas variações de abertura (a mensagem base é usada quando não há variações), classifica respostas, bloqueia opt-out, pausa diante de interesse/incerteza e encaminha casos para revisão humana. O piloto não envia follow-up por silêncio e não aumenta quotas automaticamente.
+- Estado de código conferido: campanhas já atribuem variantes A/B deterministicamente e balanceadas por canal/lead, retêm `variantIndex` na outbox e medem atribuição, envio, entrega e resposta inbound. A interface do agente continua sendo template-only; inbound classificado, interesse revisado e handoff precisam de fechamento/instrumentação antes de chamar o fluxo de agente SDR completo.
+- Próxima fatia técnica sugerida: fechar o retorno inbound (classificação tipada + opt-out/pausa + fila/handoff idempotente) e acertar prontidão/preview de campanha. Nenhuma configuração real foi alterada e nenhuma mensagem foi enviada.
+
 ## Responsável na edição da oportunidade — 11/12/2026
 
 - O formulário de edição permite à gestão alterar o responsável entre closers elegíveis da mesma linha de negócio; a atribuição é salva na mesma transação da edição, com validação de papel/tenant/linha, auditoria e notificação ao novo responsável. Implementação original incluída em `1da8e8a`.

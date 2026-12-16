@@ -1,5 +1,11 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Seleção de lead/contato no SDR random — 16/12/2026
+
+- O worker agora procura, via consulta lateral Drizzle, leads `ready` que tenham ao menos um contato aprovado com telefone válido. Escolhe o destinatário apto priorizando contato primário e depois os mais antigos; assim um contato secundário aprovado pode ser usado se o primário não estiver apto. Filtra bloqueios/conversas antes da seleção aleatória do lead.
+- A outbox persiste o `leadContactId` escolhido e a validação pré-envio confirma exatamente esse contato e telefone, ainda no tenant e linha corretos. Build Nest e `git diff --check` passaram; testes, banco/provider de produção, commit, push e deploy não foram executados.
+- Próximo: validar a query com PostgreSQL compatível (a implantação anterior já apresentou erros SQL em produção), depois acompanhar logs `scheduled` → `provider_send_started` → `provider_send_completed` e confirmar conversa no Inbox. Handoff detalhado em `docs/CONTEXTO_SDR_RANDOMICO.md`.
+
 ## Exclusão de canais conectados à Evolution — 15/12/2026
 
 - A exclusão de canal Evolution agora desativa o canal no 30Sales, solicita a remoção da instância pelo adapter Evolution e arquiva o cadastro somente após confirmação. A chamada é idempotente para instância ausente; o histórico de conversas é preservado. Se a remoção externa falhar, o canal permanece desativado e a tela oferece nova tentativa.

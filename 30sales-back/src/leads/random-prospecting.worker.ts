@@ -87,7 +87,7 @@ export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
       stage = 'resolve_credentials';
       const credentials = await this.credentialResolver.resolve(item.organizationId, item.channelId, item.credentials);
       stage = 'revalidate';
-      const stillAuthorized = await this.repository.revalidateBeforeSend({ organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, actorUserId: item.actorUserId, channelId: item.channelId, leadId: item.leadId, conversationId: item.conversationId, recipientPhone: item.recipientPhone });
+      const stillAuthorized = await this.repository.revalidateBeforeSend({ organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, actorUserId: item.actorUserId, channelId: item.channelId, leadId: item.leadId, leadContactId: item.leadContactId, conversationId: item.conversationId, recipientPhone: item.recipientPhone });
       if (!stillAuthorized) {
         this.logThrottledStatus('preflight_revalidation_blocked', { organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, channelId: item.channelId });
         await this.repository.finish({ ...item, deliveryState: 'failed', externalMessageId: null });

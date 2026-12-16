@@ -54,6 +54,12 @@ Para reduzir ruído, estados repetidos sem ação são limitados a um evento por
 
 ## Estado de verificação desta fatia
 
+### Seleção de lead e contato — 16/12/2026
+
+- A seleção usa uma subconsulta lateral Drizzle para encontrar, em cada lead `ready`, o primeiro contato aprovado com telefone válido (8–15 dígitos, sem zero inicial), priorizando o contato primário e depois os mais antigos. A consulta externa escolhe aleatoriamente entre leads que têm esse destinatário e que não possuem reserva anterior, conversa ativa/bloqueada ou conversa de prospecção.
+- Isso permite usar um contato secundário aprovado quando o primário não está apto. O ID do contato escolhido e seu telefone seguem no payload da outbox; `prepareNext` e a revalidação imediatamente antes do provider verificam esse mesmo contato, lead, tenant, aprovação e telefone. A validação não troca silenciosamente o destinatário entre reserva e envio.
+- Build Nest passou e `git diff --check` passou. Não foram executados testes automatizados, nem chamada ao provider, deploy ou push nesta alteração.
+
 - `npm run build` em `30sales-back`: passou.
 - `git diff --check`: passou após as alterações de código e deste documento.
 - Testes automatizados não foram executados. Não houve acesso ao banco de produção, chamada real à Evolution/WhatsApp, deploy ou verificação de mensagem entregue.

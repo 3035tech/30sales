@@ -71,6 +71,14 @@ export class InboxMessageRepository {
     });
   }
 
+  async editMessageBodyText(input: { organizationId: string; conversationId: string; messageId: string; userId: string; bodyText: string; isPlatformOrganizationContext: boolean }): Promise<boolean> {
+    return database.transaction(async (transaction) => {
+      if (!await this.convRepo.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.userId, input.isPlatformOrganizationContext)) return false;
+      const [updated] = await transaction.update(messages).set({ bodyText: input.bodyText }).where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), eq(messages.direction, 'outbound'), eq(messages.isDeleted, false))).returning({ id: messages.id });
+      return Boolean(updated);
+    });
+  }
+
   async markRead(input: ConversationReadDto): Promise<ConversationReadResultDto | 'not_found' | 'invalid_message'> {
     return database.transaction(async (transaction) => {
       if (!await this.convRepo.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.userId, input.isPlatformOrganizationContext)) return 'not_found';

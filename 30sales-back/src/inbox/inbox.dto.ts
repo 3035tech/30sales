@@ -76,6 +76,8 @@ export class ConversationControlResultDto { constructor(readonly id: string, rea
 export class ConversationAssignDto { constructor(readonly organizationId: string, readonly conversationId: string, readonly actorUserId: string, readonly ownerUserId: string, readonly correlationId: string | null = null, readonly isPlatformOrganizationContext = false) {} }
 export class ConversationAssigneeDto { constructor(readonly id: string, readonly name: string, readonly role: string) {} }
 export const sendConversationMessageSchema = z.object({ bodyText: z.string().trim().min(1).max(4096), idempotencyKey: z.string().uuid(), targetMessageId: z.string().uuid().optional(), mode: z.enum(['reply', 'reaction']).default('reply') }).strict();
+export const editConversationMessageSchema = z.object({ bodyText: z.string().trim().min(1).max(4096) }).strict();
+export type EditConversationMessageDto = z.infer<typeof editConversationMessageSchema>;
 export const setWhatsappContactBlockSchema = z.object({ blocked: z.boolean() }).strict();
 export const hideConversationMessageSchema = z.object({}).strict();
 export type SendConversationMessageDto = z.infer<typeof sendConversationMessageSchema>;

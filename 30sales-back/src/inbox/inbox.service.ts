@@ -257,6 +257,13 @@ export class InboxService {
     if (!hidden) throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'Message was not found in the active conversation.' });
     return { hidden: true };
   }
+
+  async editMessage(request: ApiRequestDto, conversationId: string, messageId: string, bodyText: string) {
+    const context = await this.tenantAccess.require(request, 'read', 'inbox');
+    const edited = await this.messageRepo.editMessageBodyText({ organizationId: context.organizationId, conversationId, messageId, userId: context.userId, bodyText, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+    if (!edited) throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'Message was not found or cannot be edited.' });
+    return { edited: true };
+  }
   async groupParticipants(request: ApiRequestDto, conversationId: string): Promise<ConversationGroupParticipantsResultDto> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     const target = await this.repository.getGroupParticipantsTarget(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);

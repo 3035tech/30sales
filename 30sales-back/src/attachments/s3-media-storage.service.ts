@@ -32,6 +32,13 @@ export class S3MediaStorageService implements MediaStorage {
     return key;
   }
 
+  async putGroupProfilePicture(organizationId: string, conversationId: string, content: Buffer, mimeType: string): Promise<string> {
+    if (!/^[0-9a-f-]{36}$/i.test(organizationId) || !/^[0-9a-f-]{36}$/i.test(conversationId)) throw new Error('Invalid group profile picture storage key.');
+    const key = `group-profile-pictures/${organizationId}/${conversationId}`;
+    await this.client.send(new PutObjectCommand({ Bucket: this.bucketName, Key: key, Body: content, ContentType: this.safeMimeType(mimeType), ServerSideEncryption: 'AES256' }));
+    return key;
+  }
+
   async putBusinessLineLogo(organizationId: string, businessLineId: string, logoId: string, content: Buffer, mimeType: string): Promise<string> {
     const key = this.validateBusinessLineLogoKey(`business-line-logos/${organizationId}/${businessLineId}/${logoId}`);
     await this.client.send(new PutObjectCommand({ Bucket: this.bucketName, Key: key, Body: content, ContentType: this.safeMimeType(mimeType), ServerSideEncryption: 'AES256' }));
@@ -86,6 +93,11 @@ export class S3MediaStorageService implements MediaStorage {
 
   private validateAnyKey(key: string): string {
     if (key.startsWith('profile-pictures/')) return this.validateProfilePictureKey(key);
+    if (key.startsWith('group-profile-pictures/')) {
+      const [prefix, organizationId, conversationId, ...rest] = key.split('/');
+      if (prefix !== 'group-profile-pictures' || rest.length || !/^[0-9a-f-]{36}$/i.test(organizationId ?? '') || !/^[0-9a-f-]{36}$/i.test(conversationId ?? '')) throw new Error('Invalid group profile picture storage key.');
+      return key;
+    }
     if (key.startsWith('business-line-logos/')) return this.validateBusinessLineLogoKey(key);
     return this.validateKey(key);
   }

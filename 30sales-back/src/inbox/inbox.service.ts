@@ -61,6 +61,39 @@ export class InboxService {
   async profilePicture(request: ApiRequestDto, conversationId: string, ifNoneMatch?: string): Promise<NotModifiedProfilePicture | CachedProfilePicture | null> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     const target = await this.repository.getProfilePictureTarget(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);
+    if (!target) {
+      const group = await this.repository.getGroupProfilePictureTarget(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);
+      if (!group) return null;
+      const cached = group.storageKey && group.mimeType && group.fetchedAt && Date.now() - group.fetchedAt.getTime() < PROFILE_PICTURE_CACHE_MS;
+      if (cached) {
+        const etag = profilePictureEtag(group.fetchedAt);
+        if (etag && matchesIfNoneMatch(ifNoneMatch, etag)) return { notModified: true, etag };
+        try { return { stream: await this.storage.read(group.storageKey!), mimeType: group.mimeType!, etag }; } catch { /* Refresh the provider cache. */ }
+      }
+      if (!group.storageKey && group.fetchedAt && Date.now() - group.fetchedAt.getTime() < PROFILE_PICTURE_MISS_CACHE_MS) return null;
+      const requestKey = `${context.organizationId}:group:${conversationId}`;
+      let pending = this.profilePictureRequests.get(requestKey);
+      if (!pending) {
+        pending = (async () => {
+          const credentials = await this.credentialResolver.resolve(context.organizationId, group.channelId, group.credentials);
+          if (credentials.provider !== CHANNEL_PROVIDER.evolution) return;
+          const photo = await this.profilePictures.fetch(group.instanceName, group.recipientId, credentials);
+          const fetchedAt = new Date();
+          if (!photo) await this.repository.saveGroupProfilePicture(context.organizationId, group.channelId, group.recipientId, null, null, fetchedAt);
+          else {
+            const storageKey = await this.storage.putGroupProfilePicture(context.organizationId, conversationId, photo.content, photo.mimeType);
+            await this.repository.saveGroupProfilePicture(context.organizationId, group.channelId, group.recipientId, storageKey, photo.mimeType, fetchedAt);
+          }
+        })().finally(() => this.profilePictureRequests.delete(requestKey));
+        this.profilePictureRequests.set(requestKey, pending);
+      }
+      await pending;
+      const refreshed = await this.repository.getGroupProfilePictureTarget(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);
+      if (!refreshed?.storageKey || !refreshed.mimeType) return null;
+      const etag = profilePictureEtag(refreshed.fetchedAt);
+      if (etag && matchesIfNoneMatch(ifNoneMatch, etag)) return { notModified: true, etag };
+      return { stream: await this.storage.read(refreshed.storageKey), mimeType: refreshed.mimeType, etag };
+    }
     if (!target) return null;
     const now = Date.now();
     const checkedAt = target.fetchedAt?.getTime() ?? 0;

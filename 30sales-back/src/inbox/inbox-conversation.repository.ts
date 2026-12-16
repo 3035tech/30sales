@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, ilike, inArray, isNull, lte, notExists, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { env } from '../config/env';
-import { accountPeople, accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, inboxReplyAssessments, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
+import { accountPeople, accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, conversationGroupParticipants, conversationReads, conversationTagLinks, conversationTags, conversations, evolutionGroupMetadata, inboxReplyAssessments, leadContacts, leads, leadStatusHistory, messageAttachments, messageHiddenForUsers, messages, messagingChannels, opportunityConversationContexts, opportunities, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { channelAssistantScheduleModeSchema, channelOperationModeSchema, channelProviderSchema, ChannelRecordDto, ChannelScheduleExceptionDto } from '../channels/channels.dto';
 import { ConversationAssignDto, ConversationAssigneeDto, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactReconcileResultDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationControlResultDto, ConversationFollowUpCreateDto, ConversationLeadSummaryDto, ConversationListItemDto, ConversationOpportunityCreateDto, ConversationPageDto, ConversationReadResultDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto, AssistantQualificationDto, conversationAutomationModeSchema, conversationStatusUpdateSchema } from './inbox.dto';
@@ -108,6 +108,20 @@ export class InboxConversationRepository {
   async saveProfilePicture(organizationId: string, personId: string, storageKey: string | null, mimeType: string | null, fetchedAt: Date): Promise<void> {
     await database.update(people).set({ profilePictureKey: storageKey, profilePictureMimeType: mimeType, profilePictureFetchedAt: fetchedAt, updatedAt: fetchedAt })
       .where(and(eq(people.id, personId), eq(people.organizationId, organizationId)));
+  }
+
+  async getGroupProfilePictureTarget(organizationId: string, conversationId: string, userId: string, isPlatformOrganizationContext = false) {
+    if (!isPlatformOrganizationContext && !await this.canAccessConversationLine(organizationId, conversationId, userId)) return null;
+    const [target] = await database.select({ organizationId: conversations.organizationId, conversationId: conversations.id, groupJid: conversations.providerRecipientId, storageKey: evolutionGroupMetadata.profilePictureKey, mimeType: evolutionGroupMetadata.profilePictureMimeType, fetchedAt: evolutionGroupMetadata.profilePictureFetchedAt, channelId: messagingChannels.id, instanceName: messagingChannels.providerChannelId, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag }).from(conversations)
+      .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+      .leftJoin(evolutionGroupMetadata, and(eq(evolutionGroupMetadata.organizationId, conversations.organizationId), eq(evolutionGroupMetadata.channelId, conversations.channelId), eq(evolutionGroupMetadata.groupJid, conversations.providerRecipientId ?? '')))
+      .where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, organizationId), eq(conversations.provider, 'evolution'), eq(conversations.conversationType, 'group'))).limit(1);
+    if (!target?.groupJid?.endsWith('@g.us') || !target.credentialsCiphertext || !target.credentialsIv || !target.credentialsAuthTag) return null;
+    return { ...target, recipientId: target.groupJid, credentials: { ciphertext: target.credentialsCiphertext, iv: target.credentialsIv, authTag: target.credentialsAuthTag } };
+  }
+
+  async saveGroupProfilePicture(organizationId: string, channelId: string, groupJid: string, storageKey: string | null, mimeType: string | null, fetchedAt: Date): Promise<void> {
+    await database.update(evolutionGroupMetadata).set({ profilePictureKey: storageKey, profilePictureMimeType: mimeType, profilePictureFetchedAt: fetchedAt }).where(and(eq(evolutionGroupMetadata.organizationId, organizationId), eq(evolutionGroupMetadata.channelId, channelId), eq(evolutionGroupMetadata.groupJid, groupJid)));
   }
 
   async getGroupParticipantsTarget(organizationId: string, conversationId: string, userId: string, isPlatformOrganizationContext = false) {

@@ -179,7 +179,7 @@ export class WebhooksRepository {
       let cachedGroupName: string | null = null;
       if (input.conversationType === 'group') {
         const [metadata] = await transaction.select({ displayName: evolutionGroupMetadata.displayName }).from(evolutionGroupMetadata)
-          .where(and(eq(evolutionGroupMetadata.organizationId, input.organizationId), eq(evolutionGroupMetadata.channelId, input.channelId), eq(evolutionGroupMetadata.groupJid, input.externalConversationId))).limit(1);
+          .where(and(eq(evolutionGroupMetadata.organizationId, input.organizationId), eq(evolutionGroupMetadata.channelId, input.channelId), eq(evolutionGroupMetadata.groupJid, input.providerRecipientId ?? ''))).limit(1);
         cachedGroupName = metadata?.displayName ?? null;
         const incomingGroupName = readableEvolutionGroupName(input.displayName);
         if (incomingGroupName && input.providerRecipientId) {
@@ -624,7 +624,7 @@ export class WebhooksRepository {
         let [groupConversation] = await transaction.select({ id: conversations.id, displayName: conversations.displayName }).from(conversations)
           .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId), eq(conversations.externalConversationId, input.externalConversationId))).for('update').limit(1);
         const [metadata] = await transaction.select({ displayName: evolutionGroupMetadata.displayName }).from(evolutionGroupMetadata)
-          .where(and(eq(evolutionGroupMetadata.organizationId, input.organizationId), eq(evolutionGroupMetadata.channelId, input.channelId), eq(evolutionGroupMetadata.groupJid, input.externalConversationId))).limit(1);
+          .where(and(eq(evolutionGroupMetadata.organizationId, input.organizationId), eq(evolutionGroupMetadata.channelId, input.channelId), eq(evolutionGroupMetadata.groupJid, input.providerRecipientId ?? ''))).limit(1);
         const incomingGroupName = readableEvolutionGroupName(input.displayName);
         const groupDisplayName = incomingGroupName ?? metadata?.displayName ?? readableEvolutionGroupName(groupConversation?.displayName) ?? input.displayName;
         if (incomingGroupName && input.providerRecipientId) {

@@ -1,0 +1,2 @@
+ALTER TABLE "conversations" DROP CONSTRAINT "conversations_origin_check";--> statement-breakpoint
+ALTER TABLE "conversations" ADD CONSTRAINT "conversations_origin_check" CHECK ("conversations"."origin" in ('inbox', 'campaign', 'prospecting'));

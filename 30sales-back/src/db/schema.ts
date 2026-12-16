@@ -812,7 +812,7 @@ export const conversations = pgTable('conversations', {
   foreignKey({ name: 'conversations_channel_tenant_fk', columns: [table.channelId, table.organizationId], foreignColumns: [messagingChannels.id, messagingChannels.organizationId] }).onDelete('restrict'),
   unique('conversations_id_organization_unique').on(table.id, table.organizationId),
   unique('conversations_provider_external_unique').on(table.organizationId, table.provider, table.externalConversationId),
-  check('conversations_origin_check', sql`${table.origin} in ('inbox', 'campaign')`),
+  check('conversations_origin_check', sql`${table.origin} in ('inbox', 'campaign', 'prospecting')`),
   check('conversations_automation_mode_check', sql`${table.automationMode} in ('assistant', 'human', 'paused')`),
   check('conversations_type_check', sql`${table.conversationType} in ('direct', 'group')`),
   check('conversations_assistant_follow_up_pair_check', sql`(${table.assistantFollowUpTitle} is null) = (${table.assistantFollowUpDueAt} is null)`),
@@ -847,6 +847,9 @@ export const evolutionGroupMetadata = pgTable('evolution_group_metadata', {
   channelId: uuid('channel_id').notNull(),
   groupJid: text('group_jid').notNull(),
   displayName: text('display_name').notNull(),
+  profilePictureKey: text('profile_picture_key'),
+  profilePictureMimeType: text('profile_picture_mime_type'),
+  profilePictureFetchedAt: timestamp('profile_picture_fetched_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   foreignKey({ name: 'evolution_group_metadata_channel_tenant_fk', columns: [table.channelId, table.organizationId], foreignColumns: [messagingChannels.id, messagingChannels.organizationId] }).onDelete('cascade'),

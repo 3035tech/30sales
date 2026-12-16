@@ -12,7 +12,13 @@ const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
 const MAX_GROUP_PARTICIPANTS_RESPONSE_BYTES = 256 * 1024;
 const EVOLUTION_AUDIO_MESSAGE_ENDPOINT = 'sendWhatsAppAudio';
 const EVOLUTION_AUDIO_FORM_FIELD = { number: 'number', audio: 'audio', file: 'file' } as const;
-const groupParticipantsSchema = z.object({ participants: z.array(z.object({ id: z.string().max(250), name: z.string().max(160).nullish(), admin: z.union([z.string(), z.boolean()]).nullish() }).passthrough()).max(1000) });
+const groupParticipantSchema = z.object({ id: z.string().max(250).optional(), jid: z.string().max(250).optional(), phoneNumber: z.string().max(80).optional(), name: z.string().max(160).nullish(), pushName: z.string().max(160).nullish(), notify: z.string().max(160).nullish(), admin: z.union([z.string(), z.boolean()]).nullish(), isAdmin: z.boolean().nullish() }).passthrough();
+const groupParticipantsSchema = z.union([
+  z.array(groupParticipantSchema).max(1000),
+  z.object({ participants: z.array(groupParticipantSchema).max(1000) }).passthrough(),
+  z.object({ data: z.array(groupParticipantSchema).max(1000) }).passthrough(),
+  z.object({ participants: z.object({ participants: z.array(groupParticipantSchema).max(1000) }) }).passthrough(),
+]);
 
 @Injectable()
 export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
@@ -81,10 +87,14 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
     const result = await readLimitedJsonResponse(response, MAX_GROUP_PARTICIPANTS_RESPONSE_BYTES);
     const parsed = result.ok ? groupParticipantsSchema.safeParse(result.payload) : null;
     if (!parsed?.success) throw new Error('GROUP_PARTICIPANTS_RESPONSE_INVALID');
-    const participants: GroupParticipant[] = parsed.data.participants.map((participant) => {
-      const digits = participant.id.split('@')[0].split(':')[0].replace(/\D/g, '');
+    const records: Array<z.infer<typeof groupParticipantSchema>> = Array.isArray(parsed.data) ? parsed.data : 'participants' in parsed.data ? Array.isArray(parsed.data.participants) ? parsed.data.participants : (parsed.data.participants as { participants: Array<z.infer<typeof groupParticipantSchema>> }).participants : parsed.data.data;
+    const participants: GroupParticipant[] = records.flatMap((participant) => {
+      const id = participant.id ?? participant.jid ?? participant.phoneNumber;
+      if (!id) return [];
+      const digits = id.split('@')[0].split(':')[0].replace(/\D/g, '');
       const phone = digits.length >= 8 && digits.length <= 15 ? `+${digits}` : null;
-      return { id: participant.id, phone, name: participant.name?.trim() || null, isAdmin: participant.admin === 'admin' || participant.admin === true || participant.admin === 'superadmin' };
+      const name = participant.name?.trim() || participant.pushName?.trim() || participant.notify?.trim() || null;
+      return [{ id, phone, name, isAdmin: participant.isAdmin === true || participant.admin === 'admin' || participant.admin === true || participant.admin === 'superadmin' }];
     });
     return { supported: true, participants };
   }

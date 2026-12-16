@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { and, count, desc, eq, exists, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { accounts, assistantProfiles, auditEvents, businessLineMembers, businessLines, campaignNationalHolidays, campaignNoSendDates, channelBusinessHours, conversations, leadContacts, leadStatusHistory, leads, messages, messagingChannels, outboxEvents, people } from '../db/schema';
+import { accounts, assistantProfiles, auditEvents, businessLineMembers, businessLines, campaignDraftAudiences, campaignDrafts, campaignNationalHolidays, campaignNoSendDates, channelBusinessHours, conversations, leadContacts, leadStatusHistory, leads, messages, messagingChannels, outboxEvents, people } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
 import { AUDIT_ACTOR_TYPE, hasOrganizationRole, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { CONTACT_OUTREACH_DECISION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES } from './constants';
-import { CAMPAIGN_OUTBOX_STATUS } from '../campaigns/campaigns.constants';
+import { CAMPAIGN_DRAFT_STATUS, CAMPAIGN_OUTBOX_STATUS } from '../campaigns/campaigns.constants';
 import { CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE } from '../channels/channels.constants';
 import { isWithinBusinessHours } from '../channels/channel-assistant-schedule';
 import { renderAssistantMessageTemplate } from '../agents/assistant-message-template';
@@ -104,7 +104,7 @@ export class RandomProspectingRepository {
   async enqueueNext(): Promise<RandomOutreachEnqueueResult> {
     return database.transaction(async (transaction): Promise<RandomOutreachEnqueueResult> => {
       const [profile] = await transaction.select({ id: assistantProfiles.id, organizationId: assistantProfiles.organizationId, businessLineId: assistantProfiles.businessLineId, updatedByUserId: assistantProfiles.updatedByUserId, variants: assistantProfiles.firstContactMessageVariants, windowStart: assistantProfiles.outreachWindowStart, windowEnd: assistantProfiles.outreachWindowEnd, timeZone: assistantProfiles.outreachTimeZone, dailyLimit: assistantProfiles.outreachDailyFirstContactLimit, allowSaturday: assistantProfiles.outreachAllowSaturday, allowSunday: assistantProfiles.outreachAllowSunday, respectHolidays: assistantProfiles.outreachRespectHolidayCalendar })
-        .from(assistantProfiles).where(and(eq(assistantProfiles.enabled, true), eq(assistantProfiles.direction, 'outbound'), eq(assistantProfiles.agentType, 'first_contact'), eq(assistantProfiles.outreachMode, 'random'), sql`cardinality(${assistantProfiles.firstContactMessageVariants}) > 0`)).orderBy(assistantProfiles.updatedAt).for('update', { skipLocked: true }).limit(1);
+        .from(assistantProfiles).where(and(eq(assistantProfiles.enabled, true), eq(assistantProfiles.direction, 'outbound'), or(eq(assistantProfiles.agentType, 'first_contact'), isNull(assistantProfiles.agentType)), eq(assistantProfiles.outreachMode, 'random'), sql`cardinality(${assistantProfiles.firstContactMessageVariants}) > 0`)).orderBy(assistantProfiles.updatedAt).for('update', { skipLocked: true }).limit(1);
       if (!profile) return { outcome: 'profile_unavailable' };
       if (!profile.updatedByUserId) return { outcome: 'profile_owner_missing', organizationId: profile.organizationId, assistantProfileId: profile.id };
       const [channel] = await transaction.select({ id: messagingChannels.id, phoneNumber: messagingChannels.phoneNumber, displayName: messagingChannels.displayName, provider: messagingChannels.provider, businessLineId: messagingChannels.businessLineId, isActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, dailyMessageLimit: messagingChannels.dailyMessageLimit, dailyLimitTimeZone: messagingChannels.dailyLimitTimeZone })
@@ -123,9 +123,10 @@ export class RandomProspectingRepository {
       const holidayRows = profile.respectHolidays ? await transaction.select({ date: campaignNationalHolidays.date }).from(campaignNationalHolidays).where(eq(campaignNationalHolidays.countryCode, 'BR')) : [];
       const noSendRows = profile.respectHolidays ? await transaction.select({ date: campaignNoSendDates.date }).from(campaignNoSendDates).where(eq(campaignNoSendDates.organizationId, profile.organizationId)) : [];
       const blockedDates = new Set([...holidayRows, ...noSendRows].map((row) => row.date));
-      const weekdayProbe = localTimeAsUtc(local.date, '12:00', profile.timeZone);
       let sendDate = local.date;
-      for (let i = 0; i < 370 && (!allowedWeekday(weekdayProbe, profile.timeZone, profile.allowSaturday, profile.allowSunday) || blockedDates.has(sendDate)); i += 1) {
+      for (let i = 0; i < 370; i += 1) {
+        const probe = localTimeAsUtc(sendDate, '12:00', profile.timeZone);
+        if (allowedWeekday(probe, profile.timeZone, profile.allowSaturday, profile.allowSunday) && !blockedDates.has(sendDate)) break;
         sendDate = shiftDate(sendDate, 1);
       }
       const startAt = localTimeAsUtc(sendDate, profile.windowStart, profile.timeZone);
@@ -151,7 +152,7 @@ export class RandomProspectingRepository {
         .orderBy(desc(leadContacts.isPrimary), leadContacts.createdAt, leadContacts.id).limit(1).as('eligible_recipient');
       const [candidate] = await transaction.select({ leadId: leads.id, accountId: leads.accountId, accountName: accounts.name, businessLineName: businessLines.name, leadContactId: eligibleRecipient.leadContactId, personId: eligibleRecipient.personId, personName: eligibleRecipient.personName, phone: eligibleRecipient.phone, status: leads.status, outreachDecision: eligibleRecipient.outreachDecision, opportunityId: sql<string | null>`null` })
         .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId))).innerJoin(businessLines, and(eq(businessLines.id, leads.businessLineId), eq(businessLines.organizationId, leads.organizationId), eq(businessLines.status, 'active'))).innerJoinLateral(eligibleRecipient, sql`true`)
-        .where(and(eq(leads.organizationId, profile.organizationId), eq(leads.businessLineId, profile.businessLineId), eq(leads.status, LEAD_STATUS.ready), sql`not exists (select 1 from ${outboxEvents} where ${outboxEvents.organizationId} = ${profile.organizationId} and ${outboxEvents.eventType} = ${RANDOM_PROSPECTING_EVENT} and ${outboxEvents.idempotencyKey} = concat(${EVENT_PREFIX}::text, ${profile.id}::text, ':'::text, ${leads.id}::text))`)).orderBy(sql`random()`).for('update', { of: leads, skipLocked: true }).limit(1);
+        .where(and(eq(leads.organizationId, profile.organizationId), eq(leads.businessLineId, profile.businessLineId), eq(leads.status, LEAD_STATUS.ready), sql`not exists (select 1 from ${outboxEvents} where ${outboxEvents.organizationId} = ${profile.organizationId} and ${outboxEvents.eventType} = ${RANDOM_PROSPECTING_EVENT} and ${outboxEvents.idempotencyKey} = concat(${EVENT_PREFIX}::text, ${profile.id}::text, ':'::text, ${leads.id}::text) and ${outboxEvents.status} in ('pending', 'processing'))`, sql`not exists (select 1 from ${campaignDraftAudiences} inner join ${campaignDrafts} on ${campaignDrafts.id} = ${campaignDraftAudiences.campaignDraftId} and ${campaignDrafts.organizationId} = ${campaignDraftAudiences.organizationId} where ${campaignDraftAudiences.organizationId} = ${profile.organizationId} and ${campaignDraftAudiences.leadId} = ${leads.id} and ${campaignDrafts.status} = ${CAMPAIGN_DRAFT_STATUS.active})`)).orderBy(sql`random()`).for('update', { of: leads, skipLocked: true }).limit(1);
       if (!candidate) return { outcome: 'no_eligible_lead', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, localDate: sendDate, localTime: local.time, timeZone: profile.timeZone };
       if (!validPhone(candidate.phone)) return { outcome: 'invalid_phone', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, leadId: candidate.leadId, localDate: sendDate, timeZone: profile.timeZone };
       const template = profile.variants[Math.floor(Math.random() * profile.variants.length)];
@@ -233,7 +234,7 @@ export class RandomProspectingRepository {
         const [updated] = await transaction.update(leads).set({ status: LEAD_STATUS.contacting, lastContactedAt: new Date(), updatedAt: new Date() }).where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.queued))).returning({ id: leads.id });
         if (updated) await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: input.leadId, fromStatus: LEAD_STATUS.queued, toStatus: LEAD_STATUS.contacting, changedByUserId: input.actorUserId });
         await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorType: AUDIT_ACTOR_TYPE.system, action: 'sdr.random_first_contact_accepted', entityType: 'lead', entityId: input.leadId, afterState: { assistantProfileId: input.assistantProfileId, channelId: input.channelId, conversationId: input.conversationId, messageId: message?.id ?? input.messageId } });
-      } else if (input.deliveryState === 'failed') {
+      } else if (input.deliveryState === 'failed' || input.deliveryState === 'unknown') {
         const [updated] = await transaction.update(leads).set({ status: LEAD_STATUS.ready, updatedAt: new Date() }).where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.queued))).returning({ id: leads.id });
         if (updated) await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: input.leadId, fromStatus: LEAD_STATUS.queued, toStatus: LEAD_STATUS.ready, changedByUserId: input.actorUserId });
       }

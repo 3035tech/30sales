@@ -13,3 +13,4 @@
 .response-wait-report .stage-aging-empty{padding:14px 19px;color:#64748b}
 @media(max-width:700px){.response-wait-report .funnel-report-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.response-wait-report .funnel-report-panel-head{align-items:flex-start;gap:12px}.response-wait-report .funnel-report-panel-head>button{flex:none}}
 @media(max-width:480px){.response-wait-report .funnel-report-metrics{grid-template-columns:1fr}}
+.rwr-skeleton{pointer-events:none}.rwr-sk-metrics{padding:16px 19px}.rwr-sk-label{display:block;height:11px;border-radius:3px}.rwr-sk-value{display:block;height:26px;border-radius:4px}.rwr-sk-rows{padding:0 19px 16px;display:grid;gap:0}.rwr-sk-row{padding:11px 12px;border-bottom:1px solid #eef2f6}.rwr-sk-cell{display:block;height:11px;border-radius:3px}

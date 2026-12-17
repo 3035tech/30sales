@@ -235,7 +235,10 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
     <div id={`funnel-report-panel-${REPORT_TAB.responseWait}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.responseWait}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.responseWait}>
       {activeTab === REPORT_TAB.responseWait && <ResponseWaitReport key={childRefreshKey} from={from} to={to} businessLineId={businessLineId} />}
     </div>
-    {loading && !report ? <WorkspaceState kind="loading" message={t('common.loading')} /> : report && <>
+    {loading && !report ? <div aria-hidden="true">
+      <div className="funnel-report-metrics funnel-sk-metrics">{Array.from({ length: 5 }, (_, i) => <article key={i}><span className="skeleton funnel-sk-label" style={{ width: `${[72, 60, 68, 55, 65][i]}%` }} /><strong className="skeleton funnel-sk-value" /></article>)}</div>
+      <div className="funnel-report-panel funnel-sk-panel"><div className="funnel-report-panel-head"><div><span className="skeleton funnel-sk-panel-title" /><span className="skeleton funnel-sk-panel-sub" /></div></div><div className="funnel-sk-table">{Array.from({ length: 4 }, (_, i) => <div key={i} className="funnel-sk-row"><span className="skeleton funnel-sk-cell" style={{ width: `${[80, 68, 85, 72][i]}%` }} /></div>)}</div></div>
+    </div> : report && <>
       <div id={`funnel-report-panel-${REPORT_TAB.overview}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.overview}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.overview || !currentReportSectionLoaded}>
       <div className="funnel-report-metrics">
         <article><span>{t('funnelReport.currentOpen')}</span><strong>{report.currentOpenCount}</strong><small>{t('funnelReport.currentOpenHint')}</small></article>

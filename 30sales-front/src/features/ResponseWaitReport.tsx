@@ -47,7 +47,10 @@ export function ResponseWaitReport({ from, to, businessLineId }: { from: string;
   return <section className="funnel-report-panel response-wait-report" aria-labelledby="response-wait-title" aria-busy={loading}>
     <div className="funnel-report-panel-head"><div><h3 id="response-wait-title">{t('responseWait.title')}</h3><p>{t('responseWait.description')}</p><p>{t('responseWait.period', { from: formatOperationDate(from, i18n.language), to: formatOperationDate(to, i18n.language) })}</p></div><Button type="button" onClick={() => setRetry((value) => value + 1)} aria-busy={loading}>{t('funnelReport.refresh')}</Button></div>
     {error && <p role="alert" className="daily-activity-save-error">{t('responseWait.loadFailed')}</p>}
-    {loading && !report && <WorkspaceState kind="loading" message={t('common.loading')} />}
+    {loading && !report && <div aria-hidden="true" className="rwr-skeleton">
+      <div className="funnel-report-metrics rwr-sk-metrics">{Array.from({ length: 4 }, (_, i) => <article key={i}><span className="skeleton rwr-sk-label" style={{ width: `${[72, 60, 68, 55][i]}%` }} /><strong className="skeleton rwr-sk-value" /></article>)}</div>
+      <div className="rwr-sk-rows">{Array.from({ length: 4 }, (_, i) => <div key={i} className="rwr-sk-row"><span className="skeleton rwr-sk-cell" style={{ width: `${[80, 68, 85, 72][i]}%` }} /></div>)}</div>
+    </div>}
     {report && <>
       <div className="funnel-report-metrics"><article><span>{t('responseWait.answered')}</span><strong>{answered}</strong></article><article><span>{t('responseWait.pending')}</span><strong>{waiting}</strong><small>{t('responseWait.currentOldestHint')}</small></article><article><span>{t('responseWait.attention')}</span><strong>{attention}</strong></article><article><span>{t('responseWait.overdue')}</span><strong>{overdue}</strong></article></div>
       {unconfigured.length > 0 && <p className="response-wait-warning" role="note">{t('responseWait.noHours', { numbers: unconfigured.map((row) => `${row.channelName} (${row.phoneNumber})`).join(', ') })}</p>}

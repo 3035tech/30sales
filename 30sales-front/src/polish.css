@@ -226,3 +226,10 @@
 .notification-skeleton-item { padding: 13px 16px; border-bottom: 1px solid #edf1f4; display: grid; gap: 7px; pointer-events: none; }
 .notification-sk-title { display: block; height: 13px; border-radius: 3px; }
 .notification-sk-sub { display: block; height: 11px; border-radius: 3px; }
+
+/* Team settings skeleton */
+.team-sk-members,.team-sk-row { pointer-events: none; }
+.team-sk-avatar { display: block; width: 35px; height: 35px; border-radius: 50%; flex: 0 0 auto; }
+.team-sk-name { display: block; height: 14px; border-radius: 3px; margin-bottom: 7px; }
+.team-sk-email { display: block; height: 11px; border-radius: 3px; }
+.team-sk-badge { display: block; width: 72px; height: 26px; border-radius: 20px; flex: 0 0 auto; }

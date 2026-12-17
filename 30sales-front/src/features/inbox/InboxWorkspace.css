@@ -925,3 +925,5 @@
 .inbox-message--skeleton { padding: 0; border-color: transparent; background: transparent; }
 .inbox-message.outbound.inbox-message--skeleton { background: transparent; }
 .inbox-skeleton-bubble { display: block; height: 44px; border-radius: 14px; }
+.inbox-conversation--skeleton .inbox-skeleton-name,.inbox-conversation--skeleton .inbox-skeleton-line{background:#e2e8f0;animation:skeleton-pulse 1.6s ease-in-out infinite}
+.inbx-sk-search{pointer-events:none}.inbx-sk-option{display:block;height:36px;border-radius:7px}

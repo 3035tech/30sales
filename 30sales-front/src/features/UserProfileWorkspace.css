@@ -22,6 +22,7 @@
 .two-factor-backup-codes p { margin: 5px 0 0; color: #756744; font-size: var(--font-size-sm); line-height: 1.5; }
 .two-factor-backup-codes code { overflow-wrap: anywhere; color: #34445b; font: 600 var(--font-size-sm)/1.8 var(--brand-ui-font); }
 .user-profile-feedback { margin-top: 16px; color: var(--ui-danger-text); }
+.upr-sk-fields,.upr-sk-integration{pointer-events:none}.upr-sk-field{display:block;height:38px;border-radius:7px}.upr-sk-btn-row{display:block;height:36px;width:160px;border-radius:7px;grid-column:1/-1}.upr-sk-integration{display:flex;gap:12px;align-items:center}.upr-sk-status{display:block;height:46px;flex:1;border-radius:9px}.upr-sk-btn{display:block;width:120px;height:36px;flex:0 0 auto;border-radius:7px}
 @media (max-width: 760px) {
   .user-profile-panel { padding: 20px; }
   .user-profile-form, .password-form { grid-template-columns: minmax(0, 1fr); }

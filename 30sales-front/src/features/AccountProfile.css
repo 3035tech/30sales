@@ -28,3 +28,4 @@
 .account-contact-directory-pagination{display:flex;align-items:center;justify-content:center;gap:12px}
 .account-contact-directory-pagination>span{color:#64748b;font-size:var(--font-size-xs)}
 @media(max-width:560px){.account-contact-directory-list>li{align-items:stretch;flex-direction:column}.account-contact-directory-list>li>.ui-button{align-self:flex-end}.account-profile-address-grid{grid-template-columns:1fr}}
+.acd-sk-item{pointer-events:none}.acd-sk-name{display:block;height:14px;border-radius:3px;margin-bottom:6px}.acd-sk-line{display:block;height:11px;border-radius:3px;margin-bottom:4px}

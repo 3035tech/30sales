@@ -283,7 +283,7 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
           <p>{t('userProfile.securityHint')}</p>
         </div>
         {loadFailed ? <WorkspaceState kind="error" compact message={t('userProfile.securityLoadFailed')} />
-          : twoFactorEnabled === null ? <WorkspaceState kind="loading" compact message={t('common.loading')} />
+          : twoFactorEnabled === null ? <div className="user-profile-form upr-sk-fields" aria-hidden="true"><span className="skeleton upr-sk-field" /><span className="skeleton upr-sk-field" /><span className="skeleton upr-sk-btn-row" /></div>
             : twoFactorEnabled ? <div className="user-profile-security-content">
               <p className="user-profile-status"><ShieldCheck size={17} aria-hidden="true" />{t('userProfile.twoFactorActive')}</p>
               {backupCodes.length > 0 && <aside className="two-factor-backup-codes">
@@ -320,7 +320,7 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
           <h2>{t('userProfile.googleTitle')}</h2>
           <p>{t('userProfile.googleHint')}</p>
         </div>
-        {googleStatus === null ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : <div className="user-profile-security-content">
+        {googleStatus === null ? <div className="upr-sk-integration" aria-hidden="true"><span className="skeleton upr-sk-status" /><span className="skeleton upr-sk-btn" /></div> : <div className="user-profile-security-content">
           {!googleStatus.configured ? <WorkspaceState kind="empty" compact message={t('userProfile.googleNotConfigured')} /> : googleStatus.connected ? <>
             <p className="user-profile-status"><CalendarDays size={17} aria-hidden="true" />{t('userProfile.googleConnectedAs', { email: googleStatus.email ?? '' })}</p>
             {(!googleStatus.canCreateMeet || !googleStatus.canScheduleMeeting) && <p>{t('userProfile.googleMeetPermissionMissing')}</p>}

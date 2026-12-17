@@ -14,3 +14,4 @@
 .pipeline-settings-selection select { min-height: 38px; }
 .pipeline-settings-page [role="tabpanel"] { outline: none; }
 .pipeline-header-actions .pipeline-select-label { min-width: 14rem; }
+.pipeline-sk-loading{pointer-events:none}.pipeline-sk-tabs{display:flex;gap:4px;margin:0 0 14px;border-bottom:1px solid #e3e8ef}.pipeline-sk-tab{display:inline-block;width:100px;height:34px;border-radius:6px 6px 0 0}.pipeline-sk-selector{max-width:28rem;margin-bottom:14px}.pipeline-sk-sel{display:block;height:38px;border-radius:6px}.pipeline-sk-rows{padding:18px;border:1px solid #e2e8f0;border-radius:10px;background:#fff}.pipeline-sk-row{padding:10px 0;border-top:1px solid #f1f5f9}.pipeline-sk-pos{display:block;width:25px;height:25px;flex:0 0 auto;border-radius:50%}.pipeline-sk-name{display:block;height:14px;border-radius:3px;margin-bottom:6px}.pipeline-sk-sub{display:block;width:60px;height:11px;border-radius:3px}

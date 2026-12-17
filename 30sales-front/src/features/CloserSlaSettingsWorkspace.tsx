@@ -43,7 +43,12 @@ export function CloserSlaSettingsWorkspace() {
 
   return <section className="closer-sla-page">
     <header><p className="eyebrow">{t('closerSlaSettings.eyebrow')}</p><h2>{t('closerSlaSettings.title')}</h2><p className="muted">{t('closerSlaSettings.description')}</p><p className="closer-sla-scope-hint">{t('closerSlaSettings.scopeHint')}</p></header>
-    {loading ? <WorkspaceState kind="loading" message={t('common.loading')} /> : settings ? <form className="closer-sla-panel" onSubmit={(event) => void save(event)}>
+    {loading ? <div className="closer-sla-panel closer-sla-sk-panel" aria-hidden="true">
+      {Array.from({ length: 3 }, (_, i) => <div key={i} className="closer-sla-row">
+        <div className="closer-sla-event"><span className="skeleton cls-sk-name" style={{ width: `${[65, 80, 55][i]}%` }} /><span className="skeleton cls-sk-desc" style={{ width: `${[82, 70, 90][i]}%` }} /></div>
+        <div className="closer-sla-control"><div><span className="skeleton cls-sk-label" /><span className="skeleton cls-sk-input" /></div><div><span className="skeleton cls-sk-label" /><span className="skeleton cls-sk-check" /></div></div>
+      </div>)}
+    </div> : settings ? <form className="closer-sla-panel" onSubmit={(event) => void save(event)}>
       {settings.policies.map((policy) => <div className="closer-sla-row" key={policy.eventType}>
         <div className="closer-sla-event"><strong>{t(`closerSlaSettings.eventTypes.${policy.eventType}`)}</strong><small>{t(`closerSlaSettings.eventDescriptions.${policy.eventType}`)}</small></div>
         <div className="closer-sla-control">

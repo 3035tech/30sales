@@ -72,7 +72,7 @@ export function PlatformOrganizationPicker({ activeOrganizationId, activeOrganiz
       <label className="platform-picker-search"><Search size={16} aria-hidden="true" /><TextField type="search" value={query} onChange={(event) => { setQuery(event.target.value); setOffset(0) }} placeholder={t('platform.searchHint')} aria-label={t('platform.search')} /></label>
       {selectionError && <WorkspaceState kind="error" compact message={t('errors.requestFailed')} />}
       {loadError && companies.length > 0 && <WorkspaceState kind="error" compact message={t('platform.loadFailed')} detail={t('table.resultsRetained')} />}
-      {loading && companies.length === 0 ? <WorkspaceState kind="loading" compact message={t('common.loading')} />
+      {loading && companies.length === 0 ? <ul className="platform-picker-results plt-sk-results" aria-hidden="true">{Array.from({ length: 4 }, (_, i) => <li key={i} className="plt-sk-item"><span className="skeleton plt-sk-icon" /><div className="platform-picker-company"><span className="skeleton plt-sk-name" style={{ width: `${[65, 80, 55, 72][i]}%` }} /><span className="skeleton plt-sk-sub" style={{ width: `${[80, 70, 85, 75][i]}%` }} /></div></li>)}</ul>
         : loadError && companies.length === 0 ? <WorkspaceState kind="error" message={t('platform.loadFailed')} />
           : companies.length === 0 ? <WorkspaceState kind="empty" message={t('platform.empty')} />
             : <ul className="platform-picker-results">{companies.map((company) => {

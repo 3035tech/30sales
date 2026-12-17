@@ -123,3 +123,4 @@
 .daily-act-sk-label { height: 11px; border-radius: 3px; }
 .daily-act-sk-value { height: 28px; border-radius: 4px; }
 .daily-act-sk-hint { height: 11px; border-radius: 3px; }
+.dar-mo-sk{pointer-events:none}.dar-mo-sk-title{display:block;height:14px;border-radius:3px;margin-bottom:6px}.dar-mo-sk-sub{display:block;height:11px;border-radius:3px}.dar-mo-sk-total{display:block;width:60px;height:14px;border-radius:3px;flex:0 0 auto}.dar-mo-sk-chart{height:320px}

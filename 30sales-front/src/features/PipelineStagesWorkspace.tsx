@@ -105,7 +105,11 @@ export function PipelineStagesWorkspace({ onBack }: { onBack: () => void }) {
   return <section className="pipeline-settings-page">
     <header className="pipeline-settings-heading"><Button type="button" onClick={onBack} aria-label={t('pipelineStageSettings.back')}><ArrowLeft size={16} /></Button><div><p className="eyebrow">{t('pipelineStageSettings.eyebrow')}</p><h2>{t('pipelineStageSettings.title')}</h2><p>{t('pipelineStageSettings.description')}</p></div></header>
     {error && <WorkspaceState kind="error" compact message={error} />}
-    {!pipelines && !error ? <WorkspaceState kind="loading" message={t('common.loading')} /> : !pipelines ? null : !pipelines.canManage ? <WorkspaceState kind="empty" message={t('pipelineStageSettings.managerOnly')} /> : <>
+    {!pipelines && !error ? <div className="pipeline-sk-loading" aria-hidden="true">
+      <div className="pipeline-sk-tabs"><span className="skeleton pipeline-sk-tab" /><span className="skeleton pipeline-sk-tab" /></div>
+      <div className="pipeline-sk-selector"><span className="skeleton pipeline-sk-sel" /></div>
+      <div className="pipeline-sk-rows">{Array.from({ length: 4 }, (_, i) => <div key={i} className="pipeline-stage-row pipeline-sk-row"><span className="skeleton pipeline-sk-pos" /><div className="pipeline-stage-info"><span className="skeleton pipeline-sk-name" style={{ width: `${[65, 80, 55, 72][i]}%` }} /><span className="skeleton pipeline-sk-sub" /></div></div>)}</div>
+    </div> : !pipelines ? null : !pipelines.canManage ? <WorkspaceState kind="empty" message={t('pipelineStageSettings.managerOnly')} /> : <>
       <Tabs className="pipeline-settings-tabs" role="tablist" aria-label={t('pipelineStageSettings.tabs')}>
         <Button type="button" role="tab" id="pipeline-settings-tab-pipelines" tabIndex={settingsTab === 'pipelines' ? 0 : -1} aria-controls="pipeline-settings-panel-pipelines" aria-selected={settingsTab === 'pipelines'} className={settingsTab === 'pipelines' ? 'selected' : ''} onKeyDown={handleTabKeyDown} onClick={() => setSettingsTab('pipelines')}>{t('pipelineStageSettings.pipelinesTab')}</Button>
         <Button type="button" role="tab" id="pipeline-settings-tab-stages" tabIndex={settingsTab === 'stages' ? 0 : -1} aria-controls="pipeline-settings-panel-stages" aria-selected={settingsTab === 'stages'} className={settingsTab === 'stages' ? 'selected' : ''} onKeyDown={handleTabKeyDown} onClick={() => setSettingsTab('stages')}>{t('pipelineStageSettings.stagesTab')}</Button>

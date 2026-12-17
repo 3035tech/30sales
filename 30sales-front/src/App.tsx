@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, LogOut, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -10,9 +10,10 @@ import { SelectField } from './components/ui/FormControls'
 import { Breadcrumbs } from './components/ui/Breadcrumbs'
 import { api } from './lib/api/api'
 import { formatOperationDateTime } from './lib/dateTime'
-import type { BusinessLineDto, SessionDto, UserNotificationDto } from './lib/api/contracts'
+import type { BusinessLineDto, SessionDto } from './lib/api/contracts'
 import { USER_NOTIFICATION_TYPE } from './lib/api/notificationConstants'
 import { breadcrumbGroupKeys, navigationGroupForPage, navigationPageGroups, pagePaths, pagesByPath, pageTranslationKeys, roleDefaultPages, rolePages, type NavigationGroup, type Page } from './app/navigation'
+import { useNotifications } from './app/useNotifications'
 import { isErrorNotification, notificationTitleKeys } from './app/notifications'
 import { setPlatformOrganizationContext } from './lib/api/client'
 import i18n, { changeLocale } from './lib/i18n'
@@ -77,27 +78,6 @@ export default function App() {
   const leadSearchSeed = page === 'leads' ? searchParams.get('search') ?? '' : ''
   const inboxSearchSeed = page === 'inbox' ? searchParams.get('search') ?? '' : ''
   const inboxConversationSeed = page === 'inbox' ? searchParams.get('conversationId') ?? '' : ''
-  const [notifications, setNotifications] = useState<UserNotificationDto[]>([])
-  const [notificationToast, setNotificationToast] = useState<UserNotificationDto | null>(null)
-  const [notificationToastQueue, setNotificationToastQueue] = useState<UserNotificationDto[]>([])
-  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
-  const [unreadConversationCount, setUnreadConversationCount] = useState(0)
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
-  const [notificationsError, setNotificationsError] = useState(false)
-  const [notificationsActionError, setNotificationsActionError] = useState(false)
-  const [notificationOpenError, setNotificationOpenError] = useState(false)
-  const [notificationsLoading, setNotificationsLoading] = useState(false)
-  const [markingNotificationsRead, setMarkingNotificationsRead] = useState(false)
-  const notificationMenuRef = useRef<HTMLDivElement>(null)
-  const notificationsLoadedRef = useRef(false)
-  const notificationIdsRef = useRef<Set<string>>(new Set())
-  const notificationRefreshRevision = useRef(0)
-  const unreadConversationRefreshRevision = useRef(0)
-  const notificationScopeRevision = useRef(0)
-  const notificationRequestId = useRef(0)
-  const notificationRequestsInFlight = useRef(new Map<string, number>())
-  const requestNotificationRefreshRef = useRef<() => void>(() => {})
-  const requestUnreadConversationRefreshRef = useRef<() => void>(() => {})
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [navigationCollapsed, setNavigationCollapsed] = useState(false)
   const [expandedNavigationGroups, setExpandedNavigationGroups] = useState<Set<NavigationGroup>>(() => new Set(Object.keys(navigationPageGroups) as NavigationGroup[]))
@@ -128,25 +108,7 @@ export default function App() {
     setMobileMenuOpen(false)
   }, [activeBusinessLineId, navigate])
 
-  const clearNotificationScope = () => {
-    notificationScopeRevision.current += 1
-    notificationRefreshRevision.current += 1
-    unreadConversationRefreshRevision.current += 1
-    notificationRequestsInFlight.current.clear()
-    notificationsLoadedRef.current = false
-    notificationIdsRef.current = new Set()
-    setNotifications([])
-    setNotificationToast(null)
-    setNotificationToastQueue([])
-    setUnreadNotificationCount(0)
-    setUnreadConversationCount(0)
-    setNotificationsOpen(false)
-    setNotificationsError(false)
-    setNotificationsActionError(false)
-    setNotificationOpenError(false)
-    setNotificationsLoading(false)
-    setMarkingNotificationsRead(false)
-  }
+  const { notifications, notificationToast, setNotificationToast, unreadNotificationCount, unreadConversationCount, notificationsOpen, setNotificationsOpen, notificationsError, notificationsActionError, notificationOpenError, notificationsLoading, markingNotificationsRead, notificationMenuRef, requestNotificationRefreshRef, requestUnreadConversationRefreshRef, clearNotificationScope, markAllNotificationsRead, openNotification } = useNotifications({ organizationId: current?.activeOrganizationId, onNavigate: navigateToPage })
 
   useEffect(() => {
     api.session.get().then((session) => {
@@ -190,76 +152,6 @@ export default function App() {
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [mobileMenuOpen])
-
-  useEffect(() => {
-    if (!notificationsOpen) return
-    const closeOnOutsidePress = (event: PointerEvent) => {
-      if (event.target instanceof Node && !notificationMenuRef.current?.contains(event.target)) setNotificationsOpen(false)
-    }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      setNotificationsOpen(false)
-      notificationMenuRef.current?.querySelector('button')?.focus()
-    }
-    document.addEventListener('pointerdown', closeOnOutsidePress)
-    window.addEventListener('keydown', closeOnEscape)
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePress)
-      window.removeEventListener('keydown', closeOnEscape)
-    }
-  }, [notificationsOpen])
-
-  useEffect(() => {
-    if (!current?.activeOrganizationId) return
-    let active = true
-    const refreshUnreadConversations = () => {
-      const revision = ++unreadConversationRefreshRevision.current
-      api.inbox.unreadCount().then(({ count }) => {
-        if (active && revision === unreadConversationRefreshRevision.current) setUnreadConversationCount(count)
-      }).catch(() => {})
-    }
-    requestUnreadConversationRefreshRef.current = refreshUnreadConversations
-    const refresh = () => {
-      const organizationId = current.activeOrganizationId
-      if (!organizationId || document.visibilityState !== 'visible') return
-      refreshUnreadConversations()
-      if (notificationRequestsInFlight.current.has(organizationId)) return
-      const requestId = ++notificationRequestId.current
-      notificationRequestsInFlight.current.set(organizationId, requestId)
-      const revision = ++notificationRefreshRevision.current
-      if (!notificationsLoadedRef.current) setNotificationsLoading(true)
-      api.notifications.list(50).then((page) => {
-        if (active && revision === notificationRefreshRevision.current) {
-          if (notificationsLoadedRef.current) {
-            const newNotifications = page.data.filter((notification) => !notificationIdsRef.current.has(notification.id)).reverse()
-            if (newNotifications.length > 0) setNotificationToastQueue((queue) => [...queue, ...newNotifications])
-          }
-          notificationIdsRef.current = new Set(page.data.map((notification) => notification.id))
-          setNotifications(page.data); setUnreadNotificationCount(page.unreadCount); setNotificationsError(false); notificationsLoadedRef.current = true
-        }
-      }).catch(() => { if (active && revision === notificationRefreshRevision.current) setNotificationsError(true) }).finally(() => {
-        if (notificationRequestsInFlight.current.get(organizationId) === requestId) notificationRequestsInFlight.current.delete(organizationId)
-        if (active && revision === notificationRefreshRevision.current) setNotificationsLoading(false)
-      })
-    }
-    requestNotificationRefreshRef.current = refresh
-    refresh()
-    const interval = window.setInterval(refresh, 60_000)
-    document.addEventListener('visibilitychange', refresh)
-    return () => { active = false; window.clearInterval(interval); document.removeEventListener('visibilitychange', refresh); requestNotificationRefreshRef.current = () => {}; requestUnreadConversationRefreshRef.current = () => {} }
-  }, [current?.activeOrganizationId])
-
-  useEffect(() => {
-    if (notificationToast || notificationToastQueue.length === 0) return
-    setNotificationToast(notificationToastQueue[0])
-    setNotificationToastQueue((queue) => queue.slice(1))
-  }, [notificationToast, notificationToastQueue])
-
-  useEffect(() => {
-    if (!notificationToast) return
-    const timeout = window.setTimeout(() => setNotificationToast(null), notificationToast.notificationType === USER_NOTIFICATION_TYPE.inboxNewMessage ? 9000 : 7000)
-    return () => window.clearTimeout(timeout)
-  }, [notificationToast])
 
   const chooseOrganization = async (organizationId: string) => {
     if (organizationId === current?.activeOrganizationId || changingOrganization) return
@@ -317,46 +209,6 @@ export default function App() {
 
   const activeOrganization = current?.organizations.find((organization) => organization.id === current.activeOrganizationId) ?? current?.platformOrganization ?? null
   const toggleLocale = () => { void changeLocale(i18n.language === 'pt-BR' ? 'en' : 'pt-BR') }
-  const markAllNotificationsRead = async () => {
-    if (markingNotificationsRead || unreadNotificationCount === 0) return
-    const scopeRevision = notificationScopeRevision.current
-    setMarkingNotificationsRead(true)
-    setNotificationsActionError(false)
-    try {
-      await api.notifications.markAllRead()
-      if (scopeRevision !== notificationScopeRevision.current) return
-      notificationRefreshRevision.current += 1
-      setNotifications([])
-      setNotificationToast(null)
-      setNotificationToastQueue([])
-      setUnreadNotificationCount(0)
-      setNotificationsError(false)
-      notificationsLoadedRef.current = true
-    } catch { if (scopeRevision === notificationScopeRevision.current) setNotificationsActionError(true) }
-    finally { setMarkingNotificationsRead(false) }
-  }
-  const openNotification = async (notification: UserNotificationDto) => {
-    const scopeRevision = notificationScopeRevision.current
-    setNotificationOpenError(false)
-    const hasDestination = Boolean(notification.taskId || notification.handoffId || notification.opportunityId || notification.channelId || notification.conversationId)
-    if (!hasDestination) {
-      setNotificationOpenError(true)
-      return
-    }
-    setNotificationsOpen(false)
-    if (notification.taskId) navigateToPage('tasks', { businessLineId: null, taskId: notification.taskId })
-    else if (notification.handoffId) navigateToPage('handoffs', { businessLineId: null, handoffId: notification.handoffId, status: notification.notificationType === 'handoff_returned' ? 'returned' : 'accepted' })
-    else if (notification.opportunityId) navigateToPage('pipeline', { businessLineId: null, opportunityId: notification.opportunityId })
-    else if (notification.channelId) navigateToPage('channels', { businessLineId: null })
-    else if (notification.conversationId) navigateToPage('inbox', { businessLineId: null, conversationId: notification.conversationId })
-    try {
-      await api.notifications.markRead(notification.id)
-      if (scopeRevision !== notificationScopeRevision.current) return
-      notificationRefreshRevision.current += 1
-      setNotifications((items) => items.filter((item) => item.id !== notification.id))
-      setUnreadNotificationCount((count) => Math.max(0, count - 1))
-    } catch { if (scopeRevision === notificationScopeRevision.current) setNotificationOpenError(true) }
-  }
 
   const chooseBusinessLine = (businessLineId: string) => {
     const params = new URLSearchParams(location.search)

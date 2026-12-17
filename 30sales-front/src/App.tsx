@@ -110,6 +110,11 @@ export default function App() {
 
   const { notifications, notificationToast, setNotificationToast, unreadNotificationCount, unreadConversationCount, notificationsOpen, setNotificationsOpen, notificationsError, notificationsActionError, notificationOpenError, notificationsLoading, markingNotificationsRead, notificationMenuRef, requestNotificationRefreshRef, requestUnreadConversationRefreshRef, clearNotificationScope, markAllNotificationsRead, openNotification } = useNotifications({ organizationId: current?.activeOrganizationId, onNavigate: navigateToPage })
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stableOnConversationRead = useCallback(() => requestUnreadConversationRefreshRef.current(), [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stableOnRealtimeUpdate = useCallback(() => requestUnreadConversationRefreshRef.current(), [])
+
   useEffect(() => {
     api.session.get().then((session) => {
       if (!session.platformOrganizationContext) setPlatformOrganizationContext(null)
@@ -264,15 +269,15 @@ export default function App() {
         {navigationPageGroups.daily.some(canViewPage) && <div className="nav-group" role="group" aria-label={t('common.navGroups.daily')}>
           <Button className={`nav-group-toggle ${navigationGroupForPage(page) === 'daily' ? 'current' : ''}`} data-compact-label="R" title={t('common.navGroups.daily')} aria-expanded={expandedNavigationGroups.has('daily')} aria-controls="nav-group-daily" onClick={(event) => { event.stopPropagation(); toggleNavigationGroup('daily') }}><span>{t('common.navGroups.daily')}</span><ChevronDown size={15} aria-hidden="true" /></Button>
           <div className="nav-group-links" id="nav-group-daily" hidden={!expandedNavigationGroups.has('daily')}>
-            {canViewPage('home') && <Button className={`nav ${page === 'home' ? 'active' : ''}`} aria-current={page === 'home' ? 'page' : undefined} onClick={() => navigateToPage('home')}><CalendarClock size={18} />{t('common.home')}</Button>}
-            {canViewPage('tasks') && <Button className={`nav ${page === 'tasks' ? 'active' : ''}`} aria-current={page === 'tasks' ? 'page' : undefined} onClick={() => navigateToPage('tasks')}><ListTodo size={18} />{t('common.tasksNav')}</Button>}
+            {canViewPage('home') && <Button className={`nav ${page === 'home' ? 'active' : ''}`} aria-current={page === 'home' ? 'page' : undefined} onMouseEnter={() => void import('./features/TodayWorkspace')} onClick={() => navigateToPage('home')}><CalendarClock size={18} />{t('common.home')}</Button>}
+            {canViewPage('tasks') && <Button className={`nav ${page === 'tasks' ? 'active' : ''}`} aria-current={page === 'tasks' ? 'page' : undefined} onMouseEnter={() => void import('./features/TasksWorkspace')} onClick={() => navigateToPage('tasks')}><ListTodo size={18} />{t('common.tasksNav')}</Button>}
           </div>
         </div>}
         {navigationPageGroups.customers.some(canViewPage) && <div className="nav-group" role="group" aria-label={t('common.navGroups.customers')}>
           <Button className={`nav-group-toggle ${navigationGroupForPage(page) === 'customers' ? 'current' : ''}`} data-compact-label="C" title={t('common.navGroups.customers')} aria-expanded={expandedNavigationGroups.has('customers')} aria-controls="nav-group-customers" onClick={(event) => { event.stopPropagation(); toggleNavigationGroup('customers') }}><span>{t('common.navGroups.customers')}</span><ChevronDown size={15} aria-hidden="true" /></Button>
           <div className="nav-group-links" id="nav-group-customers" hidden={!expandedNavigationGroups.has('customers')}>
-            {canViewPage('inbox') && <Button className={`nav ${page === 'inbox' ? 'active' : ''}`} aria-current={page === 'inbox' ? 'page' : undefined} aria-label={unreadConversationCount > 0 ? `${t('common.inboxNav')}, ${t('common.unreadConversations', { count: unreadConversationCount })}` : undefined} onClick={() => navigateToPage('inbox')}><MessageSquareText size={18} />{t('common.inboxNav')}{unreadConversationCount > 0 && <span className="nav-count" aria-hidden="true">{unreadConversationCount > 99 ? '99+' : unreadConversationCount}</span>}</Button>}
-            {canViewPage('leads') && <Button className={`nav ${page === 'leads' ? 'active' : ''}`} aria-current={page === 'leads' ? 'page' : undefined} onClick={() => navigateToPage('leads')}><Users size={18} />{t('common.leadsNav')}</Button>}
+            {canViewPage('inbox') && <Button className={`nav ${page === 'inbox' ? 'active' : ''}`} aria-current={page === 'inbox' ? 'page' : undefined} aria-label={unreadConversationCount > 0 ? `${t('common.inboxNav')}, ${t('common.unreadConversations', { count: unreadConversationCount })}` : undefined} onMouseEnter={() => void import('./features/inbox/InboxWorkspace')} onClick={() => navigateToPage('inbox')}><MessageSquareText size={18} />{t('common.inboxNav')}{unreadConversationCount > 0 && <span className="nav-count" aria-hidden="true">{unreadConversationCount > 99 ? '99+' : unreadConversationCount}</span>}</Button>}
+            {canViewPage('leads') && <Button className={`nav ${page === 'leads' ? 'active' : ''}`} aria-current={page === 'leads' ? 'page' : undefined} onMouseEnter={() => void import('./features/LeadsWorkspace')} onClick={() => navigateToPage('leads')}><Users size={18} />{t('common.leadsNav')}</Button>}
             {canViewPage('accounts') && <Button className={`nav ${page === 'accounts' ? 'active' : ''}`} aria-current={page === 'accounts' ? 'page' : undefined} onClick={() => navigateToPage('accounts')}><Building2 size={18} />{t('common.accountsNav')}</Button>}
           </div>
         </div>}
@@ -280,8 +285,8 @@ export default function App() {
           <Button className={`nav-group-toggle ${navigationGroupForPage(page) === 'sales' ? 'current' : ''}`} data-compact-label="V" title={t('common.navGroups.sales')} aria-expanded={expandedNavigationGroups.has('sales')} aria-controls="nav-group-sales" onClick={(event) => { event.stopPropagation(); toggleNavigationGroup('sales') }}><span>{t('common.navGroups.sales')}</span><ChevronDown size={15} aria-hidden="true" /></Button>
           <div className="nav-group-links" id="nav-group-sales" hidden={!expandedNavigationGroups.has('sales')}>
             {canViewPage('closerQueue') && <Button className={`nav ${page === 'closerQueue' ? 'active' : ''}`} aria-current={page === 'closerQueue' ? 'page' : undefined} onClick={() => navigateToPage('closerQueue')}><Briefcase size={18} />{t('common.closerQueueNav')}</Button>}
-            {canViewPage('handoffs') && <Button className={`nav ${page === 'handoffs' ? 'active' : ''}`} aria-current={page === 'handoffs' ? 'page' : undefined} onClick={() => navigateToPage('handoffs')}><UserRoundCheck size={18} />{t('common.handoffsNav')}</Button>}
-            {canViewPage('pipeline') && <Button className={`nav ${page === 'pipeline' ? 'active' : ''}`} aria-current={page === 'pipeline' ? 'page' : undefined} onClick={() => navigateToPage('pipeline')}><TrendingUp size={18} />{t('common.pipelineNav')}</Button>}
+            {canViewPage('handoffs') && <Button className={`nav ${page === 'handoffs' ? 'active' : ''}`} aria-current={page === 'handoffs' ? 'page' : undefined} onMouseEnter={() => void import('./features/HandoffsWorkspace')} onClick={() => navigateToPage('handoffs')}><UserRoundCheck size={18} />{t('common.handoffsNav')}</Button>}
+            {canViewPage('pipeline') && <Button className={`nav ${page === 'pipeline' ? 'active' : ''}`} aria-current={page === 'pipeline' ? 'page' : undefined} onMouseEnter={() => void import('./features/PipelineWorkspace')} onClick={() => navigateToPage('pipeline')}><TrendingUp size={18} />{t('common.pipelineNav')}</Button>}
           </div>
         </div>}
         {navigationPageGroups.configuration.some(canViewPage) && <div className="nav-group" role="group" aria-label={t('common.navGroups.configuration')}>
@@ -374,7 +379,7 @@ export default function App() {
           : page === 'closerQueue' ? <CloserQueueWorkspace userId={current.user.id} onOpenPipeline={() => navigateToPage('pipeline')} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} onOpenTask={(taskId) => navigateToPage('tasks', { taskId })} />
           : page === 'channels' ? <ChannelsWorkspace />
           : page === 'assistant' ? <AssistantSettingsWorkspace />
-          : page === 'inbox' ? <InboxWorkspace initialSearch={inboxSearchSeed} initialConversationId={inboxConversationSeed} onConversationRead={() => requestUnreadConversationRefreshRef.current()} onRealtimeUpdate={() => requestUnreadConversationRefreshRef.current()} isPlatformOrganizationContext={current?.platformOrganizationContext ?? false} businessLines={businessLines} currentUserId={current?.user.id ?? ''} />
+          : page === 'inbox' ? <InboxWorkspace initialSearch={inboxSearchSeed} initialConversationId={inboxConversationSeed} onConversationRead={stableOnConversationRead} onRealtimeUpdate={stableOnRealtimeUpdate} isPlatformOrganizationContext={current?.platformOrganizationContext ?? false} businessLines={businessLines} currentUserId={current?.user.id ?? ''} />
           : page === 'leads' ? <LeadsWorkspace initialSearch={leadSearchSeed} currentUserId={current?.user.id} isPlatformAdmin={current?.user.platformRole === PLATFORM_ROLE.superAdmin && current.platformOrganizationContext} onSearchInbox={(search) => navigateToPage('inbox', { businessLineId: null, search })} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} businessLines={businessLines} />
           : page === 'accounts' ? <AccountsWorkspace onOpenLeads={(name) => navigateToPage('leads', { search: name })} canManageSegments={canManageSegments} canUpdateProfile={canUpdateAccountProfile} />
             : page === 'tasks' ? <TasksWorkspace onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} />

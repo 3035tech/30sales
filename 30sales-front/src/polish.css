@@ -207,3 +207,17 @@
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; opacity: 0.5; } }
 .data-table tr[aria-hidden="true"] td { padding-top: 10px; padding-bottom: 10px; }
 .data-table tr[aria-hidden="true"] .skeleton { height: 14px; width: 55%; border-radius: 3px; }
+
+/* Notification animations */
+@keyframes toast-enter { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes panel-enter { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.notification-toast { animation: toast-enter 0.18s ease; }
+.notification-panel { animation: panel-enter 0.14s ease; transform-origin: top right; }
+@media (prefers-reduced-motion: reduce) { .notification-toast, .notification-panel { animation: none; } }
+
+/* Nav button hover — stronger feedback */
+.rail .nav-group-links .nav.ui-button:hover:not(:disabled) { background: #ebf5ed; color: #15803d; }
+
+/* Table row hover */
+.data-table tbody tr:hover > td { background: #f8fafd; }
+.data-table-scroll tbody tr:hover > td:first-child:not(.data-table-state) { background: #f8fafd; }

@@ -79,6 +79,7 @@ type InboxWorkspaceProps = {
   onConversationRead?: () => void
   onRealtimeUpdate?: () => void
   isPlatformOrganizationContext?: boolean
+  isOrgAdmin?: boolean
   businessLines: BusinessLineDto[]
   currentUserId: string
 }
@@ -191,7 +192,7 @@ const InboxMessage = memo(function InboxMessage({
   </>
 })
 
-export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, onRealtimeUpdate, isPlatformOrganizationContext = false, businessLines, currentUserId }: InboxWorkspaceProps) {
+export function InboxWorkspace({ initialSearch = '', initialConversationId = '', onConversationRead, onRealtimeUpdate, isPlatformOrganizationContext = false, isOrgAdmin = false, businessLines, currentUserId }: InboxWorkspaceProps) {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const globalBusinessLineId = searchParams.get('businessLineId') ?? ''
@@ -878,7 +879,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     const status = awaitingReplyStatus(since, channelId)
     return t(status === 'overdue' ? 'inbox.awaitingReplyOverdue' : status === 'attention' ? 'inbox.awaitingReplyAttention' : 'inbox.awaitingReplyElapsed', { duration })
   }
-  const canManageSelected = Boolean(selected && (isPlatformOrganizationContext || selected.ownerUserId === currentUserId))
+  const canManageSelected = Boolean(selected && (isPlatformOrganizationContext || isOrgAdmin || selected.ownerUserId === currentUserId))
   const canSend = Boolean(selected && canManageSelected && selected.automationMode === 'human' && selected.replyAvailable)
   const queueTypingPresence = (conversationId: string, state: 'composing' | 'paused') => {
     typingPresenceQueueRef.current = typingPresenceQueueRef.current
@@ -1302,7 +1303,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     return () => { active = false; window.clearTimeout(timer) }
   }, [reconcileOpen, opportunityOpen, leadSearch, selected?.businessLineId])
   const generateFollowUpSummary = async () => {
-    if (!selected || (!isPlatformOrganizationContext && selected.ownerUserId !== currentUserId && selected.automationMode !== 'assistant')) return
+    if (!selected || (!isPlatformOrganizationContext && !isOrgAdmin && selected.ownerUserId !== currentUserId && selected.automationMode !== 'assistant')) return
     setFollowUpSummaryLoading(true); setFollowUpSummaryError(false)
     try {
       const result = await api.agents.assistConversation(selected.id, { mode: ASSISTANT_CONVERSATION_ASSIST_MODE.summary })
@@ -1518,7 +1519,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
         {!selected ? <WorkspaceState kind={loading ? 'loading' : 'empty'} message={loading ? t('common.loading') : t('inbox.selectConversation')} detail={t('inbox.readOnly')} /> : <>
           <header className="inbox-thread-heading"><div><Button type="button" className="inbox-mobile-queue-nav" onClick={() => { setMobilePane('queue'); window.requestAnimationFrame(() => conversationQueueRef.current?.focus()) }}><ArrowLeft size={15} />{t('inbox.conversationList')}</Button><strong>{selected.conversationType === 'group' ? groupConversationName : selected.personName ?? selected.accountName ?? t('inbox.unknownContact')}</strong><span>{selected.conversationType === 'group' ? t('inbox.groupConversation') : selected.personPhone ?? selected.channelName ?? selected.provider}</span><small>{t('inbox.owner')}: {selected.ownerName ?? t('inbox.unassigned')} · {t('inbox.automation')}: {t(`inbox.modes.${selected.automationMode}`)}</small>{selected.awaitingHumanReplySince && <small className={`inbox-waiting-indicator ${selected.replyAssessmentPending ? 'inbox-assessment-pending' : ''}`}><Clock3 size={13} aria-hidden="true" />{selected.replyAssessmentPending ? t('inbox.replyAssessmentPending') : selected.replyAssessmentDelayed ? t('inbox.replyAssessmentDelayed', { status: awaitingReplyLabel(selected.awaitingHumanReplySince, selected.channelId) }) : awaitingReplyLabel(selected.awaitingHumanReplySince, selected.channelId)}</small>}{selected.replyAssessmentUncertain && <small className="inbox-waiting-indicator inbox-assessment-uncertain"><Clock3 size={13} aria-hidden="true" />{t('inbox.replyAssessmentUncertain')}</small>}{presenceState && <small>{presenceState === "composing" ? t("inbox.presenceTyping") : t("inbox.presenceRecording")}</small>}</div><div className="inbox-control-actions">
           <Button type="button" variant="quiet" className="inbox-context-toggle inbox-lead-details-action" aria-controls="inbox-contact-context" aria-expanded={contactContextOpen} onClick={() => setContactContextOpen((open) => !open)}><UserRound size={15} />{t('inbox.leadDetails')}</Button>
-            {(!selected.ownerUserId || selected.ownerUserId === currentUserId || isPlatformOrganizationContext) && assignees.length > 0 && <><label className="inbox-assignee-select"><span>{t('inbox.assignTo')}</span><SelectField value={assigneeTarget} onChange={(event) => setAssigneeTarget(event.target.value)} disabled={controlling}><option value="" disabled>{t('inbox.selectAssignee')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label><Button type="button" disabled={controlling || !assigneeTarget} onClick={() => void controlConversation('assign')}><UserRoundCheck size={15} aria-hidden="true" />{t('inbox.assign')}</Button></>}
+            {(!selected.ownerUserId || selected.ownerUserId === currentUserId || isPlatformOrganizationContext || isOrgAdmin) && assignees.length > 0 && <><label className="inbox-assignee-select"><span>{t('inbox.assignTo')}</span><SelectField value={assigneeTarget} onChange={(event) => setAssigneeTarget(event.target.value)} disabled={controlling}><option value="" disabled>{t('inbox.selectAssignee')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label><Button type="button" disabled={controlling || !assigneeTarget} onClick={() => void controlConversation('assign')}><UserRoundCheck size={15} aria-hidden="true" />{t('inbox.assign')}</Button></>}
             {!selected.ownerUserId && <Button type="button" variant="primary" disabled={controlling} onClick={() => void controlConversation('claim')}><UserRoundPlus size={15} aria-hidden="true" />{controlling ? t('inbox.claiming') : t('inbox.claim')}</Button>}
             {canManageSelected && selected.automationMode === 'human' && <IconButton className="inbox-icon-action inbox-icon-action-pause" label={t('inbox.pauseAssistant')} disabled={controlling} onClick={() => void controlConversation('pause')}><Pause size={16} aria-hidden="true" /></IconButton>}
             {selected.automationMode === 'paused' && selected.assistantResumeAvailable && canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.resumeAssistant')} disabled={controlling} onClick={() => void controlConversation('assistant')}><Play size={16} aria-hidden="true" /></IconButton>}

@@ -221,3 +221,8 @@
 /* Table row hover */
 .data-table tbody tr:hover > td { background: #f8fafd; }
 .data-table-scroll tbody tr:hover > td:first-child:not(.data-table-state) { background: #f8fafd; }
+
+/* Notification panel skeleton */
+.notification-skeleton-item { padding: 13px 16px; border-bottom: 1px solid #edf1f4; display: grid; gap: 7px; pointer-events: none; }
+.notification-sk-title { display: block; height: 13px; border-radius: 3px; }
+.notification-sk-sub { display: block; height: 11px; border-radius: 3px; }

@@ -915,3 +915,13 @@
 .inbox-quick-snippet-list article small { margin-top: 3px; color: #64748b; }
 .inbox-quick-snippet-list article p { margin: 7px 0 0; color: #475569; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .inbox-quick-snippet-list article { flex-direction: column; } .inbox-quick-snippet-list article .inbox-quick-snippet-actions { width: 100%; } }
+
+/* Skeleton loaders */
+.inbox-conversation--skeleton { pointer-events: none; }
+.inbox-conversation--skeleton .inbox-avatar { background: #e2e8f0; border-color: transparent; }
+.inbox-conversation--skeleton .inbox-conversation-copy { gap: 8px; }
+.inbox-skeleton-name { display: block; height: 14px; border-radius: 3px; }
+.inbox-skeleton-line { display: block; height: 11px; border-radius: 3px; }
+.inbox-message--skeleton { padding: 0; border-color: transparent; background: transparent; }
+.inbox-message.outbound.inbox-message--skeleton { background: transparent; }
+.inbox-skeleton-bubble { display: block; height: 44px; border-radius: 14px; }

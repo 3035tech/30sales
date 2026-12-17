@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/ui/FormControls'
-import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { api, type ResponseWaitReportDto } from '../lib/api'
 import { formatOperationDate } from '../lib/dateTime'
 import './ResponseWaitReport.css'

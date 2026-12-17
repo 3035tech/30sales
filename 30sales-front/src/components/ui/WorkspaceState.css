@@ -19,4 +19,6 @@
 .workspace-state-empty .workspace-state-icon{padding-top:0}
 .workspace-state-empty .workspace-state-content>div{width:100%}
 @keyframes workspace-state-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.workspace-state-loading .workspace-state-icon svg{animation:none}}
+@keyframes workspace-state-appear{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.workspace-state-empty,.workspace-state-error{animation:workspace-state-appear 220ms ease both}
+@media(prefers-reduced-motion:reduce){.workspace-state-loading .workspace-state-icon svg{animation:none}.workspace-state-empty,.workspace-state-error{animation:none}}

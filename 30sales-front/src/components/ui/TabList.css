@@ -31,6 +31,7 @@ div.ui-tabs[role="tablist"] > button[role="tab"] {
   font: 600 var(--font-size-sm, 13px) var(--brand-ui-font, inherit);
   white-space: nowrap;
   cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
 }
 
 div.ui-tabs[role="tablist"] > button[role="tab"]:hover {
@@ -82,4 +83,7 @@ div.ui-tabs[role="tablist"] > button[role="tab"]:focus-visible {
 @media (max-width: 640px) {
   div.ui-tabs[role="tablist"] { gap: 8px; }
   div.ui-tabs[role="tablist"] > button[role="tab"] { min-height: 40px; padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  div.ui-tabs[role="tablist"] > button[role="tab"] { transition: none; }
 }

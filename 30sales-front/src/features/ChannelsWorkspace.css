@@ -85,3 +85,4 @@
 .channel-settings-grid{padding:10px 0 2px}
 @media(max-width:760px){.channel-status-cell{min-width:0}.channel-quick-actions{gap:5px}}
 @media(max-width:900px){.channel-status-cell{grid-template-columns:minmax(0,1fr);min-width:0}}
+.chn-sk-list{pointer-events:none}.chn-sk-icon{display:block;width:20px;height:20px;border-radius:4px;flex:0 0 auto}.chn-sk-name{display:block;height:14px;border-radius:3px;margin-bottom:6px}.chn-sk-sub{display:block;height:11px;border-radius:3px}.chn-sk-status{display:block;width:88px;height:22px;border-radius:999px;justify-self:start}.chn-sk-detail{display:block;height:11px;border-radius:3px}

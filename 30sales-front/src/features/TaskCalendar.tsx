@@ -216,7 +216,7 @@ export function TaskCalendar({
     {holidayError && <WorkspaceState kind="partial" compact message={holidayError} />}
     {error && tasks.length > 0 && <p className="task-calendar-notice is-error" role="alert">{error}</p>}
     {truncated && <p className="task-calendar-notice" role="status">{t('tasks.calendar.truncated', { shown: tasks.length, total })}</p>}
-    {loading && tasks.length === 0 && <WorkspaceState kind="loading" compact message={t('tasks.calendar.loading')} />}
+    {loading && tasks.length === 0 && <div className="task-calendar-sk-loading" aria-hidden="true"><span className="skeleton task-cal-sk-bar" /><span className="skeleton task-cal-sk-bar" style={{ width: '55%' }} /></div>}
     {error && tasks.length === 0 ? <p className="task-calendar-empty is-error" role="alert">{error}</p> : null}
     {!loading && !error && total === 0 && <div className="task-calendar-empty" role="status"><CalendarDays size={16} aria-hidden="true" /><span><strong>{t('tasks.calendar.empty')}</strong><small>{t('tasks.calendar.emptyHint')}</small></span></div>}
 

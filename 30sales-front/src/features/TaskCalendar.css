@@ -1,3 +1,4 @@
+.task-calendar-sk-loading{display:grid;gap:7px;padding:12px 0;pointer-events:none}.task-cal-sk-bar{display:block;height:12px;border-radius:3px;width:38%}
 .task-calendar-panel{display:grid;gap:0;min-width:0;overflow:hidden;border:1px solid var(--app-border);border-radius:12px;background:var(--app-surface);color:var(--brand-dark)}
 .task-calendar-summary{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:19px 21px 15px;border-bottom:1px solid #e8edf4}
 .task-calendar-summary-title{display:flex;align-items:center;gap:12px;min-width:0}

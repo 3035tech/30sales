@@ -498,3 +498,4 @@
     margin: 4px 0 0;
   }
 }
+.blw-sk-icon{display:block;width:38px;height:38px;border-radius:9px;flex:0 0 auto}.blw-sk-label{display:block;height:13px;border-radius:3px}.blw-sk-select{display:block;height:38px;border-radius:7px}.blw-sk-count{display:block;width:72px;height:13px;border-radius:3px}.blw-sk-tabs{pointer-events:none;padding:4px 0 0}.blw-sk-tab{display:inline-block;width:90px;height:34px;border-radius:7px;margin-right:4px}.blw-sk-panel{pointer-events:none;display:grid;gap:14px}.blw-sk-field{display:block;height:38px;border-radius:7px}

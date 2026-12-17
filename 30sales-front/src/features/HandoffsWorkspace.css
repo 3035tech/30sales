@@ -19,3 +19,9 @@
 .handoff-preview-msg--inbound .handoff-preview-actor{color:#2563eb}
 .handoff-preview-body{color:#334155;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;line-height:1.4}
 .handoff-open-conversation{display:inline-flex;align-items:center;gap:5px;margin-top:10px;padding:6px 10px;border-color:#dbe4ee;background:#f8fafc;color:#335779;font-size:var(--font-size-xs);font-weight:600}.handoff-open-conversation:hover:not(:disabled){border-color:#94a3b8;background:#f1f5f9}
+.handoff-card--skeleton { pointer-events: none; }
+.handoff-skeleton-eyebrow { display: block; height: 11px; border-radius: 3px; margin-bottom: 8px; }
+.handoff-skeleton-heading { display: block; height: 16px; border-radius: 3px; }
+.handoff-skeleton-badge { display: block; width: 72px; height: 22px; flex: 0 0 auto; border-radius: 999px; align-self: center; }
+.handoff-skeleton-label { display: block; height: 11px; width: 60px; border-radius: 3px; margin-bottom: 6px; }
+.handoff-skeleton-text { display: block; height: 12px; border-radius: 3px; }

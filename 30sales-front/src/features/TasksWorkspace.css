@@ -42,3 +42,7 @@
 .task-follow-up{gap:14px 16px}
 @media(max-width:900px){.task-list-controls .task-sort-direction{justify-self:start}}
 @media(max-width:640px){.task-completion-form{gap:12px}.task-completion-form .ui-textarea{min-height:96px}}
+.task-item--skeleton { pointer-events: none; }
+.task-skeleton-time { display: block; height: 12px; border-radius: 3px; }
+.task-skeleton-title { display: block; height: 14px; border-radius: 3px; margin-bottom: 8px; }
+.task-skeleton-sub { display: block; height: 11px; border-radius: 3px; }

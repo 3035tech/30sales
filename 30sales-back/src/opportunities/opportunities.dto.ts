@@ -209,6 +209,7 @@ export class OpportunityNextActionUpdateRepositoryDto { constructor(readonly org
 export class OpportunityAssigneeDto { constructor(readonly id: string, readonly name: string, readonly businessLineIds: string[]) {} }
 export class OpportunityRepositoryAssignOwnerDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly ownerUserId: string | null, readonly actorUserId: string, readonly correlationId: string | null = null, readonly canClaimUnassigned = false) {} }
 export class OpportunityRepositoryHistoryDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly userId: string, readonly canManageAll: boolean, readonly canViewBusinessLine = false) {} }
+export class OpportunityHandoffDto { constructor(readonly id: string, readonly status: 'requested' | 'accepted' | 'returned' | 'cancelled', readonly reason: string, readonly requestedByName: string, readonly requestedByAgent: boolean, readonly closerName: string | null, readonly returnReason: string | null, readonly requestedAt: string, readonly acceptedAt: string | null, readonly returnedAt: string | null) {} }
 export const createPipelineSchema = z.object({ name: z.string().trim().min(2).max(80), businessLineId: z.string().uuid().optional() }).strict();
 export type CreatePipelineDto = z.infer<typeof createPipelineSchema>;
 export const updatePipelineSchema = z.object({ name: z.string().trim().min(2).max(80) }).strict();

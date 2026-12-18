@@ -1,6 +1,6 @@
 @media(min-width:1000px){.today-metrics{grid-template-columns:repeat(6,minmax(0,1fr))}}@media(min-width:1300px){.today-metrics{grid-template-columns:repeat(7,minmax(0,1fr))}}.today-metric.unassigned{border-color:#fde68a;background:#fffbeb}.today-metric.unassigned>span,.today-metric.unassigned strong{color:#92400e}
 .today-panel>header>button .today-queue-count{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#eff6ff;color:#1d4ed8;font-size:10px;font-weight:700;line-height:1}
-@media (max-width: 500px) {
+@media(max-width:500px) {
   .today-sales-queue li:not(.today-empty) {
     grid-template-columns: 30px minmax(0, 1fr) 32px;
     align-items: center;
@@ -19,13 +19,13 @@
   }
 }
 
-@media (min-width: 500px) and (max-width: 1000px) {
+@media(min-width:500px) and (max-width:1000px) {
   .today-metric:last-child:nth-child(3n + 1) {
     grid-column: 2;
   }
 }
 
-@media (max-width: 500px) {
+@media(max-width:500px) {
   .today-metric:last-child:nth-child(2n + 1) {
     grid-column: 1 / -1;
     justify-self: center;

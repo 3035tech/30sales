@@ -16,18 +16,17 @@ import { Modal } from '../../components/ui/Modal'
 import i18n from '../../lib/i18n'
 import { dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationCalendarDate, operationDateKey, operationDayBoundary } from '../../lib/dateTime'
 import { ASSISTANT_CONVERSATION_ASSIST_ERROR, ASSISTANT_CONVERSATION_ASSIST_MAX_QUESTION_LENGTH, ASSISTANT_CONVERSATION_ASSIST_MODE } from '../../lib/agentConstants'
-import { INBOX_ATTACHMENT_ACCEPT, INBOX_AUDIO_MIME_PREFIX, INBOX_AUDIO_PLAYER, INBOX_AUDIO_RECORDING, INBOX_COMPOSER_MODE, INBOX_COMPOSER_MODES, INBOX_DELIVERY_STATE, INBOX_REALTIME_REFRESH_INTERVAL_MS } from '../../lib/inboxConstants'
+import { INBOX_ATTACHMENT_ACCEPT, INBOX_AUDIO_MIME_PREFIX, INBOX_COMPOSER_MODE, INBOX_COMPOSER_MODES, INBOX_DELIVERY_STATE } from '../../lib/inboxConstants'
 import { z } from 'zod'
 import './InboxWorkspace.css'
 import './InboxAttachments.css'
 import { useAudioRecorder } from './useAudioRecorder'
 import { useReplySnippets } from './useReplySnippets'
+import { useConversationList, INBOX_QUICK_VIEWS, type InboxQuickView, type InboxConversationSort } from './useConversationList'
+import { useMessageThread } from './useMessageThread'
 
 const INBOX_MEDIA_LIMIT_BYTES = 16 * 1024 * 1024
 const INBOX_COMPOSER_EMOJIS = ['😀', '😃', '😄', '😁', '😊', '🙂', '😉', '😍', '🥰', '😘', '😎', '🤔', '😅', '😂', '🤣', '😭', '😮', '😢', '😡', '🙏', '👏', '👍', '👎', '🙌', '💪', '🤝', '❤️', '💙', '🔥', '🎉', '✅', '✨'] as const
-const INBOX_QUICK_VIEWS = ['all', 'mine', 'unassigned', 'unread', 'open', 'awaiting', 'awaitingMine'] as const
-type InboxQuickView = (typeof INBOX_QUICK_VIEWS)[number]
-type InboxConversationSort = 'priority' | 'newest' | 'oldest'
 
 function opportunitySummaryAiErrorKey(error: unknown): string {
   if (!(error instanceof ApiError)) return 'unavailable'
@@ -41,23 +40,6 @@ function opportunitySummaryAiErrorKey(error: unknown): string {
   }
 }
 
-function sortInboxConversations(conversations: ConversationDto[], sort: InboxConversationSort): ConversationDto[] {
-  return [...conversations].sort((left, right) => {
-    if (sort === 'priority') {
-      const waitingDifference = Number(Boolean(right.awaitingHumanReplySince)) - Number(Boolean(left.awaitingHumanReplySince))
-      if (waitingDifference) return waitingDifference
-      if (left.awaitingHumanReplySince && right.awaitingHumanReplySince) {
-        const waitDifference = Date.parse(left.awaitingHumanReplySince) - Date.parse(right.awaitingHumanReplySince)
-        if (waitDifference) return waitDifference
-      }
-    }
-    const leftActivity = Date.parse(left.lastMessageAt ?? left.createdAt)
-    const rightActivity = Date.parse(right.lastMessageAt ?? right.createdAt)
-    const activityDifference = sort === 'oldest' ? leftActivity - rightActivity : rightActivity - leftActivity
-    if (activityDifference) return activityDifference
-    return sort === 'oldest' ? left.id.localeCompare(right.id) : right.id.localeCompare(left.id)
-  })
-}
 
 function InboxConversationSearch({ initialValue, resetVersion, onSearch }: { initialValue: string; resetVersion: number; onSearch: (value: string) => void }) {
   const { t } = useTranslation()
@@ -73,8 +55,6 @@ function InboxConversationSearch({ initialValue, resetVersion, onSearch }: { ini
   return <label className="inbox-channel-filter">{t('inbox.searchConversations')}<span className="inbox-search-input-wrap"><TextField value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{draft && <IconButton className="inbox-search-clear" label={t('inbox.clearSearch')} onClick={() => { setDraft(''); onSearch('') }}><X size={15} aria-hidden="true" /></IconButton>}</span></label>
 }
 
-const inboxStreamUpdateSchema = z.object({ conversationId: z.string().uuid() }).passthrough()
-const inboxPresenceEventSchema = z.object({ conversationId: z.string().uuid(), state: z.enum(['composing', 'recording', 'paused', 'available', 'unavailable']) }).passthrough()
 type InboxWorkspaceProps = {
   initialSearch?: string
   initialConversationId?: string
@@ -198,9 +178,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const globalBusinessLineId = searchParams.get('businessLineId') ?? ''
-  const [conversations, setConversations] = useState<ConversationDto[]>([])
   const [selectedId, setSelectedId] = useState('')
-  const selected = useMemo(() => conversations.find((conversation) => conversation.id === selectedId), [conversations, selectedId])
   const [groupParticipants, setGroupParticipants] = useState<Awaited<ReturnType<typeof api.inbox.groupParticipants>> | null>(null)
   const [groupParticipantsLoading, setGroupParticipantsLoading] = useState(false)
   const [groupParticipantsFailed, setGroupParticipantsFailed] = useState(false)
@@ -217,14 +195,9 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   useEffect(() => { setReplyTarget(null); setEditingMessage(null); setSelectionMode(false); setSelectedMessageIds([]); setForwardSource(null); setForwardStatus(''); setMessageInfo(null) }, [selectedId])
   useEffect(() => { attachmentBlobCacheRef.current.clear() }, [selectedId])
   useEffect(() => () => { if (attachmentPreview) URL.revokeObjectURL(attachmentPreview.url) }, [attachmentPreview])
-  const [messages, setMessages] = useState<MessageDto[]>([])
-  const [messagesConversationId, setMessagesConversationId] = useState('')
-  const [messageSearchDraft, setMessageSearchDraft] = useState('')
-  const [messageSearch, setMessageSearch] = useState('')
   const [messageDraft, setMessageDraft] = useState('')
   const [replyTarget, setReplyTarget] = useState<MessageDto | null>(null)
   const [editingMessage, setEditingMessage] = useState<MessageDto | null>(null)
-  const [reactionBusyMessageId, setReactionBusyMessageId] = useState('')
   const [copiedMessageId, setCopiedMessageId] = useState('')
   const [messageInfo, setMessageInfo] = useState<MessageDto | null>(null)
   const [selectionMode, setSelectionMode] = useState(false)
@@ -254,9 +227,6 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 80
     messageScrollPositionsRef.current.set(`${conversationId}:${search}`, { top: container.scrollTop, atBottom })
   }, [])
-  const [olderMessagesAvailable, setOlderMessagesAvailable] = useState(false)
-  const [olderMessagesOffset, setOlderMessagesOffset] = useState(0)
-  const [olderMessagesLoading, setOlderMessagesLoading] = useState(false)
   const conversationThreadRef = useRef<HTMLElement>(null)
   const messageDraftRef = useRef<HTMLTextAreaElement>(null)
   const draftsByConversationRef = useRef<Map<string, string>>(new Map())
@@ -264,7 +234,6 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const preEditDraftRef = useRef('')
   const composerEmojiPickerRef = useRef<HTMLDetailsElement>(null)
   const [composerMode, setComposerMode] = useState<(typeof INBOX_COMPOSER_MODES)[number]>(INBOX_COMPOSER_MODE.reply)
-  const [tagFilter, setTagFilter] = useState('')
   const [tagDraft, setTagDraft] = useState('')
   const [tagColor, setTagColor] = useState('#dbeafe')
   const [tags, setTags] = useState<Array<{ id: string; name: string; color: string }>>([])
@@ -293,37 +262,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [whatsappBlockDialogOpen, setWhatsappBlockDialogOpen] = useState(false)
   const [whatsappBlockSaving, setWhatsappBlockSaving] = useState(false)
   const [controlError, setControlError] = useState('')
-  const [channelFilter, setChannelFilter] = useState('')
-  const [businessLineFilter, setBusinessLineFilter] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch.trim())
-  const [searchResetVersion, setSearchResetVersion] = useState(0)
-  const [statusFilter, setStatusFilter] = useState<ConversationDto['status'] | ''>('')
-  const [ownerFilter, setOwnerFilter] = useState('')
-  const [unreadOnly, setUnreadOnly] = useState(false)
-  const [awaitingHumanReplyOnly, setAwaitingHumanReplyOnly] = useState(() => searchParams.get('queue') === 'awaitingMine')
-  const [conversationSort, setConversationSort] = useState<InboxConversationSort>('priority')
-  const [mineOnly, setMineOnly] = useState(() => searchParams.get('queue') === 'awaitingMine')
-  const [clockNow, setClockNow] = useState(() => Date.now())
-  const [filtersOpen, setFiltersOpen] = useState(false)
-  const [mobilePane, setMobilePane] = useState<'queue' | 'thread'>(() => initialConversationId ? 'thread' : 'queue')
-  const [contactContextOpen, setContactContextOpen] = useState(false)
-  const [conversationIdFilter, setConversationIdFilter] = useState(initialConversationId)
-  const pageSize = 50
-  const [offset, setOffset] = useState(0)
-  const [conversationTotal, setConversationTotal] = useState(0)
-  const [hasMoreConversations, setHasMoreConversations] = useState(false)
-  useEffect(() => {
-    const timer = window.setInterval(() => setClockNow(Date.now()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const [loadingMoreConversations, setLoadingMoreConversations] = useState(false)
-  const [loadMoreConversationsError, setLoadMoreConversationsError] = useState(false)
   const loadMoreConversationsRef = useRef<HTMLDivElement>(null)
-  const loadMoreRequestRef = useRef(false)
-  const [loading, setLoading] = useState(true)
-  const [messagesLoading, setMessagesLoading] = useState(false)
-  const [messagesLoadError, setMessagesLoadError] = useState(false)
-  const [error, setError] = useState('')
+  const [contactContextOpen, setContactContextOpen] = useState(false)
   const [reconcileOpen, setReconcileOpen] = useState(false)
   const [contactDetailsEditOpen, setContactDetailsEditOpen] = useState(false)
   const [contactNameDraft, setContactNameDraft] = useState('')
@@ -333,12 +273,6 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [leadSearch, setLeadSearch] = useState('')
   const [leadOptions, setLeadOptions] = useState<Array<{ id: string; accountName: string; contactName: string | null; phone: string | null }>>([])
 
-  useEffect(() => { setBusinessLineFilter(globalBusinessLineId); setChannelFilter('') }, [globalBusinessLineId])
-  useEffect(() => {
-    setConversationIdFilter(initialConversationId)
-    setSelectedId(initialConversationId)
-    setMobilePane(initialConversationId ? 'thread' : 'queue')
-  }, [initialConversationId])
   const [reconcileLeadId, setReconcileLeadId] = useState('')
   const [reconcileLead, setReconcileLead] = useState<{ id: string; accountName: string; contactName: string | null; phone: string | null } | null>(null)
   const [leadSearchLoading, setLeadSearchLoading] = useState(false)
@@ -379,6 +313,13 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [qualAddFactKey, setQualAddFactKey] = useState<string>(LEAD_QUALIFICATION_FACT_KEY.need)
   const [qualAddValue, setQualAddValue] = useState('')
   const [qualAddEvidence, setQualAddEvidence] = useState('')
+  const selectedIdRef = useRef(selectedId)
+  selectedIdRef.current = selectedId
+  const skipUnreadAutoSelect = useRef(false)
+  const unreadOnlyRef = useRef(false)
+  const { messages, setMessages, messagesConversationId, messagesLoading, messagesLoadError, setMessagesLoadError, olderMessagesAvailable, olderMessagesOffset, olderMessagesLoading, setOlderMessagesLoading, setOlderMessagesAvailable, setOlderMessagesOffset, messageSearch, setMessageSearch, messageSearchDraft, setMessageSearchDraft, reactionBusyMessageId, setReactionBusyMessageId, messageReactions, visibleMessages, refreshMessagesRef } = useMessageThread({ selectedId, selectedConversation: undefined })
+  const { conversations, conversationTotal, loading, error, loadingMoreConversations, loadMoreConversationsError, businessLineFilter, setBusinessLineFilter, channelFilter, setChannelFilter, tagFilter, setTagFilter, statusFilter, setStatusFilter, ownerFilter, setOwnerFilter, mineOnly, setMineOnly, debouncedSearch, setDebouncedSearch, searchResetVersion, setSearchResetVersion, unreadOnly, setUnreadOnly, awaitingHumanReplyOnly, setAwaitingHumanReplyOnly, conversationSort, setConversationSort, conversationIdFilter, setConversationIdFilter, quickView, hasConversationFilters, activeAdvancedFilterCount, applyQuickView, clearConversationFilters, refresh, refreshRef, loadMoreConversations, clockNow, mobilePane, setMobilePane, filtersOpen, setFiltersOpen } = useConversationList({ initialSearch, initialConversationId, globalBusinessLineId, setSelectedId, onRealtimeUpdate, refreshMessagesRef, selectedIdRef, unreadOnlyRef, skipUnreadAutoSelect, conversationItemsRef, loadMoreConversationsRef, setPresenceState, presenceTimerRef })
+  const selected = useMemo(() => conversations.find((conversation) => conversation.id === selectedId), [conversations, selectedId])
   const handleAudioMediaReady = useCallback((file: File) => { setMediaDraft(file) }, [])
   const handleAudioError = useCallback((msg: string) => { setMessageSendError(msg) }, [])
   const { audioRecording, audioRecordingWaveform, audioRecordingDuration, startAudioRecording, stopAudioRecording, cancelAudioRecording } = useAudioRecorder(handleAudioMediaReady, handleAudioError, messageDraft.trim())
@@ -386,22 +327,12 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const { quickRepliesOpen, setQuickRepliesOpen, quickRepliesContainerRef, quickRepliesKeyboardOpenRef, resolveSnippetVars, insertQuickReply, openReplySnippetEditor, saveReplySnippet, deleteReplySnippet, replySnippets, setReplySnippets, replySnippetsCanManage, replySnippetsLoading, replySnippetsFailed, replySnippetsRetry, setReplySnippetsRetry, replySnippetManagerOpen, setReplySnippetManagerOpen, replySnippetFormOpen, setReplySnippetFormOpen, replySnippetEditing, setReplySnippetEditing, replySnippetDeleteTarget, setReplySnippetDeleteTarget, replySnippetSaving, replySnippetError, setReplySnippetError, replySnippetForm, setReplySnippetForm } = useReplySnippets({ businessLineId: selected?.businessLineId, selectedPersonName: selected?.personName, selectedAccountName: selected?.accountName, selectedId, messageDraftRef, messageDraftLiveRef, draftsByConversationRef, setMessageDraft })
   useEffect(() => { setQuickRepliesOpen(false) }, [composerMode, setQuickRepliesOpen])
   const openMenusRef = useRef(new Set<HTMLDetailsElement>())
-  const refreshSequence = useRef(0)
   const readCursorKey = useRef('')
-  const skipUnreadAutoSelect = useRef(false)
-  const refreshMessagesRef = useRef<() => void>(() => {})
-  const refreshRef = useRef<(quiet?: boolean) => Promise<void>>(async () => {})
-  const selectedIdRef = useRef(selectedId)
-  selectedIdRef.current = selectedId
-  const unreadOnlyRef = useRef(unreadOnly)
-  unreadOnlyRef.current = unreadOnly
   const onConversationReadRef = useRef(onConversationRead)
   onConversationReadRef.current = onConversationRead
   const onRealtimeUpdateRef = useRef(onRealtimeUpdate)
   onRealtimeUpdateRef.current = onRealtimeUpdate
   messageDraftLiveRef.current = messageDraft
-  const filtersRef = useRef({ conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort })
-  filtersRef.current = { conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort }
 
   useEffect(() => {
     const handleMenuToggle = (event: Event) => {
@@ -466,96 +397,9 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     return () => window.cancelAnimationFrame(frame)
   }, [messagesConversationId, selectedId])
 
-  const refresh = useCallback(async (quiet = false) => {
-    const sequence = ++refreshSequence.current
-    loadMoreRequestRef.current = false
-    setLoadingMoreConversations(false)
-    setLoadMoreConversationsError(false)
-    if (!quiet) { setLoading(true); setError('') }
-    const { conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort } = filtersRef.current
-    try {
-      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, sort: conversationSort, limit: pageSize, offset: 0 })
-      if (sequence !== refreshSequence.current) return
-      setConversations((current) => {
-        if (!quiet) return result.data
-        const conversationsById = new Map([...current, ...result.data].map((conversation) => [conversation.id, conversation]))
-        return sortInboxConversations([...conversationsById.values()], conversationSort)
-      })
-      setConversationTotal(result.pagination.total)
-      setHasMoreConversations(result.pagination.hasNextPage)
-      if (quiet) setOffset((current) => Math.max(current, result.data.length))
-      else setOffset(result.data.length)
-      setSelectedId((current) => {
-        if (quiet) return current
-        if (result.data.some((conversation) => conversation.id === current)) {
-          skipUnreadAutoSelect.current = false
-          return current
-        }
-        if (skipUnreadAutoSelect.current) {
-          skipUnreadAutoSelect.current = false
-          return ''
-        }
-        return result.data[0]?.id ?? ''
-      })
-    } catch {
-      if (sequence !== refreshSequence.current || quiet) return
-      setError(t('inbox.loadFailed'))
-    } finally {
-      if (sequence === refreshSequence.current) setLoading(false)
-    }
-  }, [t])
-  refreshRef.current = refresh
-
-  const loadMoreConversations = useCallback(async (retry = false) => {
-    if (loading || loadingMoreConversations || loadMoreRequestRef.current || error || loadMoreConversationsError && !retry || !hasMoreConversations) return
-    const sequence = refreshSequence.current
-    const nextOffset = offset
-    loadMoreRequestRef.current = true
-    setLoadMoreConversationsError(false)
-    setLoadingMoreConversations(true)
-    const { conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort } = filtersRef.current
-    try {
-      const result = await api.inbox.conversations({ conversationId: conversationIdFilter || undefined, businessLineId: businessLineFilter || undefined, channelId: channelFilter || undefined, tagId: tagFilter || undefined, status: statusFilter || undefined, ownerUserId: ownerFilter || undefined, mineOnly, search: debouncedSearch || undefined, unreadOnly, awaitingHumanReplyOnly, sort: conversationSort, limit: pageSize, offset: nextOffset })
-      if (sequence !== refreshSequence.current) return
-      setOffset(nextOffset + result.data.length)
-      setConversations((current) => {
-        const existingIds = new Set(current.map((conversation) => conversation.id))
-        const additions = result.data.filter((conversation) => !existingIds.has(conversation.id))
-        return [...current, ...additions]
-      })
-      setConversationTotal(result.pagination.total)
-      setHasMoreConversations(result.pagination.hasNextPage)
-    } catch {
-      if (sequence === refreshSequence.current) setLoadMoreConversationsError(true)
-    } finally {
-      if (sequence === refreshSequence.current) {
-        loadMoreRequestRef.current = false
-        setLoadingMoreConversations(false)
-      }
-    }
-  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations])
-
-  useEffect(() => {
-    const sentinel = loadMoreConversationsRef.current
-    const root = conversationItemsRef.current
-    if (!sentinel || !root || loading || loadingMoreConversations || error || loadMoreConversationsError || !hasMoreConversations) return
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) void loadMoreConversations()
-    }, { root, rootMargin: '160px 0px' })
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  }, [loading, loadingMoreConversations, error, loadMoreConversationsError, offset, hasMoreConversations, conversationTotal, loadMoreConversations])
-
   useEffect(() => { api.inbox.channels().then(setChannels).catch(() => setChannels([])) }, [])
   useEffect(() => { api.inbox.tags().then(setTags).catch(() => setTags([])) }, [])
   useEffect(() => { api.inbox.assignees().then(setAssignees).catch(() => setAssignees([])) }, [])
-  useEffect(() => { if (conversationItemsRef.current) conversationItemsRef.current.scrollTop = 0 }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort])
-  useEffect(() => { void refresh() }, [refresh])
-  const filtersMountedRef = useRef(false)
-  useEffect(() => {
-    if (!filtersMountedRef.current) { filtersMountedRef.current = true; return }
-    void refresh()
-  }, [conversationIdFilter, businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, mineOnly, debouncedSearch, unreadOnly, awaitingHumanReplyOnly, conversationSort, refresh])
   useEffect(() => { isAtBottomRef.current = true; setShowScrollButton(false); setScrollAwayCount(0); prevMessageCountRef.current = 0; messageScrollRestoreKeyRef.current = '' }, [selectedId, messageSearch])
   useEffect(() => {
     const id = selectedId
@@ -582,55 +426,6 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setMessageDraft(draftsByConversationRef.current.get(selectedId) ?? '')
   }, [selectedId])
   useEffect(() => {
-    if (!selectedId) { setMessages([]); setMessagesConversationId(''); return }
-    let active = true
-    let requestInFlight = false
-    let refreshQueued = false
-    setMessages([])
-    setMessagesConversationId('')
-    setOlderMessagesAvailable(false)
-    setOlderMessagesOffset(0)
-    setMessagesLoadError(false)
-    setMessagesLoading(true)
-    const loadMessages = async (initial = false) => {
-      if (requestInFlight) { refreshQueued = true; return }
-      requestInFlight = true
-      try {
-        const result = await api.inbox.messages(selectedId, { limit: 100, search: messageSearch })
-        if (active) {
-          setMessagesLoadError(false)
-          setOlderMessagesAvailable(result.length === 100)
-          if (initial) setOlderMessagesOffset(result.length)
-          setMessages((current) => {
-            const stable = current.length === result.length && current.every((message, index) => {
-              const next = result[index]
-              return message.id === next?.id && message.deliveryState === next.deliveryState && message.bodyText === next.bodyText && message.transcriptText === next.transcriptText && message.transcriptionStatus === next.transcriptionStatus && message.isDeleted === next.isDeleted && message.isHiddenForUser === next.isHiddenForUser
-            })
-            if (stable) return current
-            return [...new Map([...current, ...result].map((message) => [message.id, message])).values()].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id))
-          })
-          setMessagesConversationId(selectedId)
-        }
-      } catch {
-        if (active) setMessagesLoadError(true)
-      } finally {
-        requestInFlight = false
-        if (active && initial) setMessagesLoading(false)
-        if (active && refreshQueued) {
-          refreshQueued = false
-          void loadMessages()
-        }
-      }
-    }
-    const reloadMessages = () => { void loadMessages() }
-    refreshMessagesRef.current = reloadMessages
-    void loadMessages(true)
-    return () => {
-      active = false
-      if (refreshMessagesRef.current === reloadMessages) refreshMessagesRef.current = () => {}
-    }
-  }, [selectedId, messageSearch, t])
-  useEffect(() => {
     const count = messages.length
     if (count > prevMessageCountRef.current && !isAtBottomRef.current) {
       setScrollAwayCount((n) => n + count - prevMessageCountRef.current)
@@ -638,64 +433,6 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     }
     prevMessageCountRef.current = count
   }, [messages.length])
-  useEffect(() => {
-    let active = true
-    let stream: EventSource | null = null
-    const refreshOnConnect = () => {
-      if (document.visibilityState !== 'visible') return
-      onRealtimeUpdateRef.current?.()
-      void refreshRef.current(true)
-      refreshMessagesRef.current()
-    }
-    // Fire only when SSE is not delivering events — avoids redundant fetches while connected
-    const safetyRefresh = window.setInterval(() => {
-      if (stream && stream.readyState === EventSource.OPEN) return
-      refreshOnConnect()
-    }, INBOX_REALTIME_REFRESH_INTERVAL_MS)
-    const refreshOnConversationUpdate = (event: Event) => {
-      if (document.visibilityState !== 'visible') return
-      onRealtimeUpdateRef.current?.()
-      void refreshRef.current(true)
-      try {
-        if (!(event instanceof MessageEvent) || typeof event.data !== 'string') return
-        const parsed: unknown = JSON.parse(event.data)
-        const update = inboxStreamUpdateSchema.safeParse(parsed)
-        if (update.success && update.data.conversationId === selectedIdRef.current) refreshMessagesRef.current()
-      } catch { /* Ignore malformed event data; the next update will retry the refresh. */ }
-    }
-    const refreshOnReturn = () => {
-      if (document.visibilityState === 'visible') refreshOnConnect()
-    }
-    document.addEventListener('visibilitychange', refreshOnReturn)
-    void api.inbox.subscribe().then((connection) => {
-      if (!active) {
-        connection.close()
-        return
-      }
-      stream = connection
-      stream.addEventListener('ready', refreshOnConnect)
-      stream.addEventListener('conversation.updated', refreshOnConversationUpdate)
-      stream.addEventListener('conversation.presence', (event) => {
-        try {
-          if (!(event instanceof MessageEvent) || typeof event.data !== 'string') return
-          const parsed: unknown = JSON.parse(event.data)
-          const presence = inboxPresenceEventSchema.safeParse(parsed)
-          if (!presence.success || presence.data.conversationId !== selectedIdRef.current) return
-          if (presenceTimerRef.current !== null) window.clearTimeout(presenceTimerRef.current)
-          const nextState = presence.data.state === 'composing' || presence.data.state === 'recording' ? presence.data.state : null
-          setPresenceState(nextState)
-          if (nextState) presenceTimerRef.current = window.setTimeout(() => setPresenceState(null), 10000)
-        } catch { /* Ignore malformed transient presence data. */ }
-      })
-    }).catch(refreshOnConnect)
-    return () => {
-      active = false
-      stream?.close()
-      window.clearInterval(safetyRefresh)
-      if (presenceTimerRef.current !== null) window.clearTimeout(presenceTimerRef.current)
-      document.removeEventListener('visibilitychange', refreshOnReturn)
-    }
-  }, [])
   const markVisibleMessagesRead = () => {
     const container = messagesContainerRef.current
     if (!selectedId || messagesConversationId !== selectedId || document.visibilityState !== 'visible' || !container) return
@@ -727,19 +464,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     return () => { active = false }
   }, [selected?.id, selected?.conversationType])
   useEffect(() => { setAssistantConsultOpen(false); setAssistantConsultResult(null); setAssistantConsultError(false) }, [selectedId])
-  const hasConversationFilters = Boolean(conversationIdFilter || businessLineFilter || channelFilter || tagFilter || statusFilter || ownerFilter || mineOnly || unreadOnly || awaitingHumanReplyOnly || debouncedSearch)
-  const activeAdvancedFilterCount = [businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter, unreadOnly ? 'unread' : '', conversationIdFilter].filter(Boolean).length
-  const quickView = awaitingHumanReplyOnly && mineOnly ? 'awaitingMine' : awaitingHumanReplyOnly ? 'awaiting' : statusFilter === 'open' ? 'open' : unreadOnly ? 'unread' : mineOnly ? 'mine' : ownerFilter === 'unassigned' ? 'unassigned' : 'all'
   const conversationEmptyMessage = quickView === 'awaiting' || quickView === 'awaitingMine' ? t('inbox.noAwaitingHumanReplies') : hasConversationFilters ? t('inbox.noMatchingConversations') : t('inbox.empty')
-  const applyQuickView = (view: InboxQuickView) => {
-    setUnreadOnly(view === 'unread')
-    setAwaitingHumanReplyOnly(view === 'awaiting' || view === 'awaitingMine')
-    setMineOnly(view === 'mine' || view === 'awaitingMine')
-    setOwnerFilter(view === 'unassigned' ? 'unassigned' : '')
-    setStatusFilter(view === 'open' ? 'open' : '')
-    setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next })
-  }
-  const clearConversationFilters = () => { setConversationIdFilter(''); setDebouncedSearch(''); setSearchResetVersion((version) => version + 1); setStatusFilter(''); setOwnerFilter(''); setMineOnly(false); setUnreadOnly(false); setAwaitingHumanReplyOnly(false); setBusinessLineFilter(''); setChannelFilter(''); setTagFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('queue'); return next }) }
   const awaitingReplyBusinessMinutes = (since: string, channelId: string | null) => {
     const channel = channelMap.get(channelId ?? '')
     if (!channel) return null
@@ -1263,24 +988,6 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
   }, [])
 
   const groupConversationName = selected?.conversationType === 'group' ? getGroupConversationName(selected.displayName, t('inbox.groupConversation')) : ''
-
-  const messageReactions = useMemo(() => {
-    const messagesByExternalId = new Map(messages.flatMap((message) => message.externalMessageId ? [[message.externalMessageId, message] as const] : []))
-    const byMessageId = new Map<string, Map<string, number>>()
-    const hiddenReactionIds = new Set<string>()
-    for (const reactionMessage of messages) {
-      const reaction = reactionMessage.providerMetadata?.evolution?.reaction
-      if (!reaction || !reaction.emoji) continue
-      const target = messagesByExternalId.get(reaction.targetExternalMessageId)
-      if (!target) continue
-      hiddenReactionIds.add(reactionMessage.id)
-      const reactions = byMessageId.get(target.id) ?? new Map<string, number>()
-      reactions.set(reaction.emoji, (reactions.get(reaction.emoji) ?? 0) + 1)
-      byMessageId.set(target.id, reactions)
-    }
-    return { byMessageId, hiddenReactionIds }
-  }, [messages])
-  const visibleMessages = useMemo(() => messages.filter((message) => !messageReactions.hiddenReactionIds.has(message.id)), [messages, messageReactions])
 
   return <section className={`inbox-page${contactContextOpen ? '' : ' inbox-context-collapsed'}${filtersOpen ? ' inbox-filters-open' : ''} inbox-mobile-${mobilePane}`}>
     <header className="inbox-heading"><div><h2>{t('inbox.title')}</h2></div>

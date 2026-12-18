@@ -80,8 +80,8 @@
 .ui-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 
 @media (prefers-reduced-motion: reduce) { .ui-button, .ui-field-control { transition: none; } }
-@media (max-width: 640px) { .closer-sla-control .ui-numeric-field { width: 130px; } }
-@media (max-width: 640px) { .workspace-selector .ui-select-trigger { max-width: 105px; } .main > header > .account .workspace-selector .ui-select-trigger { width: 0; max-width: none; flex: 1 1 auto; text-overflow: ellipsis; } }
+@media(max-width:640px) { .closer-sla-control .ui-numeric-field { width: 130px; } }
+@media(max-width:640px) { .workspace-selector .ui-select-trigger { max-width: 105px; } .main > header > .account .workspace-selector .ui-select-trigger { width: 0; max-width: none; flex: 1 1 auto; text-overflow: ellipsis; } }
 
 /* Validation text grows inside its own field; it must not change the field's top alignment in form grids. */
 form label:has(.ui-field-control), form label:has(.ui-calendar-field), form .ui-form-field { align-self: start; min-width: 0; }

@@ -45,6 +45,7 @@ export type EnrollLeadDto = z.infer<typeof enrollLeadSchema>;
 
 export const listEnrollmentsSchema = z.object({
   leadId: z.string().uuid().optional(),
+  sequenceId: z.string().uuid().optional(),
   status: z.enum(FOLLOW_UP_STATUS_VALUES).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(25),
   offset: z.coerce.number().int().min(0).default(0),
@@ -82,6 +83,8 @@ export class FollowUpEnrollmentDto {
     readonly sequenceId: string,
     readonly sequenceName: string,
     readonly leadId: string,
+    readonly accountName: string,
+    readonly contactName: string | null,
     readonly conversationId: string | null,
     readonly channelId: string | null,
     readonly status: (typeof FOLLOW_UP_STATUS_VALUES)[number],

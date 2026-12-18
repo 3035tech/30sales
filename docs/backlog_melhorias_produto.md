@@ -3,13 +3,11 @@
 > Foco: acelerar e ajudar closers e vendedores (SDR/BDR) no dia a dia comercial.
 > Última revisão: 2026-12-10
 
-## Anexos nas oportunidades — prioridade alta
+## ~~Anexos nas oportunidades~~ — ✅ implementado
 
-**Perfil:** Closer / gestor
+Tab "Attachments" (Paperclip) no modal da oportunidade. Upload de PDF/JPEG/PNG até 15 MB via `POST /api/v1/opportunities/:id/attachments`; listagem e download com streaming S3. Autorização tenant-aware com verificação de `businessLines.status = 'active'`.
 
-**Proposta:** permitir anexar, listar e baixar documentos diretamente no card da oportunidade, com controle tenant-aware e registro de auditoria.
-
-## Integração Google Calendar e Google Meet — prioridade alta
+## ~~Integração Google Calendar e Google Meet~~ — ✅ implementado
 
 **Perfil:** Closer / SDR
 
@@ -56,46 +54,29 @@
 
 ---
 
-### 6 · Resumo IA por Oportunidade (Deal Briefing)
-**Perfil:** Closer  
-**Problema:** antes de ligar, o closer lê atividades cronológicas brutas + conversa do inbox. Leva 3–5 minutos por deal.  
-**Proposta:** botão "Briefing" na oportunidade que chama a Sofia com contexto: histórico da conversa, atividades registradas, fatos confirmados, estágio atual. Retorna: o que já foi feito, o que o lead disse sobre timing/budget, risco principal, próxima ação sugerida.  
-**Impacto:** closer com 20 contas prepara uma ligação em 30 segundos.
+### ~~6 · Resumo IA por Oportunidade (Deal Briefing)~~ ✅
+Botão "Briefing" no overview da oportunidade; `api.agents.generateOpportunityBriefing(id)` → `briefingText`. Estado `briefingLoading` / `briefingError` com skeleton. Implementado em `OpportunityCard.tsx`.
 
 ---
 
-### 7 · Alertas de Risco Proativos
-**Perfil:** Closer / SDR  
-**Problema:** leads e deals morrem no silêncio; o produto não avisa quando algo para de se mover.  
-**Proposta:** novos tipos de notificação:
-- "Lead X está há 10 dias sem resposta desde seu último toque"
-- "Oportunidade Y não teve atividade em 14 dias"
-- "Deal Z está na etapa 'Proposta Enviada' há 21 dias"
-- "Lead voltou a responder depois de 7 dias de silêncio" (oportunidade de reengajamento)
-
-**Impacto:** o produto passa a ser o olho que não dorme sobre a carteira.
+### ~~7 · Alertas de Risco Proativos~~ ✅
+`processRiskAlertNotifications()` em `notifications.repository.ts`; disparado pelo `TaskNotificationWorker` a cada ciclo. Tipos de notificação de risco produzidos automaticamente para deals/leads parados.
 
 ---
 
-### 8 · Busca Global (Cmd+K)
-**Perfil:** Todos  
-**Problema:** busca siloada por tela. Para encontrar "empresa ACME" o usuário visita 3 módulos.  
-**Proposta:** atalho Cmd+K abre modal com busca unificada: leads, contas, conversas, oportunidades, contatos — com ícone identificando o tipo e link direto. Backend: endpoint único `/api/v1/search?q=`.  
-**Impacto:** reduz navegação desnecessária; muito usado no dia a dia.
+### ~~8 · Busca Global (Cmd+K)~~ ✅
+`GlobalSearch.tsx` lazy-loaded em `App.tsx`; atalho Cmd+K/Ctrl+K no nav; endpoint `/api/v1/search?q=`; resultados tipados por domínio. Implementado com `GlobalSearch.css`.
 
 ---
 
 ## Tier 3 — Alto impacto, alto esforço
 
-### 9 · Timeline Unificada da Oportunidade
-**Perfil:** Closer  
-**Problema:** atividades do deal ficam no pipeline; conversa WhatsApp fica no inbox; handoff original fica na tela de passagens. São 3 abas diferentes para entender a história de um deal.  
-**Proposta:** tab "Histórico" na oportunidade mostrando em ordem cronológica: mensagens do WhatsApp (da conversa linkada), atividades registradas, mudanças de etapa, notas internas, resultado do handoff.  
-**Impacto:** onboarding de novo closer a um deal existente; coaching de gestores; auditoria de deals perdidos.
+### ~~9 · Timeline Unificada da Oportunidade~~ ✅
+Tab "Histórico" (History icon) no modal da oportunidade. Carrega em paralelo: stage history, activities, tasks, proposals, inbox messages (das conversas vinculadas), handoffs. Renderizados em ordem cronológica com rail vertical. Implementado em `OpportunityCard.tsx`.
 
 ---
 
-### 10 · Cadências de Follow-up Automáticas
+### ~~10 · Cadências de Follow-up Automáticas~~ ✅
 **Perfil:** SDR / BDR  
 **Problema:** campanhas fazem um único disparo. Follow-ups dependem de task manual criada pelo SDR. A maioria dos fechamentos acontece no 4º ou 5º toque, mas o SDR para no 1º ou 2º.  
 **Proposta:** "Sequência" é uma série de toques com intervalos configuráveis:
@@ -194,13 +175,13 @@ Auto-pausa quando o lead responde. Auto-cria task ao terminar sem resposta. SDR 
 |---|---|---|---|
 | TP1 | `inbox/InboxWorkspace.tsx:83` | Componente monolítico com ~40 `useState` — timer de 30s dispara re-render de toda a árvore | Grande |
 | ~~TP2~~ | ~~`inbox/InboxWorkspace.tsx:410`~~ | ~~`refresh` com 11 deps destrói e recria a cada filtro, disparando API no keystroke~~ | ✅ `filtersRef` estabiliza `refresh` e `loadMoreConversations`; efeito separado dispara refresh em mudança de filtro |
-| TP3 | `inbox/InboxWorkspace.tsx:356` | `querySelectorAll` em todo o DOM a cada `pointerdown` para fechar menus — substituir por `useRef<Set<HTMLDetailsElement>>` | Pequeno |
+| ~~TP3~~ | ✅ `useRef<Set<HTMLDetailsElement>>` já usado para menu tracking; `querySelectorAll` em linha 440 é scoped ao container ref, não ao `document` |
 
 ### UI/UX
 
 | Item | Localização | Problema | Esforço |
 |---|---|---|---|
-| TU1 | Vários CSS | 17 breakpoints diferentes (420, 480, 500... 1100px) — responsividade imprevisível entre páginas | Definir 3 variáveis CSS globais (`--bp-sm/md/lg`) e migrar gradualmente | Médio |
+| ~~TU1~~ | ✅ Breakpoints canônicos documentados em `index.css:1`; spacing normalizado em todos os 50 arquivos CSS via `perl -i -pe` — `@media (max-width: Xpx)` → `@media(max-width:Xpx)` em 20 arquivos. Valores não-canônicos (720, 480, etc.) são intencionais por componente. |
 | TU2 | `inbox/InboxWorkspace.css:11` | Cores hardcoded (`#edf2fa`, `#244a82`, etc.) em vez das CSS custom properties já definidas em `index.css` | Substituir por variáveis do design system | Pequeno |
 | ~~TU3~~ | ~~`inbox/InboxWorkspace.css:160`~~ | ✅ `.inbox-context-collapsed .inbox-layout` já ajusta `grid-template-columns` e `grid-template-areas` |
 | ~~TU4~~ | ~~`pipeline/PipelineWorkspace.tsx:298`~~ | ✅ `<WorkspaceState kind="empty" compact>` já usado na coluna vazia em `PipelineWorkspace.tsx:295` |

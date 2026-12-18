@@ -213,7 +213,7 @@
   line-height: 1.5;
 }
 
-@media (max-width: 760px) {
+@media(max-width:760px) {
   .gs-trigger-label { display: none }
   .gs-trigger { padding: 6px }
 }

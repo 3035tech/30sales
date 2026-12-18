@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { followUpEnrollments, followUpSequenceSteps, followUpSequences, leadContacts, messages, messagingChannels, people, tasks } from '../db/schema';
+import { accounts, followUpEnrollments, followUpSequenceSteps, followUpSequences, leadContacts, leads, messages, messagingChannels, people, tasks } from '../db/schema';
 import { FOLLOW_UP_ERROR_CODE, type CreateFollowUpSequenceDto, type EnrollLeadDto, type ListEnrollmentsDto } from './follow-ups.dto';
 import { FollowUpEnrollmentDto, FollowUpSequenceDto, FollowUpSequenceStepDto } from './follow-ups.dto';
 
@@ -110,11 +110,21 @@ export class FollowUpsRepository {
         })
         .returning();
 
+      const [leadInfo] = await database
+        .select({ accountName: accounts.name, contactName: people.name })
+        .from(leads)
+        .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
+        .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
+        .where(and(eq(leads.id, dto.leadId), eq(leads.organizationId, organizationId)))
+        .limit(1);
+
       return new FollowUpEnrollmentDto(
         enrollment.id,
         enrollment.sequenceId,
         firstStep.sequenceName,
         enrollment.leadId,
+        leadInfo?.accountName ?? '',
+        leadInfo?.contactName ?? null,
         enrollment.conversationId,
         enrollment.channelId,
         enrollment.status as 'active',
@@ -134,6 +144,7 @@ export class FollowUpsRepository {
   async listEnrollments(organizationId: string, dto: ListEnrollmentsDto): Promise<{ data: FollowUpEnrollmentDto[]; total: number }> {
     const conditions = [eq(followUpEnrollments.organizationId, organizationId)];
     if (dto.leadId) conditions.push(eq(followUpEnrollments.leadId, dto.leadId));
+    if (dto.sequenceId) conditions.push(eq(followUpEnrollments.sequenceId, dto.sequenceId));
     if (dto.status) conditions.push(eq(followUpEnrollments.status, dto.status));
 
     const [{ total }] = await database
@@ -146,12 +157,17 @@ export class FollowUpsRepository {
         enrollment: followUpEnrollments,
         sequenceName: followUpSequences.name,
         totalSteps: count(followUpSequenceSteps.id),
+        accountName: accounts.name,
+        contactName: people.name,
       })
       .from(followUpEnrollments)
       .innerJoin(followUpSequences, and(eq(followUpSequences.id, followUpEnrollments.sequenceId), eq(followUpSequences.organizationId, followUpEnrollments.organizationId)))
       .leftJoin(followUpSequenceSteps, and(eq(followUpSequenceSteps.sequenceId, followUpEnrollments.sequenceId), eq(followUpSequenceSteps.organizationId, followUpEnrollments.organizationId)))
+      .innerJoin(leads, and(eq(leads.id, followUpEnrollments.leadId), eq(leads.organizationId, followUpEnrollments.organizationId)))
+      .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
+      .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
       .where(and(...conditions))
-      .groupBy(followUpEnrollments.id, followUpSequences.name)
+      .groupBy(followUpEnrollments.id, followUpSequences.name, accounts.name, people.name)
       .orderBy(desc(followUpEnrollments.createdAt))
       .limit(dto.limit)
       .offset(dto.offset);
@@ -162,6 +178,8 @@ export class FollowUpsRepository {
         r.enrollment.sequenceId,
         r.sequenceName,
         r.enrollment.leadId,
+        r.accountName,
+        r.contactName,
         r.enrollment.conversationId,
         r.enrollment.channelId,
         r.enrollment.status as 'active' | 'paused' | 'completed' | 'stopped',

@@ -132,13 +132,13 @@
   outline-color: var(--brand-primary);
 }
 
-@media (max-width: 900px) {
+@media(max-width:900px) {
   :is(.content) {
     padding-top: 32px;
   }
 }
 
-@media (max-width: 640px) {
+@media(max-width:640px) {
   :is(.content) {
     padding-top: 24px;
   }

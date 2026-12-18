@@ -26,7 +26,8 @@
     "db:seed:ux-demo-user": "ts-node scripts/seed-ux-demo-user.ts",
     "data:reconcile-twenty": "node dist/src/maintenance/reconcile-twenty-contacts.js",
     "platform:promote-admin": "ts-node scripts/promote-platform-admin.ts",
-    "auth:generate": "auth generate --yes --config ./src/auth/auth.ts --output ./src/db/auth-schema.ts"
+    "auth:generate": "auth generate --yes --config ./src/auth/auth.ts --output ./src/db/auth-schema.ts",
+    "validate:contracts": "ts-node scripts/validate-contracts.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1169.0",

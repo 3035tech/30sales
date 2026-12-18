@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, SQL, sql, sum } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, activities, auditEvents, businessLineMembers, businessLineProposalTemplates, businessLines, conversations, leads, opportunities, opportunityAttachments, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
+import { accounts, activities, auditEvents, businessLineMembers, businessLineProposalTemplates, businessLines, conversations, handoffs, leads, opportunities, opportunityAttachments, opportunityConversationContexts, opportunityProposals, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
 import { member, user } from '../db/auth-schema';
-import { OpportunityAttachmentDto, OpportunityAssigneeDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityProposalTemplateDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto, type ProposalEditorNode, type CreateOpportunityDto } from './opportunities.dto';
+import { OpportunityAttachmentDto, OpportunityAssigneeDto, OpportunityHandoffDto, OpportunityHistoryRecordDto, OpportunityTimelineTaskDto, type OpportunityConversationContextDto, type OpportunityLastActivityDto, OpportunityProposalDto, OpportunityProposalTemplateDto, OpportunityConversationContextsQueryDto, OpportunityCommitmentsQueryDto, OpportunityCommitmentDto, OpportunityPageDto, OpportunityPipelineSummaryDto, OpportunityRecordDto, OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryHistoryDto, OpportunityRepositoryListDto, OpportunityRepositoryTransitionDto, OpportunityNextActionUpdateRepositoryDto, type ProposalInputDto, type ProposalEditorNode, type CreateOpportunityDto } from './opportunities.dto';
 import { ORGANIZATION_CLOSER_ROLES } from '../auth/authorization.constants';
 import { TERMINAL_OPPORTUNITY_STAGES } from './opportunities.constants';
 
@@ -14,6 +14,8 @@ const taskOwner = alias(user, 'opportunity_task_owner');
 const taskCreator = alias(user, 'opportunity_task_creator');
 const creator = alias(user, 'opportunity_creator');
 const historyActor = alias(user, 'opportunity_history_actor');
+const handoffRequester = alias(user, 'opportunity_handoff_requester');
+const handoffCloser = alias(user, 'opportunity_handoff_closer');
 const customStage = alias(pipelineStages, 'opportunity_custom_stage');
 const pipelineOrderStage = alias(pipelineStages, 'opportunity_order_stage');
 const fromCustomStage = alias(pipelineStages, 'history_from_custom_stage');
@@ -599,5 +601,16 @@ export class OpportunitiesRepository {
       .where(and(eq(tasks.organizationId, input.organizationId), eq(opportunities.id, input.opportunityId), input.canManageAll ? undefined : and(input.canViewBusinessLine ? undefined : eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId))))
       .orderBy(desc(tasks.createdAt), desc(tasks.id)).limit(50);
     return rows.map((row) => new OpportunityTimelineTaskDto(row.id, row.title, row.type, row.status, row.dueAt.toISOString(), row.completedAt?.toISOString() ?? null, row.createdAt.toISOString(), row.actorName));
+  }
+  async handoffs(input: OpportunityRepositoryHistoryDto): Promise<OpportunityHandoffDto[]> {
+    const rows = await database
+      .select({ id: handoffs.id, status: handoffs.status, reason: handoffs.reason, requestedByName: handoffRequester.name, requestedByAgent: handoffs.requestedByAgent, closerName: handoffCloser.name, returnReason: handoffs.returnReason, requestedAt: handoffs.requestedAt, acceptedAt: handoffs.acceptedAt, returnedAt: handoffs.returnedAt })
+      .from(handoffs)
+      .innerJoin(opportunities, and(eq(opportunities.id, handoffs.opportunityId), eq(opportunities.organizationId, handoffs.organizationId)))
+      .innerJoin(handoffRequester, eq(handoffRequester.id, handoffs.requestedByUserId))
+      .leftJoin(handoffCloser, eq(handoffCloser.id, handoffs.acceptedByUserId))
+      .where(and(eq(handoffs.organizationId, input.organizationId), eq(handoffs.opportunityId, input.opportunityId), input.canManageAll ? undefined : and(input.canViewBusinessLine ? undefined : eq(opportunities.ownerUserId, input.userId), this.lineMembershipCondition(input.organizationId, input.userId))))
+      .orderBy(asc(handoffs.requestedAt));
+    return rows.map((row) => new OpportunityHandoffDto(row.id, row.status, row.reason, row.requestedByName, row.requestedByAgent, row.closerName, row.returnReason, row.requestedAt.toISOString(), row.acceptedAt?.toISOString() ?? null, row.returnedAt?.toISOString() ?? null));
   }
 }

@@ -48,7 +48,7 @@
 .pipeline-select-label { gap: 4px; }
 .pipeline-select-label select, .pipeline-header-actions > button { min-height: 40px; }
 .pipeline-header-actions > .refresh { width: 40px; height: 40px; flex: 0 0 40px; }
-@media (max-width: 640px) {
+@media(max-width:640px) {
   .pipeline-header-actions { width: 100%; justify-content: flex-start; }
   .pipeline-select-label { flex: 1 1 220px; }
 }
@@ -82,7 +82,7 @@
 .proposal-preview-frame { width:100%; min-height:0; flex:1; border:1px solid #dbe3ed; border-radius:8px; background:#eef2f7; }
 @media(max-width:900px){.opportunity-proposal-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.opportunity-proposal-fields{grid-template-columns:minmax(0,1fr)}}
-@media (max-width: 640px) { .opportunity-proposal-row { align-items: flex-start; flex-direction: column; } .opportunity-proposal-submit { width: 100%; } }
+@media(max-width:640px) { .opportunity-proposal-row { align-items: flex-start; flex-direction: column; } .opportunity-proposal-submit { width: 100%; } }
 @media(max-width:640px) { .opportunity-proposal-submit-row { align-items:stretch; flex-direction:column-reverse; }.opportunity-proposal-submit-row .ui-button { width:100%; justify-content:center; }.proposal-preview-modal { width:calc(100vw - 20px); height:calc(100svh - 24px); }.proposal-preview-modal .ui-modal-body { padding:8px; } }
 @media (prefers-reduced-motion: reduce) { .opportunity-proposal-toggle svg { transition: none; } }
 
@@ -270,7 +270,7 @@
 .opportunity-card-compact .stale-flag { padding: 2px 5px; }
 .opportunity-card-compact .pipeline-stage-pill { padding: 2px 6px; }
 
-@media (max-width: 640px) {
+@media(max-width:640px) {
   .pipeline-stage-header-track { grid-auto-columns: minmax(260px, 82vw); gap: 9px; }
   .pipeline-page .leads-heading { align-items: flex-start; }
   .pipeline-page .leads-heading h2 { font-size: var(--font-size-xl); }
@@ -278,7 +278,7 @@
   .pipeline-header-actions .pipeline-mode-toggle { order: 2; }
 }
 
-@media (min-width: 640px) and (max-width: 900px) {
+@media(min-width:640px) and (max-width: 900px) {
   .pipeline-stage-header-track { grid-auto-columns: minmax(238px, 270px); }
 }
 
@@ -292,10 +292,10 @@
 .pipeline-board { grid-auto-columns: var(--pipeline-stage-column-size); gap: var(--pipeline-stage-gap); }
 .pipeline-board .opportunity-card-open { display: grid; width: 100%; justify-items: stretch; align-items: stretch; text-align: left; }
 .pipeline-board .opportunity-card-open > span { min-width: 0; }
-@media (max-width: 900px) {
+@media(max-width:900px) {
   .pipeline-page { --pipeline-stage-column-size: minmax(238px, 270px); }
 }
-@media (max-width: 640px) {
+@media(max-width:640px) {
   .pipeline-page { --pipeline-stage-column-size: minmax(260px, 82vw); --pipeline-stage-gap: 9px; }
 }
 
@@ -320,7 +320,7 @@
 .pipeline-stage-value-hint { color:#94a3b8; }
 .pipeline-readonly-hint { margin: 6px 0 10px; padding: 9px 12px; border-left: 3px solid #64748b; border-radius: 5px; background: #f1f5f9; color: #475569; font-size: var(--font-size-xs); line-height: 1.45; }
 .pipeline-column-more { border-style: solid; border-color: #dbeafe; background: #f8fbff; color: #475569; }
-@media (max-width: 640px) {
+@media(max-width:640px) {
   .opportunity-card-compact { height: 158px; min-height: 158px; max-height: 158px; }
   .pipeline-quick-activities { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 3px; }
   .pipeline-quick-activities > .ui-button { flex: 0 0 auto; }

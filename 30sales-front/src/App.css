@@ -142,7 +142,7 @@
 [role="tabpanel"]:not([hidden]){animation:tab-panel-enter 120ms ease-out both}
 @keyframes tab-panel-enter{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){[role="tabpanel"]:not([hidden]){animation:none}}
-@media (max-width: 640px) {
+@media(max-width:640px) {
   .main > header {
     position: sticky;
     top: 62px;

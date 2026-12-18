@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Plus, Trash2, ChevronDown, ChevronUp, Repeat2 } from 'lucide-react'
+import { Plus, Trash2, ChevronDown, ChevronUp, Repeat2, Users, Square } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button, NumericField, SelectField, TextareaField, TextField } from '../components/ui/FormControls'
 import { Modal } from '../components/ui/Modal'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
-import { api, TASK_TYPES, type FollowUpSequenceDto, type FollowUpSequenceStepDto } from '../lib/api'
+import { api, TASK_TYPES, type FollowUpEnrollmentDto, type FollowUpSequenceDto, type FollowUpSequenceStepDto } from '../lib/api'
+import { formatOperationDateTime } from '../lib/dateTime'
+import i18n from '../lib/i18n'
 import './FollowUpSequencesWorkspace.css'
 
 const SEQUENCE_TASK_TYPES = TASK_TYPES.filter((t) => t !== 'google_meet')
@@ -24,12 +26,17 @@ function newDraftStep(overrides?: Partial<DraftStep>): DraftStep {
   return { id: crypto.randomUUID(), delayDays: 1, action: 'message', messageTemplate: '', taskTitle: '', taskType: 'call', ...overrides }
 }
 
+type EnrollmentPanel = { sequenceId: string; enrollments: FollowUpEnrollmentDto[] | null; loading: boolean; error: boolean; total: number }
+
 export function FollowUpSequencesWorkspace() {
   const { t } = useTranslation()
   const [sequences, setSequences] = useState<FollowUpSequenceDto[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [expandedTab, setExpandedTab] = useState<'steps' | 'enrollments'>('steps')
+  const [enrollmentPanels, setEnrollmentPanels] = useState<Map<string, EnrollmentPanel>>(new Map())
+  const [stoppingEnrollmentId, setStoppingEnrollmentId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -47,6 +54,34 @@ export function FollowUpSequencesWorkspace() {
   }
 
   useEffect(() => { load() }, [])
+
+  const loadEnrollments = async (sequenceId: string) => {
+    setEnrollmentPanels((prev) => { const next = new Map(prev); next.set(sequenceId, { sequenceId, enrollments: null, loading: true, error: false, total: 0 }); return next })
+    try {
+      const result = await api.followUps.listEnrollments({ sequenceId, limit: 25, offset: 0 })
+      setEnrollmentPanels((prev) => { const next = new Map(prev); next.set(sequenceId, { sequenceId, enrollments: result.data, loading: false, error: false, total: result.pagination.total }); return next })
+    } catch {
+      setEnrollmentPanels((prev) => { const next = new Map(prev); next.set(sequenceId, { sequenceId, enrollments: null, loading: false, error: true, total: 0 }); return next })
+    }
+  }
+  const switchToEnrollments = (sequenceId: string) => {
+    setExpandedTab('enrollments')
+    if (!enrollmentPanels.has(sequenceId)) void loadEnrollments(sequenceId)
+  }
+  const stopEnrollment = async (enrollmentId: string, sequenceId: string) => {
+    setStoppingEnrollmentId(enrollmentId)
+    try {
+      await api.followUps.stopEnrollment(enrollmentId)
+      setEnrollmentPanels((prev) => {
+        const panel = prev.get(sequenceId)
+        if (!panel) return prev
+        const next = new Map(prev)
+        next.set(sequenceId, { ...panel, enrollments: panel.enrollments?.map((e) => e.id === enrollmentId ? { ...e, status: 'stopped' as const } : e) ?? null, total: panel.total })
+        return next
+      })
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('followUpSequences.stopEnrollmentFailed')) }
+    finally { setStoppingEnrollmentId(null) }
+  }
 
   const openCreate = () => { setName(''); setSteps([newDraftStep()]); setCreateOpen(true) }
 
@@ -109,7 +144,7 @@ export function FollowUpSequencesWorkspace() {
             {sequences.map((seq) => (
               <li key={seq.id} className="fus-item">
                 <div className="fus-item-header">
-                  <button type="button" className="fus-item-toggle" onClick={() => setExpandedId((id) => id === seq.id ? null : seq.id)} aria-expanded={expandedId === seq.id}>
+                  <button type="button" className="fus-item-toggle" onClick={() => { const next = expandedId === seq.id ? null : seq.id; setExpandedId(next); if (next) setExpandedTab('steps') }} aria-expanded={expandedId === seq.id}>
                     {expandedId === seq.id ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
                     <strong>{seq.name}</strong>
                     <span className="fus-step-count">{t('followUpSequences.stepCount', { count: seq.steps.length })}</span>
@@ -117,19 +152,43 @@ export function FollowUpSequencesWorkspace() {
                   <Button variant="ghost" disabled={deletingId === seq.id} onClick={() => setConfirmDeleteId(seq.id)} aria-label={t('followUpSequences.delete')}><Trash2 size={14} aria-hidden="true" /></Button>
                 </div>
                 {expandedId === seq.id && (
-                  <ol className="fus-steps">
-                    {seq.steps.sort((a, b) => a.stepOrder - b.stepOrder).map((step, i) => (
-                      <li key={step.id} className="fus-step">
-                        <span className="fus-step-num">{i + 1}</span>
-                        <div>
-                          <strong>{t(`followUpSequences.actions.${step.action}`)}</strong>
-                          <small>{t('followUpSequences.afterDays', { count: step.delayDays })}</small>
-                          {step.action === 'message' && step.messageTemplate && <p className="fus-step-preview">{step.messageTemplate}</p>}
-                          {step.action === 'task' && step.taskTitle && <p className="fus-step-preview">{step.taskTitle} · {t(`taskTypes.${step.taskType}`)}</p>}
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
+                  <div className="fus-expanded">
+                    <div className="fus-tabs" role="tablist">
+                      <button type="button" role="tab" aria-selected={expandedTab === 'steps'} className={expandedTab === 'steps' ? 'is-active' : ''} onClick={() => setExpandedTab('steps')}>{t('followUpSequences.tabSteps')}</button>
+                      <button type="button" role="tab" aria-selected={expandedTab === 'enrollments'} className={expandedTab === 'enrollments' ? 'is-active' : ''} onClick={() => switchToEnrollments(seq.id)}><Users size={13} aria-hidden="true" />{t('followUpSequences.tabEnrollments')}</button>
+                    </div>
+                    {expandedTab === 'steps' && <ol className="fus-steps">
+                      {seq.steps.sort((a, b) => a.stepOrder - b.stepOrder).map((step, i) => (
+                        <li key={step.id} className="fus-step">
+                          <span className="fus-step-num">{i + 1}</span>
+                          <div>
+                            <strong>{t(`followUpSequences.actions.${step.action}`)}</strong>
+                            <small>{t('followUpSequences.afterDays', { count: step.delayDays })}</small>
+                            {step.action === 'message' && step.messageTemplate && <p className="fus-step-preview">{step.messageTemplate}</p>}
+                            {step.action === 'task' && step.taskTitle && <p className="fus-step-preview">{step.taskTitle} · {t(`taskTypes.${step.taskType}`)}</p>}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>}
+                    {expandedTab === 'enrollments' && (() => {
+                      const panel = enrollmentPanels.get(seq.id)
+                      if (!panel || panel.loading) return <WorkspaceState kind="loading" compact message={t('common.loading')} />
+                      if (panel.error) return <WorkspaceState kind="error" compact message={t('followUpSequences.enrollmentsLoadFailed')}><Button onClick={() => void loadEnrollments(seq.id)}>{t('platform.retry')}</Button></WorkspaceState>
+                      if (!panel.enrollments || panel.enrollments.length === 0) return <WorkspaceState kind="empty" compact message={t('followUpSequences.enrollmentsEmpty')} />
+                      return <ul className="fus-enrollments">
+                        {panel.enrollments.map((enrollment) => <li key={enrollment.id} className="fus-enrollment">
+                          <div className="fus-enrollment-info">
+                            <strong>{enrollment.accountName}</strong>
+                            {enrollment.contactName && <small>{enrollment.contactName}</small>}
+                            <small className={`fus-enrollment-status is-${enrollment.status}`}>{t(`followUpSequences.enrollmentStatuses.${enrollment.status}`)}</small>
+                            <small>{t('followUpSequences.enrollmentProgress', { current: enrollment.currentStep, total: enrollment.totalSteps })}{enrollment.nextStepAt ? ` · ${t('followUpSequences.enrollmentNextStep', { date: formatOperationDateTime(enrollment.nextStepAt, i18n.language, { dateStyle: 'medium' }) })}` : ''}</small>
+                          </div>
+                          {enrollment.status === 'active' && <Button type="button" variant="ghost" disabled={stoppingEnrollmentId === enrollment.id} aria-busy={stoppingEnrollmentId === enrollment.id} aria-label={t('followUpSequences.stopEnrollmentFor', { account: enrollment.accountName })} onClick={() => void stopEnrollment(enrollment.id, seq.id)}><Square size={13} aria-hidden="true" />{t('followUpSequences.stopEnrollment')}</Button>}
+                        </li>)}
+                        {panel.total > (panel.enrollments?.length ?? 0) && <li className="fus-enrollments-more"><small>{t('followUpSequences.enrollmentsMore', { count: panel.total - (panel.enrollments?.length ?? 0) })}</small></li>}
+                      </ul>
+                    })()}
+                  </div>
                 )}
               </li>
             ))}

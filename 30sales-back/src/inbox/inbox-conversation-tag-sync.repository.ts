@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { conversations, conversationTagLinks, conversationTags, messagingChannels, people } from '../db/schema';
 import { InboxConversationAccessRepository } from './inbox-conversation-access.repository';
@@ -17,6 +17,19 @@ export class InboxConversationTagSyncRepository {
       .innerJoin(conversationTags, and(eq(conversationTags.id, conversationTagLinks.tagId), eq(conversationTags.organizationId, conversationTagLinks.organizationId)))
       .where(and(eq(conversations.organizationId, organizationId), eq(conversations.id, conversationId), eq(conversations.ownerUserId, userId))).limit(1);
     return target ?? null;
+  }
+
+  async getFailedAddTagSyncs(limit = 50): Promise<Array<{ organizationId: string; conversationId: string; tagId: string; tagName: string; phone: string; instanceName: string; channelId: string; ciphertext: string; iv: string; authTag: string }>> {
+    const rows = await database
+      .select({ organizationId: conversationTagLinks.organizationId, conversationId: conversationTagLinks.conversationId, tagId: conversationTagLinks.tagId, tagName: conversationTags.name, phone: people.phone, instanceName: messagingChannels.providerChannelId, channelId: messagingChannels.id, ciphertext: messagingChannels.credentialsCiphertext, iv: messagingChannels.credentialsIv, authTag: messagingChannels.credentialsAuthTag })
+      .from(conversationTagLinks)
+      .innerJoin(conversations, and(eq(conversations.id, conversationTagLinks.conversationId), eq(conversations.organizationId, conversationTagLinks.organizationId)))
+      .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+      .innerJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
+      .innerJoin(conversationTags, and(eq(conversationTags.id, conversationTagLinks.tagId), eq(conversationTags.organizationId, conversationTagLinks.organizationId)))
+      .where(and(eq(conversationTagLinks.providerSyncState, 'failed'), eq(conversations.provider, 'evolution'), isNotNull(people.phone), isNotNull(messagingChannels.credentialsCiphertext)))
+      .limit(limit);
+    return rows.filter((r): r is typeof r & { phone: string; ciphertext: string; iv: string; authTag: string } => r.phone !== null && r.ciphertext !== null && r.iv !== null && r.authTag !== null);
   }
 
   async setEvolutionTagProviderState(organizationId: string, conversationId: string, tagId: string, state: 'provider_accepted' | 'failed', providerLabelId: string | null): Promise<void> {

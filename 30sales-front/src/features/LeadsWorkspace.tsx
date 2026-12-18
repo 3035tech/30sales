@@ -4,7 +4,7 @@ import { Tabs } from '../components/ui/TabList'
 import { Button, CheckboxField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { PhoneField } from '../components/ui/PhoneField'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Bot, Check, ChevronLeft, ChevronRight, MessageCirclePlus, MessageSquareText, Plus, RefreshCw, Search, Sparkles, Star, Trash2, Users, X } from 'lucide-react'
+import { Bot, Check, ChevronLeft, ChevronRight, MessageCirclePlus, MessageSquareText, Plus, RefreshCw, Repeat2, Search, Sparkles, Star, Trash2, Users, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { DataTable, type DataTableColumn } from '../components/ui/DataTable'
@@ -15,7 +15,7 @@ import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAle
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import { formatOperationDateTime } from '../lib/dateTime'
-import { ACCOUNT_SEGMENT_FILTER, api, ApiError, CONTACT_OUTREACH_BASIS, CONTACT_OUTREACH_BASIS_VALUES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISION_VALUES, LEAD_SOURCE_VALUES, SDR_READINESS_BLOCKER, SDR_PREVIEW_PAGE_SIZE, parseLeadStatus, type AccountSegmentDto, type BrazilianCityDto, type BrazilianStateDto, type BusinessLineDto, type ChannelDto, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type LeadAssigneeDto, type LeadContactDto, type LeadDto, type LeadDuplicateCandidateDto, type LeadSortBy, type LeadStatus, type QualificationFactDto, type QualificationFactPageDto, type QualificationSuggestionDto, type SdrPreviewChannelDto, type SdrPreviewDto, type SdrReadinessDto } from '../lib/api'
+import { ACCOUNT_SEGMENT_FILTER, api, ApiError, CONTACT_OUTREACH_BASIS, CONTACT_OUTREACH_BASIS_VALUES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISION_VALUES, LEAD_SOURCE_VALUES, SDR_READINESS_BLOCKER, SDR_PREVIEW_PAGE_SIZE, parseLeadStatus, type AccountSegmentDto, type BrazilianCityDto, type BrazilianStateDto, type BusinessLineDto, type ChannelDto, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type FollowUpSequenceDto, type LeadAssigneeDto, type LeadContactDto, type LeadDto, type LeadDuplicateCandidateDto, type LeadSortBy, type LeadStatus, type QualificationFactDto, type QualificationFactPageDto, type QualificationSuggestionDto, type SdrPreviewChannelDto, type SdrPreviewDto, type SdrReadinessDto } from '../lib/api'
 import { ACCOUNT_MARKET_FILTER, ACCOUNT_MARKET_SEGMENTS } from '../lib/accountConstants'
 import { LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_KEYS, LEAD_QUALIFICATION_FACT_LIMITS, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE, LEAD_QUALIFICATION_FACT_STATES, LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE } from '../lib/leadQualificationConstants'
 import { PAGINATION_MINIMUM_PAGE_COUNT, PAGINATION_OFFSET_START } from '../lib/paginationConstants'
@@ -161,6 +161,12 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
   const [sdrPreviewLoading, setSdrPreviewLoading] = useState(false)
   const [sdrPreviewError, setSdrPreviewError] = useState(false)
   const [contactForm, setContactForm] = useState<CreateLeadContactInput>({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' })
+  const [enrollLead, setEnrollLead] = useState<LeadDto | null>(null)
+  const [enrollSequences, setEnrollSequences] = useState<FollowUpSequenceDto[]>([])
+  const [enrollSequenceId, setEnrollSequenceId] = useState('')
+  const [enrollLoading, setEnrollLoading] = useState(false)
+  const [enrollSaving, setEnrollSaving] = useState(false)
+  const [enrollError, setEnrollError] = useState('')
   const studentRangeInvalid = studentCountMin !== null && studentCountMax !== null && studentCountMin > studentCountMax
   const isMySdrQueue = Boolean(currentUserId && assigneeFilter === currentUserId && statusFilter === 'queued' && sortBy === 'nextActionAt' && sortDirection === 'asc')
   const isAllLeadsQueue = !assigneeFilter && !statusFilter
@@ -661,6 +667,23 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
     finally { setOutreachSavingContactId(null) }
   }
 
+  const openEnrollModal = async (lead: LeadDto) => {
+    setEnrollLead(lead); setEnrollSequences([]); setEnrollSequenceId(''); setEnrollError(''); setEnrollLoading(true)
+    try { setEnrollSequences(await api.followUps.listSequences()) }
+    catch { setEnrollError(t('followUpSequences.enrollLoadFailed')) }
+    finally { setEnrollLoading(false) }
+  }
+  const submitEnrollment = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!enrollLead || !enrollSequenceId) return
+    setEnrollSaving(true); setEnrollError('')
+    try {
+      await api.followUps.enrollLead({ sequenceId: enrollSequenceId, leadId: enrollLead.id })
+      setEnrollLead(null)
+    } catch { setEnrollError(t('followUpSequences.enrollFailed')) }
+    finally { setEnrollSaving(false) }
+  }
+
   const columns: DataTableColumn<LeadDto, LeadSortBy>[] = [
     { id: 'accountName', label: t('accounts.columns.account'), className: 'lead-account-column', render: (lead) => <><strong>{lead.accountName}</strong><small className="lead-account-profile">{lead.accountMarketSegment ? t(`accountProfileFields.marketSegments.${lead.accountMarketSegment}`) : t('accountProfileFields.unclassifiedMarketSegment')}{lead.accountStudentCount !== null && <span>{t('accountProfileFields.studentsShort', { count: new Intl.NumberFormat(i18n.language).format(lead.accountStudentCount) })}</span>}</small></> },
     { id: 'contactName', label: t('leads.contactName'), className: 'lead-contact-column', render: (lead) => <span className="lead-contact-name">{lead.contactName?.trim() || t('leadContacts.noPrimary')}</span> },
@@ -669,7 +692,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
     { id: 'status', label: t('common.status'), render: (lead) => <span className={`lead-status-value status-${lead.status}`}>{t(`leadStatuses.${lead.status}`)}</span> },
     { id: 'assignedTo', label: t('leadAssignment.assignee'), render: (lead) => <span className="lead-assignee-value">{lead.assignedToName ?? t('leadAssignment.unassigned')}</span> },
     { id: 'nextActionAt', label: t('leads.nextAction'), className: 'lead-next-action-column', render: (lead) => { const overdue = Boolean(lead.nextActionAt && new Date(lead.nextActionAt).getTime() < Date.now()); return lead.nextActionAt ? <span className={`lead-next-action${overdue ? ' is-overdue' : ''}`}><strong>{lead.nextActionTitle ?? t('leads.scheduledAction')}</strong><small className={overdue ? 'is-overdue' : ''}>{overdue ? `${t('leads.overdueAction')} · ` : ''}{formatOperationDateTime(lead.nextActionAt, i18n.language, { dateStyle: 'medium' })}</small></span> : <span className="lead-next-action is-missing">{t('leads.noNextAction')}</span> } },
-    { id: 'createdAt', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'lead-actions-column', render: (lead) => { const phoneDigits = lead.phone?.replace(/\D/g, '') ?? ''; const hasUsablePhone = phoneDigits.length >= 8 && phoneDigits.length <= 15 && phoneDigits[0] !== '0'; const sending = sendingFirstMessageLeadId === lead.id; return <div className="lead-row-actions"><IconButton className="lead-start-conversation" disabled={sending} aria-busy={sending} label={t('leads.startConversationFor', { company: lead.accountName })} onClick={() => void openStartConversation(lead)}><WhatsAppMark /></IconButton>{hasUsablePhone && <IconButton label={t('leads.openInboxFor', { company: lead.accountName, phone: lead.phone ?? '' })} onClick={() => onSearchInbox(lead.phone ?? '')}><MessageSquareText size={15} /></IconButton>}<IconButton label={t('leadContacts.manage')} onClick={() => void openContacts(lead)}><Users size={15} /></IconButton><IconButton label={t('sdrReadiness.reviewFor', { company: lead.accountName })} onClick={() => void reviewSdrReadiness(lead)}><Bot size={15} /></IconButton>{isPlatformAdmin && <IconButton label={t('leads.deleteAction', { company: lead.accountName })} onClick={() => setLeadToDelete(lead)}><Trash2 size={15} /></IconButton>}</div> } },
+    { id: 'createdAt', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'lead-actions-column', render: (lead) => { const phoneDigits = lead.phone?.replace(/\D/g, '') ?? ''; const hasUsablePhone = phoneDigits.length >= 8 && phoneDigits.length <= 15 && phoneDigits[0] !== '0'; const sending = sendingFirstMessageLeadId === lead.id; return <div className="lead-row-actions"><IconButton className="lead-start-conversation" disabled={sending} aria-busy={sending} label={t('leads.startConversationFor', { company: lead.accountName })} onClick={() => void openStartConversation(lead)}><WhatsAppMark /></IconButton>{hasUsablePhone && <IconButton label={t('leads.openInboxFor', { company: lead.accountName, phone: lead.phone ?? '' })} onClick={() => onSearchInbox(lead.phone ?? '')}><MessageSquareText size={15} /></IconButton>}<IconButton label={t('leadContacts.manage')} onClick={() => void openContacts(lead)}><Users size={15} /></IconButton><IconButton label={t('sdrReadiness.reviewFor', { company: lead.accountName })} onClick={() => void reviewSdrReadiness(lead)}><Bot size={15} /></IconButton><IconButton label={t('followUpSequences.enrollFor', { company: lead.accountName })} onClick={() => void openEnrollModal(lead)}><Repeat2 size={15} /></IconButton>{isPlatformAdmin && <IconButton label={t('leads.deleteAction', { company: lead.accountName })} onClick={() => setLeadToDelete(lead)}><Trash2 size={15} /></IconButton>}</div> } },
   ]
 
   const filters = <>
@@ -844,6 +867,13 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
         </>}
         <p className="form-hint">{t('sdrReadiness.noSend')}</p>
       </div>}
+    </Modal>
+    <Modal open={enrollLead !== null} onOpenChange={(open) => { if (!open && !enrollSaving) { setEnrollLead(null); setEnrollError('') } }} title={t('followUpSequences.enrollTitle')} description={t('followUpSequences.enrollDescription')} closeLabel={t('common.close')} className="lead-enroll-modal">
+      {enrollLoading ? <WorkspaceState kind="loading" compact message={t('followUpSequences.enrollLoading')} /> : <form onSubmit={(event) => void submitEnrollment(event)}>
+        {enrollSequences.filter((s) => s.isActive).length === 0 && !enrollLoading ? <WorkspaceState kind="empty" compact message={t('followUpSequences.enrollEmpty')} /> : <label>{t('followUpSequences.enrollSequenceLabel')}<SelectField value={enrollSequenceId} onChange={(event) => setEnrollSequenceId(event.target.value)} required><option value="">{t('followUpSequences.enrollChooseSequence')}</option>{enrollSequences.filter((s) => s.isActive).map((seq) => <option key={seq.id} value={seq.id}>{seq.name}</option>)}</SelectField></label>}
+        {enrollError && <p className="form-error" role="alert">{enrollError}</p>}
+        {enrollSequences.length > 0 && <Button type="submit" variant="primary" disabled={!enrollSequenceId || enrollSaving} aria-busy={enrollSaving}>{enrollSaving ? t('common.saving') : t('followUpSequences.enrollConfirm')}</Button>}
+      </form>}
     </Modal>
     {error && leads.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
     <div className="lead-list-panel">

@@ -103,6 +103,10 @@ export class InboxConversationRepository {
     return this.tagSyncRepo.getEvolutionTagSyncTarget(organizationId, conversationId, tagId, userId, isPlatformOrganizationContext);
   }
 
+  getFailedAddTagSyncs(limit?: number) {
+    return this.tagSyncRepo.getFailedAddTagSyncs(limit);
+  }
+
   setEvolutionTagProviderState(organizationId: string, conversationId: string, tagId: string, state: 'provider_accepted' | 'failed', providerLabelId: string | null): Promise<void> {
     return this.tagSyncRepo.setEvolutionTagProviderState(organizationId, conversationId, tagId, state, providerLabelId);
   }

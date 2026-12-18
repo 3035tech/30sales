@@ -1,6 +1,6 @@
 import { request, requestBlob } from '../request';
 import { z } from 'zod';
-import { type ActivityType, type OpportunityStage, type ProposalEditorNode, activitySchema, opportunityAssigneeSchema, opportunityAttachmentSchema, opportunityCommitmentSchema, opportunityConversationContextSchema, opportunityHistorySchema, opportunityTimelineTaskSchema, opportunityPageSchema, opportunityPipelineSummarySchema, opportunityProposalSchema, opportunityProposalTemplateSchema, opportunitySchema, pipelineStagesSchema, pipelinesSchema } from '../contracts';
+import { type ActivityType, type OpportunityStage, type ProposalEditorNode, activitySchema, opportunityAssigneeSchema, opportunityAttachmentSchema, opportunityCommitmentSchema, opportunityConversationContextSchema, opportunityHandoffSchema, opportunityHistorySchema, opportunityTimelineTaskSchema, opportunityPageSchema, opportunityPipelineSummarySchema, opportunityProposalSchema, opportunityProposalTemplateSchema, opportunitySchema, pipelineStagesSchema, pipelinesSchema } from '../contracts';
 import { buildQueryString } from '../buildQueryString';
 
 
@@ -36,6 +36,7 @@ export const opportunitiesApi = {
     timelineTasks: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/timeline-tasks`, z.array(opportunityTimelineTaskSchema)),
     conversationContexts: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/conversation-contexts`, z.array(opportunityConversationContextSchema)),
     inboxConversations: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/inbox-conversations`, z.array(z.object({ id: z.string().uuid(), displayName: z.string().nullable(), provider: z.string() }).strict())),
+    handoffs: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/handoffs`, z.array(opportunityHandoffSchema)),
     commitments: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/commitments`, z.array(opportunityCommitmentSchema)),
     activities: {
       list: (id: string) => request(`/api/v1/opportunities/${encodeURIComponent(id)}/activities`, z.array(activitySchema)),

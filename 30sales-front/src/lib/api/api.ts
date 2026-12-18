@@ -69,6 +69,7 @@ export const api = {
   opportunities: lazyDomain(() => import('./domains/opportunities').then((module) => module.opportunitiesApi)),
   reports: lazyDomain(() => import('./domains/reports').then((module) => module.reportsApi)),
   ...lazyIdentityDomains(),
+  followUps: lazyDomain(() => import('./domains/followUps').then((module) => module.followUpsApi)),
   platform: lazyDomain(() => import('./domains/platform').then((module) => module.platformApi)),
   businessLines: lazyDomain(() => import('./domains/businessLines').then((module) => module.businessLinesApi)),
   locations: lazyDomain(() => import('./domains/locations').then((module) => module.locationsApi)),

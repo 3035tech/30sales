@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { database } from '../db';
-import { agentSettings, assistantProfiles, auditEvents, businessLines, conversations, messages, messagingChannels } from '../db/schema';
+import { accounts, activities, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversations, messages, messagingChannels, opportunities, opportunityConversationContexts, people, pipelines } from '../db/schema';
+import { member } from '../db/auth-schema';
 import { AssistantProfileDto, assistantProfileDirectionSchema, assistantProfileTypeSchema, assistantOutreachModeSchema, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsRepositoryDto } from './agents.dto';
 import { ASSISTANT_AGENT_TYPE, ASSISTANT_CONTEXT_MAX_MESSAGES, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_MANUAL_ACTION } from './agents.constants';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from './assistant-runtime.constants';
@@ -158,6 +159,48 @@ export class AgentsRepository {
       .where(and(eq(agentSettings.organizationId, organizationId), eq(agentSettings.agentKey, 'assistant'), isNull(agentSettings.businessLineId))).limit(1);
     const effective = settings ?? globalSettings;
     return new AssistantSettingsDto(effective?.enabled ?? false, effective?.model ?? 'claude-haiku-5-5', effective?.transcribeAudio ?? false, effective?.systemPrompt ?? '', effective?.updatedAt.toISOString() ?? null, false, false, businessLineId, line?.name ?? null, !settings);
+  }
+
+  private opportunityLineMembershipCondition(organizationId: string, userId: string): SQL {
+    return exists(database.select({ id: businessLineMembers.businessLineId }).from(businessLineMembers)
+      .innerJoin(member, and(eq(member.id, businessLineMembers.memberId), eq(member.organizationId, businessLineMembers.organizationId)))
+      .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
+      .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId), eq(pipelines.businessLineId, businessLineMembers.businessLineId)))
+      .where(and(eq(businessLineMembers.organizationId, organizationId), eq(member.userId, userId), eq(businessLines.status, 'active'))));
+  }
+
+  async loadOpportunityBriefingData(organizationId: string, opportunityId: string, userId: string, canManageAll: boolean, canViewBusinessLine: boolean): Promise<{ opportunityName: string | null; accountName: string | null; contactName: string | null; stage: string; amount: string | null; currency: string | null; estimatedCloseDate: string | null; nextAction: string | null; nextActionAt: Date | null; activities: Array<{ type: string; subject: string | null; details: string | null; result: string | null; occurredAt: Date }>; contexts: Array<{ summary: string | null; confirmedFacts: string[]; unknowns: string[]; capturedAt: Date }>; model: string } | null> {
+    const accessCondition = canManageAll || canViewBusinessLine ? undefined : this.opportunityLineMembershipCondition(organizationId, userId);
+    const [row] = await database.select({
+      opportunityName: opportunities.name,
+      stage: opportunities.stage,
+      amount: opportunities.amount,
+      currency: opportunities.currency,
+      estimatedCloseDate: opportunities.estimatedCloseDate,
+      nextAction: opportunities.nextAction,
+      nextActionAt: opportunities.nextActionAt,
+      accountName: accounts.name,
+      contactName: people.name,
+    }).from(opportunities)
+      .leftJoin(accounts, and(eq(accounts.id, opportunities.accountId), eq(accounts.organizationId, opportunities.organizationId)))
+      .leftJoin(people, and(eq(people.id, opportunities.primaryPersonId), eq(people.organizationId, opportunities.organizationId)))
+      .where(and(eq(opportunities.id, opportunityId), eq(opportunities.organizationId, organizationId), accessCondition))
+      .limit(1);
+    if (!row) return null;
+    const recentActivities = await database.select({ type: activities.type, subject: activities.subject, details: activities.details, result: activities.result, occurredAt: activities.occurredAt })
+      .from(activities).where(and(eq(activities.organizationId, organizationId), eq(activities.opportunityId, opportunityId)))
+      .orderBy(desc(activities.occurredAt)).limit(10);
+    const contexts = await database.select({ summary: opportunityConversationContexts.summary, confirmedFacts: opportunityConversationContexts.confirmedFacts, unknowns: opportunityConversationContexts.unknowns, capturedAt: opportunityConversationContexts.capturedAt })
+      .from(opportunityConversationContexts).where(and(eq(opportunityConversationContexts.organizationId, organizationId), eq(opportunityConversationContexts.opportunityId, opportunityId)))
+      .orderBy(desc(opportunityConversationContexts.capturedAt)).limit(5);
+    const [settings] = await database.select({ model: agentSettings.model }).from(agentSettings)
+      .where(and(eq(agentSettings.organizationId, organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
+    return { opportunityName: row.opportunityName, accountName: row.accountName, contactName: row.contactName, stage: row.stage, amount: row.amount, currency: row.currency, estimatedCloseDate: row.estimatedCloseDate, nextAction: row.nextAction, nextActionAt: row.nextActionAt, activities: recentActivities, contexts: contexts.map((c) => ({ summary: c.summary, confirmedFacts: c.confirmedFacts as string[], unknowns: c.unknowns as string[], capturedAt: c.capturedAt })), model: settings?.model ?? DEFAULT_MANUAL_ASSIST_MODEL };
+  }
+
+  async recordOpportunityBriefing(input: { organizationId: string; opportunityId: string; actorUserId: string; correlationId: string | null; model: string; usageInputTokens: number | null; usageOutputTokens: number | null }): Promise<void> {
+    const estimatedCostUsd = input.usageInputTokens !== null && input.usageOutputTokens !== null ? estimateAssistantTokenCostUsd(input.model, input.usageInputTokens, input.usageOutputTokens) : null;
+    await database.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: ASSISTANT_MANUAL_ACTION.opportunityBriefed, entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, afterState: { model: input.model, usageInputTokens: input.usageInputTokens, usageOutputTokens: input.usageOutputTokens, estimatedCostUsd, pricingVersion: ASSISTANT_PRICING_VERSION } });
   }
 
   async saveAssistantSettings(input: AssistantSettingsRepositoryDto): Promise<AssistantSettingsDto | null> {

@@ -20,6 +20,9 @@ export const notificationTitleKeys: Record<UserNotificationDto['notificationType
   assistant_openai_quota_exhausted: 'systemNotifications.assistantOpenAiQuotaExhausted',
   assistant_anthropic_quota_exhausted: 'systemNotifications.assistantAnthropicQuotaExhausted',
   conversation_response_sla_overdue: 'systemNotifications.responseSlaOverdue',
+  lead_no_response_10d: 'systemNotifications.leadNoResponse10d',
+  opportunity_no_activity_14d: 'systemNotifications.opportunityNoActivity14d',
+  opportunity_stage_stale_21d: 'systemNotifications.opportunityStageStale21d',
 }
 const errorNotificationTypes = new Set<UserNotificationDto['notificationType']>([
   USER_NOTIFICATION_TYPE.messageDeliveryFailed,

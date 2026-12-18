@@ -1,5 +1,5 @@
 import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
+import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { env } from '../config/env';
 import { TenantAccessService } from '../common/tenant-access.service';
@@ -214,6 +214,49 @@ export class AgentsService {
     }
     await this.repository.recordConversationConsultation({ organizationId: context.organizationId, conversationId, actorUserId: context.userId, correlationId: request.correlationId, mode: input.mode, model: assistant.model, usageInputTokens, usageOutputTokens });
     return { answerText, summary, confirmedFacts, factEvidence, unknowns, nextStep };
+  }
+
+  async generateOpportunityBriefing(request: ApiRequestDto, opportunityId: string): Promise<{ briefingText: string }> {
+    const context = await this.tenantAccess.require(request, 'read', 'pipeline');
+    const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES) || context.isPlatformOrganizationContext;
+    const canViewBusinessLine = hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES);
+    if (!canManageAll && !canViewBusinessLine) throw new ForbiddenException({ code: 'PIPELINE_ACCESS_REQUIRED', message: 'Only closers and managers can generate an opportunity briefing.' });
+    const data = await this.repository.loadOpportunityBriefingData(context.organizationId, opportunityId, context.userId, canManageAll, canViewBusinessLine);
+    if (!data) throw new NotFoundException({ code: 'OPPORTUNITY_NOT_FOUND', message: 'The opportunity was not found.' });
+    const lines: string[] = [];
+    lines.push(`Oportunidade: ${data.opportunityName ?? 'Sem nome'}`);
+    if (data.accountName) lines.push(`Empresa: ${data.accountName}`);
+    if (data.contactName) lines.push(`Contato: ${data.contactName}`);
+    lines.push(`Etapa: ${data.stage}`);
+    if (data.amount !== null) lines.push(`Valor: ${data.amount}${data.currency ? ` ${data.currency}` : ''}`);
+    if (data.estimatedCloseDate) lines.push(`Previsão de fechamento: ${data.estimatedCloseDate}`);
+    if (data.nextAction) lines.push(`Próxima ação: ${data.nextAction}${data.nextActionAt ? ` (prazo: ${data.nextActionAt.toISOString().slice(0, 10)})` : ''}`);
+    if (data.activities.length) {
+      lines.push('');
+      lines.push(`Atividades recentes (${data.activities.length}):`);
+      for (const activity of data.activities) {
+        const parts = [`- [${activity.occurredAt.toISOString().slice(0, 10)}] ${activity.type}`];
+        if (activity.subject) parts.push(activity.subject);
+        if (activity.result) parts.push(`Resultado: ${activity.result}`);
+        if (activity.details) parts.push(`Notas: ${activity.details.slice(0, 300)}`);
+        lines.push(parts.join(' | '));
+      }
+    }
+    if (data.contexts.length) {
+      lines.push('');
+      lines.push('Contexto das conversas:');
+      for (const ctx of data.contexts) {
+        if (ctx.summary) lines.push(`Resumo: ${ctx.summary}`);
+        if (ctx.confirmedFacts.length) lines.push(`Fatos confirmados: ${ctx.confirmedFacts.join('; ')}`);
+        if (ctx.unknowns.length) lines.push(`Pontos em aberto: ${ctx.unknowns.join('; ')}`);
+      }
+    }
+    const systemPrompt = 'Você é um assistente de vendas especializado em análise de oportunidades comerciais. Gere um briefing conciso e acionável em português brasileiro com exatamente 4 seções numeradas:\n\n1. O que foi feito — Resuma as atividades, interações e marcos relevantes.\n2. Sinais de timing e orçamento — Identifique indicativos de urgência, prazo de decisão ou restrições financeiras.\n3. Risco principal — Aponte o maior obstáculo ou ameaça ao fechamento.\n4. Próxima ação recomendada — Sugira a ação mais importante e específica para avançar o negócio.\n\nUse apenas informações presentes nos dados fornecidos. Se uma seção não tiver dados suficientes, escreva "Dados insuficientes". Seja direto e objetivo.';
+    const execution = await this.generateModelResult(request, 'opportunity_briefing', () => this.model.generateReply({ model: data.model, systemPrompt, messages: [{ role: 'user', content: lines.join('\n') }] }));
+    const briefingText = execution.result.replyText.trim();
+    if (!briefingText) throw new ConflictException({ code: 'ASSISTANT_BRIEFING_EMPTY', message: 'The assistant could not prepare a briefing.' });
+    await this.repository.recordOpportunityBriefing({ organizationId: context.organizationId, opportunityId, actorUserId: context.userId, correlationId: request.correlationId, model: data.model, usageInputTokens: execution.usageInputTokens, usageOutputTokens: execution.usageOutputTokens });
+    return { briefingText };
   }
 
   async listAssistantProfiles(request: ApiRequestDto, businessLineId?: string): Promise<AssistantProfileDto[]> {

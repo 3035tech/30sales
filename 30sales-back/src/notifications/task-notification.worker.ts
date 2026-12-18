@@ -39,6 +39,11 @@ export class TaskNotificationWorker implements OnModuleInit, OnModuleDestroy {
       } catch (error: unknown) {
         this.logger.error(JSON.stringify({ event: 'response_sla_polling_failed', ...safeErrorDiagnostics(error) }));
       }
+      try {
+        await this.repository.processRiskAlertNotifications();
+      } catch (error: unknown) {
+        this.logger.error(JSON.stringify({ event: 'risk_alert_polling_failed', ...safeErrorDiagnostics(error) }));
+      }
     } finally {
       this.processing = false;
     }

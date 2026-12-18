@@ -24,6 +24,9 @@ export class AgentsController {
 
   @Post('conversations/:id/assist')
   assistConversation(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(z.string().uuid())) conversationId: string, @Body(new ZodValidationPipe(assistConversationSchema)) input: AssistConversationInputDto) { return this.agentsService.assistConversation(request, conversationId, input); }
+
+  @Post('opportunities/:id/briefing')
+  generateOpportunityBriefing(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(z.string().uuid())) opportunityId: string) { return this.agentsService.generateOpportunityBriefing(request, opportunityId); }
 }
 
 const profileIdSchema = z.string().uuid();

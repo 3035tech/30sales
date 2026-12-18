@@ -29,11 +29,8 @@
 
 ## Tier 1 — Alto impacto, baixo esforço
 
-### 1 · Templates de Mensagem no Inbox
-**Perfil:** SDR / BDR  
-**Problema:** cada mensagem digitada do zero; personalizações feitas à mão; mesmo texto repetido 20–50x por dia.  
-**Proposta:** biblioteca de templates por business line. No composer do Inbox, botão `/` abre busca por template. Variáveis `{{nome}}` `{{empresa}}` `{{produto}}` preenchidas automaticamente ou com campo de confirmação antes do envio. Templates pessoais + compartilhados por time.  
-**Impacto:** SDR recupera 1–2 horas/dia; consistência de mensagem aumenta taxa de resposta.
+### ~~1 · Templates de Mensagem no Inbox~~
+✅ Implementado como "Respostas Rápidas" (Reply Snippets): botão `/` no composer abre lista por business line; CRUD completo; variáveis `{{nome}}` / `{{empresa}}`; categorias (geral, qualificação, precificação, agendamento, follow-up). `useReplySnippets` hook em `inbox/useReplySnippets.ts`, API em `GET/POST/PATCH/DELETE /api/v1/conversations/reply-snippets`.
 
 ---
 

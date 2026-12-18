@@ -1138,7 +1138,7 @@ export const userNotifications = pgTable('user_notifications', {
   unique('user_notifications_org_user_idempotency_unique').on(table.organizationId, table.recipientUserId, table.idempotencyKey),
   index('user_notifications_org_user_read_time_idx').on(table.organizationId, table.recipientUserId, table.readAt, table.createdAt),
   check('user_notifications_target_check', sql`num_nonnulls(${table.closerEventId}, ${table.conversationId}, ${table.taskId}, ${table.handoffId}, ${table.opportunityId}, ${table.channelId}) = 1`),
-  check('user_notifications_type_check', sql`${table.notificationType} in ('closer_event_sla_overdue', 'closer_event_sla_escalated', 'conversation_response_sla_overdue', 'inbox_new_message', 'handoff_requested', 'task_overdue', 'task_reminder_1h', 'task_reminder_30m', 'task_reminder_1m', 'handoff_accepted', 'handoff_returned', 'conversation_assigned', 'opportunity_assigned', 'channel_disconnected', 'message_delivery_failed', 'media_download_failed', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted')`),
+  check('user_notifications_type_check', sql`${table.notificationType} in ('closer_event_sla_overdue', 'closer_event_sla_escalated', 'conversation_response_sla_overdue', 'inbox_new_message', 'handoff_requested', 'task_overdue', 'task_reminder_1h', 'task_reminder_30m', 'task_reminder_1m', 'handoff_accepted', 'handoff_returned', 'conversation_assigned', 'opportunity_assigned', 'channel_disconnected', 'message_delivery_failed', 'media_download_failed', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted', 'lead_no_response_10d', 'opportunity_no_activity_14d', 'opportunity_stage_stale_21d')`),
 ]);
 
 export const inboxEvents = pgTable('inbox_events', {
@@ -1379,4 +1379,63 @@ export const platformAuditEvents = pgTable('platform_audit_events', {
 }, (table) => [
   index('platform_audit_events_entity_time_idx').on(table.entityType, table.entityId, table.occurredAt),
   index('platform_audit_events_actor_time_idx').on(table.actorUserId, table.occurredAt),
+]);
+
+export const followUpSequences = pgTable('follow_up_sequences', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  businessLineId: uuid('business_line_id'),
+  name: text('name').notNull(),
+  createdByUserId: uuid('created_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('follow_up_sequences_id_organization_unique').on(table.id, table.organizationId),
+  check('follow_up_sequences_name_length_check', sql`length(trim(${table.name})) between 2 and 100`),
+  index('follow_up_sequences_org_active_idx').on(table.organizationId, table.isActive),
+]);
+
+export const followUpSequenceSteps = pgTable('follow_up_sequence_steps', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  sequenceId: uuid('sequence_id').notNull(),
+  stepOrder: integer('step_order').notNull(),
+  delayDays: integer('delay_days').default(1).notNull(),
+  action: text('action').default('message').notNull(),
+  messageTemplate: text('message_template'),
+  taskTitle: text('task_title'),
+  taskType: text('task_type').default('call').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'follow_up_sequence_steps_sequence_tenant_fk', columns: [table.sequenceId, table.organizationId], foreignColumns: [followUpSequences.id, followUpSequences.organizationId] }).onDelete('cascade'),
+  uniqueIndex('follow_up_sequence_steps_sequence_order_unique').on(table.sequenceId, table.stepOrder),
+  check('follow_up_sequence_steps_action_check', sql`${table.action} in ('message', 'task')`),
+  check('follow_up_sequence_steps_delay_check', sql`${table.delayDays} >= 1 and ${table.delayDays} <= 365`),
+  check('follow_up_sequence_steps_content_check', sql`(${table.action} = 'message' and ${table.messageTemplate} is not null) or (${table.action} = 'task' and ${table.taskTitle} is not null)`),
+]);
+
+export const followUpEnrollments = pgTable('follow_up_enrollments', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  sequenceId: uuid('sequence_id').notNull(),
+  leadId: uuid('lead_id').notNull(),
+  conversationId: uuid('conversation_id'),
+  channelId: uuid('channel_id'),
+  enrolledByUserId: uuid('enrolled_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
+  status: text('status').default('active').notNull(),
+  currentStep: integer('current_step').default(1).notNull(),
+  nextStepAt: timestamp('next_step_at', { withTimezone: true }),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'follow_up_enrollments_sequence_tenant_fk', columns: [table.sequenceId, table.organizationId], foreignColumns: [followUpSequences.id, followUpSequences.organizationId] }).onDelete('cascade'),
+  foreignKey({ name: 'follow_up_enrollments_lead_tenant_fk', columns: [table.leadId, table.organizationId], foreignColumns: [leads.id, leads.organizationId] }).onDelete('cascade'),
+  foreignKey({ name: 'follow_up_enrollments_conversation_tenant_fk', columns: [table.conversationId, table.organizationId], foreignColumns: [conversations.id, conversations.organizationId] }).onDelete('set null'),
+  foreignKey({ name: 'follow_up_enrollments_channel_tenant_fk', columns: [table.channelId, table.organizationId], foreignColumns: [messagingChannels.id, messagingChannels.organizationId] }).onDelete('set null'),
+  check('follow_up_enrollments_status_check', sql`${table.status} in ('active', 'paused', 'completed', 'stopped')`),
+  uniqueIndex('follow_up_enrollments_active_lead_sequence_unique').on(table.organizationId, table.sequenceId, table.leadId).where(sql`${table.status} = 'active'`),
+  index('follow_up_enrollments_org_status_next_idx').on(table.organizationId, table.status, table.nextStepAt),
+  index('follow_up_enrollments_org_lead_idx').on(table.organizationId, table.leadId),
 ]);

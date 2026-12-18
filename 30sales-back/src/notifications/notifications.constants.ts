@@ -17,6 +17,9 @@ export const USER_NOTIFICATION_TYPE = {
   assistantOpenAiQuotaExhausted: 'assistant_openai_quota_exhausted',
   assistantAnthropicQuotaExhausted: 'assistant_anthropic_quota_exhausted',
   conversationResponseSlaOverdue: 'conversation_response_sla_overdue',
+  leadNoResponse10d: 'lead_no_response_10d',
+  opportunityNoActivity14d: 'opportunity_no_activity_14d',
+  opportunityStageStale21d: 'opportunity_stage_stale_21d',
 } as const;
 
 export const USER_NOTIFICATION_TYPES = Object.values(USER_NOTIFICATION_TYPE);

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, LogOut, UserRound } from 'lucide-react'
+import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, LogOut, UserRound, Search, Repeat2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from './components/ui/WorkspaceState'
 import { WorkspaceErrorBoundary } from './components/ui/AppLoadErrorBoundary'
@@ -39,9 +39,11 @@ const CloserSlaSettingsWorkspace = lazy(() => import('./features/CloserSlaSettin
 const PipelineStagesWorkspace = lazy(() => import('./features/PipelineStagesWorkspace').then((module) => ({ default: module.PipelineStagesWorkspace })))
 const PlatformWorkspace = lazy(() => import('./features/PlatformWorkspace').then((module) => ({ default: module.PlatformWorkspace })))
 const BusinessLinesWorkspace = lazy(() => import('./features/BusinessLinesWorkspace').then((module) => ({ default: module.BusinessLinesWorkspace })))
+const FollowUpSequencesWorkspace = lazy(() => import('./features/FollowUpSequencesWorkspace').then((module) => ({ default: module.FollowUpSequencesWorkspace })))
 const PlatformOrganizationPicker = lazy(() => import('./features/PlatformOrganizationPicker').then((module) => ({ default: module.PlatformOrganizationPicker })))
 const LoginWorkspace = lazy(() => import('./features/LoginWorkspace').then((module) => ({ default: module.LoginWorkspace })))
 const UserProfileWorkspace = lazy(() => import('./features/UserProfileWorkspace').then((module) => ({ default: module.UserProfileWorkspace })))
+const GlobalSearch = lazy(() => import('./features/GlobalSearch').then((module) => ({ default: module.GlobalSearch })))
 
 const EMPTY_BUSINESS_LINES: BusinessLineDto[] = []
 export default function App() {
@@ -79,6 +81,7 @@ export default function App() {
   const inboxSearchSeed = page === 'inbox' ? searchParams.get('search') ?? '' : ''
   const inboxConversationSeed = page === 'inbox' ? searchParams.get('conversationId') ?? '' : ''
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [navigationCollapsed, setNavigationCollapsed] = useState(false)
   const [expandedNavigationGroups, setExpandedNavigationGroups] = useState<Set<NavigationGroup>>(() => new Set(Object.keys(navigationPageGroups) as NavigationGroup[]))
   const [changingOrganization, setChangingOrganization] = useState(false)
@@ -157,6 +160,18 @@ export default function App() {
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [mobileMenuOpen])
+
+  useEffect(() => {
+    if (!current?.activeOrganizationId) return
+    const handler = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+        event.preventDefault()
+        setSearchOpen((open) => !open)
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [current?.activeOrganizationId])
 
   const chooseOrganization = async (organizationId: string) => {
     if (organizationId === current?.activeOrganizationId || changingOrganization) return
@@ -297,6 +312,7 @@ export default function App() {
             {canViewPage('closerSla') && <Button className={`nav ${page === 'closerSla' ? 'active' : ''}`} aria-current={page === 'closerSla' ? 'page' : undefined} onClick={() => navigateToPage('closerSla')}><CalendarClock size={18} />{t('closerSlaSettings.nav')}</Button>}
             {canViewPage('pipelineStages') && <Button className={`nav ${page === 'pipelineStages' ? 'active' : ''}`} aria-current={page === 'pipelineStages' ? 'page' : undefined} onClick={() => navigateToPage('pipelineStages')}><TrendingUp size={18} />{t('pipelineStageSettings.nav')}</Button>}
             {canViewPage('businessLines') && <Button className={`nav ${page === 'businessLines' ? 'active' : ''}`} aria-current={page === 'businessLines' ? 'page' : undefined} onClick={() => navigateToPage('businessLines')}><Briefcase size={18} />{t('businessLines.title')}</Button>}
+            {canViewPage('followUpSequences') && <Button className={`nav ${page === 'followUpSequences' ? 'active' : ''}`} aria-current={page === 'followUpSequences' ? 'page' : undefined} onMouseEnter={() => void import('./features/FollowUpSequencesWorkspace')} onClick={() => navigateToPage('followUpSequences')}><Repeat2 size={18} />{t('followUpSequences.nav')}</Button>}
           </div>
         </div>}
         {navigationPageGroups.management.some(canViewPage) || isPlatformAdmin ? <div className="nav-group" role="group" aria-label={t('common.navGroups.management')}>
@@ -322,6 +338,7 @@ export default function App() {
       <header>
         <div className="ui-visually-hidden"><span className="eyebrow">{t(`${pageTranslationKeys[page]}.eyebrow`)}</span><h1>{t(`${pageTranslationKeys[page]}.title`)}</h1></div>
         <div className="account">
+          {current?.activeOrganizationId && <button type="button" className="gs-trigger" aria-label={t('globalSearch.label')} onClick={() => setSearchOpen(true)}><Search size={14} aria-hidden="true" /><span className="gs-trigger-label">{t('globalSearch.openButton')}</span><kbd>{navigator.platform?.startsWith('Mac') ? '⌘' : 'Ctrl'}K</kbd></button>}
           <Button type="button" className="language-toggle" onClick={toggleLocale} aria-label={t('common.languageToggleLabel')} title={t('common.languageToggleLabel')}>{i18n.language === 'pt-BR' ? '🇺🇸' : '🇧🇷'}</Button>
           {current?.activeOrganizationId && <div className="notification-menu" ref={notificationMenuRef}>
             <Button className="notification-trigger" type="button" aria-label={t('systemNotifications.open', { count: unreadNotificationCount })} aria-expanded={notificationsOpen} aria-controls="system-notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}>
@@ -376,6 +393,7 @@ export default function App() {
           : page === 'pipelineStages' ? <PipelineStagesWorkspace onBack={() => navigateToPage('pipeline')} />
           : page === 'team' && current?.activeOrganizationId ? <TeamSettings organizationId={current.activeOrganizationId} canManageTeam={Boolean(current.platformOrganizationContext || activeRoles.some((role) => role === ORGANIZATION_ROLE.owner || role === ORGANIZATION_ROLE.admin))} isSuperAdmin={current.user.platformRole === PLATFORM_ROLE.superAdmin} />
           : page === 'businessLines' && current?.activeOrganizationId ? <BusinessLinesWorkspace organizationId={current.activeOrganizationId} />
+          : page === 'followUpSequences' ? <FollowUpSequencesWorkspace />
           : page === 'closerQueue' ? <CloserQueueWorkspace userId={current.user.id} onOpenPipeline={() => navigateToPage('pipeline')} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} onOpenTask={(taskId) => navigateToPage('tasks', { taskId })} />
           : page === 'channels' ? <ChannelsWorkspace />
           : page === 'assistant' ? <AssistantSettingsWorkspace />
@@ -394,5 +412,10 @@ export default function App() {
         </div>
       </div>
     </section>
+    {searchOpen && current?.activeOrganizationId && (
+      <Suspense fallback={null}>
+        <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} onNavigate={navigateToPage} />
+      </Suspense>
+    )}
   </main>
 }

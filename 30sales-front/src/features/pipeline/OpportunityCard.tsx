@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, CircleDollarSign, CircleX, Copy, Download, Eye, FileText, History, Layers3, LayoutGrid, LockKeyhole, Mail, MessageSquarePlus, Paperclip, Phone, PhoneMissed, Save, Send, TrendingUp, Trash2, UserRound, Video } from 'lucide-react'
+import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, CircleDollarSign, CircleX, Copy, Download, Eye, FileText, History, Layers3, LayoutGrid, LockKeyhole, Mail, MessageSquarePlus, Paperclip, Phone, PhoneMissed, Save, Send, Sparkles, TrendingUp, Trash2, UserRound, Video } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { api, type ActivityDto, type ActivityType, type OpportunityAssigneeDto, type OpportunityAttachmentDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode } from '../../lib/api'
+import { api, type ActivityDto, type ActivityType, type MessageDto, type OpportunityAssigneeDto, type OpportunityAttachmentDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode } from '../../lib/api'
 import { ApiError } from '../../lib/api/request'
 import { OPERATION_TIME_ZONE, dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey } from '../../lib/dateTime'
 import { Button, CalendarField, CurrencyField, FileField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../../components/ui/FormControls'
@@ -208,6 +208,9 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const [commitmentTasks, setCommitmentTasks] = useState<Awaited<ReturnType<typeof api.opportunities.commitments>> | null>(null)
   const [commitmentsLoading, setCommitmentsLoading] = useState(false)
   const [commitmentsError, setCommitmentsError] = useState(false)
+  const [briefingText, setBriefingText] = useState<string | null>(null)
+  const [briefingLoading, setBriefingLoading] = useState(false)
+  const [briefingError, setBriefingError] = useState(false)
   const [editing, setEditing] = useState(false)
   const currentKey = opportunity.stage === 'custom' ? opportunity.pipelineStageKey ?? '' : opportunity.stage
   const [targetKey, setTargetKey] = useState(currentKey)
@@ -252,6 +255,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const [activities, setActivities] = useState<ActivityDto[] | null>(null)
   const [timelineTasks, setTimelineTasks] = useState<OpportunityTimelineTaskDto[] | null>(null)
   const [timelineProposals, setTimelineProposals] = useState<OpportunityProposalDto[] | null>(null)
+  const [timelineConversationMessages, setTimelineConversationMessages] = useState<Array<{ message: MessageDto; conversationId: string; conversationName: string | null }> | null>(null)
   const [activityToDelete, setActivityToDelete] = useState<ActivityDto | null>(null)
   const [activityDeleting, setActivityDeleting] = useState(false)
   const [timelineLoading, setTimelineLoading] = useState(false)
@@ -336,6 +340,13 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   useEffect(() => {
     if (open && activeTab === OPPORTUNITY_MODAL_TAB.overview && conversationContextExpanded && commitmentTasks === null && !commitmentsLoading && !commitmentsError) void loadCommitmentActivities()
   }, [activeTab, commitmentTasks, commitmentsError, commitmentsLoading, conversationContextExpanded, loadCommitmentActivities, open])
+  const generateBriefing = useCallback(async () => {
+    setBriefingLoading(true)
+    setBriefingError(false)
+    try { const result = await api.agents.generateOpportunityBriefing(opportunity.id); setBriefingText(result.briefingText) }
+    catch { setBriefingError(true) }
+    finally { setBriefingLoading(false) }
+  }, [opportunity.id])
   const selectTargetPipeline = async (nextPipelineId: string) => {
     setTransferLoading(true); setTargetPipelineId(nextPipelineId); setTargetKey(''); setError('')
     try { const result = await api.opportunities.pipelineStages.list(nextPipelineId); const activeStages = result.stages.filter((stage) => stage.isActive); setTargetStages(activeStages); const firstOpen = activeStages.find((stage) => stage.stage !== 'won' && stage.stage !== 'lost'); if (firstOpen) setTargetKey(firstOpen.key) }
@@ -373,17 +384,29 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
     finally { setSaving(false) }
   }
   const loadTimeline = useCallback(async () => {
-    if ((history !== null && activities !== null && timelineTasks !== null && timelineProposals !== null) || timelineLoading) return
+    if ((history !== null && activities !== null && timelineTasks !== null && timelineProposals !== null && timelineConversationMessages !== null) || timelineLoading) return
     setTimelineLoading(true); setTimelineError(false)
     try {
-      const [stageHistory, activityList, taskList, proposalList] = await Promise.all([api.opportunities.history(opportunity.id), api.opportunities.activities.list(opportunity.id), api.opportunities.timelineTasks(opportunity.id), api.opportunities.proposals.list(opportunity.id)])
+      const [stageHistory, activityList, taskList, proposalList, inboxConversations] = await Promise.all([api.opportunities.history(opportunity.id), api.opportunities.activities.list(opportunity.id), api.opportunities.timelineTasks(opportunity.id), api.opportunities.proposals.list(opportunity.id), api.opportunities.inboxConversations(opportunity.id).catch(() => [] as Array<{ id: string; displayName: string | null; provider: string }>)])
       setHistory(stageHistory); setActivities(activityList); setTimelineTasks(taskList); setTimelineProposals(proposalList)
+      const allMessages: Array<{ message: MessageDto; conversationId: string; conversationName: string | null }> = []
+      if (inboxConversations.length > 0) {
+        const msgResults = await Promise.allSettled(inboxConversations.map((conv) => api.inbox.messages(conv.id, { limit: 20 }).then((msgs) => ({ conversationId: conv.id, conversationName: conv.displayName, messages: msgs }))))
+        for (const r of msgResults) {
+          if (r.status === 'fulfilled') {
+            for (const msg of r.value.messages) {
+              if (!msg.isDeleted && !msg.isHiddenForUser) allMessages.push({ message: msg, conversationId: r.value.conversationId, conversationName: r.value.conversationName })
+            }
+          }
+        }
+      }
+      setTimelineConversationMessages(allMessages)
     } catch { setTimelineError(true) }
     finally { setTimelineLoading(false) }
-  }, [activities, history, opportunity.id, timelineLoading, timelineProposals, timelineTasks])
+  }, [activities, history, opportunity.id, timelineConversationMessages, timelineLoading, timelineProposals, timelineTasks])
   useEffect(() => {
-    if (open && activeTab === OPPORTUNITY_MODAL_TAB.history && (history === null || activities === null || timelineTasks === null || timelineProposals === null) && !timelineLoading && !timelineError) void loadTimeline()
-  }, [activeTab, activities, history, timelineTasks, timelineProposals, loadTimeline, open, timelineError, timelineLoading])
+    if (open && activeTab === OPPORTUNITY_MODAL_TAB.history && (history === null || activities === null || timelineTasks === null || timelineProposals === null || timelineConversationMessages === null) && !timelineLoading && !timelineError) void loadTimeline()
+  }, [activeTab, activities, history, timelineTasks, timelineProposals, timelineConversationMessages, loadTimeline, open, timelineError, timelineLoading])
   const openActivityForm = () => {
     setQuickActivityMode(false)
     setActiveTab(OPPORTUNITY_MODAL_TAB.history)
@@ -502,6 +525,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
     ...(history ?? []).map((item) => ({ ...item, kind: 'stage' as const, timestamp: item.occurredAt })),
     ...(timelineTasks ?? []).map((item) => ({ ...item, kind: 'task' as const, timestamp: item.createdAt })),
     ...(timelineProposals ?? []).map((item) => ({ ...item, kind: 'proposal' as const, timestamp: item.sentAt ?? item.createdAt })),
+    ...(timelineConversationMessages ?? []).map((item) => ({ ...item.message, kind: 'message' as const, timestamp: item.message.occurredAt, conversationId: item.conversationId, conversationName: item.conversationName })),
   ].sort((left, right) => new Date(right.timestamp).getTime() - new Date(left.timestamp).getTime())
   const measureTimelineRail = useCallback(() => {
     const list = timelineListRef.current
@@ -612,6 +636,14 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
       </form>}
     </section>
     <div className="opportunity-last-activity"><History size={14} aria-hidden="true" /><span><strong>{t('pipeline.latestInteraction')}</strong>{opportunity.lastActivity ? <><small>{t(`activityTypes.${opportunity.lastActivity.type}`)}{latestActivitySubject ? ` · ${latestActivitySubject}` : ''}</small>{latestActivityResult && <small>{t('pipeline.activityResult')}: {latestActivityResult}</small>}<small>{formatOperationDateTime(opportunity.lastActivity.occurredAt, i18n.language)}</small></> : <small>{t('pipeline.noInteractions')}</small>}</span></div>
+    <div className="opportunity-briefing">
+      <div className="opportunity-briefing-header">
+        <span className="opportunity-briefing-title"><Sparkles size={14} aria-hidden="true" />{t('pipeline.generateBriefing')}</span>
+        <Button type="button" onClick={() => void generateBriefing()} aria-busy={briefingLoading} disabled={briefingLoading}>{briefingLoading ? t('pipeline.briefingGenerating') : briefingText ? t('pipeline.generateBriefing') : t('pipeline.generateBriefing')}</Button>
+      </div>
+      {briefingError && <p className="opportunity-briefing-error" role="alert">{t('pipeline.briefingError')}</p>}
+      {briefingText && <div className="opportunity-briefing-panel"><pre>{briefingText}</pre></div>}
+    </div>
     <section className="opportunity-context-section">
       <button type="button" className="opportunity-context-toggle" aria-expanded={conversationContextExpanded} aria-controls={`opportunity-${opportunity.id}-context`} onClick={() => setConversationContextExpanded((expanded) => !expanded)}><span>{t('pipeline.conversationContext')}</span><ChevronDown size={15} aria-hidden="true" /></button>
       {conversationContextExpanded && <div id={`opportunity-${opportunity.id}-context`} className="opportunity-context-content">
@@ -666,11 +698,12 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         <ol ref={timelineListRef} className="opportunity-history opportunity-visual-timeline">{timeline.map((item, index) => {
         const itemDay = operationDateKey(item.timestamp)
         const previousDay = index > 0 ? operationDateKey(timeline[index - 1].timestamp) : null
-        const title = item.kind === 'stage' ? item.fromStage ? `${item.fromStage === 'custom' ? displayValue(item.fromPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.fromStage}`)} → ${item.toStage === 'custom' ? displayValue(item.toPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.toStage}`)}` : t('pipeline.opportunityCreated') : item.kind === 'task' ? `${t('tasks.lead')} · ${item.title}` : item.kind === 'proposal' ? `${t('pipeline.proposalVersion', { version: item.version })} · ${new Intl.NumberFormat(i18n.language, { style: 'currency', currency: item.currency }).format(Number(item.amount))}` : `${t(`activityTypes.${item.type}`)}${displayValue(item.subject) ? ` · ${displayValue(item.subject)}` : ''}`
-        const details = displayValue(item.kind === 'stage' ? item.reason : item.kind === 'task' ? `${item.status === 'open' ? t('tasks.openStatus') : item.status === 'completed' ? t('taskCompletion.results.completed') : t('tasks.status.cancelled')} · ${t('tasks.dueAt')}: ${formatDate(item.dueAt)}` : item.kind === 'proposal' ? t(`pipeline.billingTerms.${item.billingTerm}`) : item.details)
+        const title = item.kind === 'stage' ? item.fromStage ? `${item.fromStage === 'custom' ? displayValue(item.fromPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.fromStage}`)} → ${item.toStage === 'custom' ? displayValue(item.toPipelineStageName) ?? t('pipelineStageSettings.custom') : t(`opportunityStages.${item.toStage}`)}` : t('pipeline.opportunityCreated') : item.kind === 'task' ? `${t('tasks.lead')} · ${item.title}` : item.kind === 'proposal' ? `${t('pipeline.proposalVersion', { version: item.version })} · ${new Intl.NumberFormat(i18n.language, { style: 'currency', currency: item.currency }).format(Number(item.amount))}` : item.kind === 'message' ? t(`pipeline.timelineMessage.${item.direction}`) : `${t(`activityTypes.${item.type}`)}${displayValue(item.subject) ? ` · ${displayValue(item.subject)}` : ''}`
+        const details = displayValue(item.kind === 'stage' ? item.reason : item.kind === 'task' ? `${item.status === 'open' ? t('tasks.openStatus') : item.status === 'completed' ? t('taskCompletion.results.completed') : t('tasks.status.cancelled')} · ${t('tasks.dueAt')}: ${formatDate(item.dueAt)}` : item.kind === 'proposal' ? t(`pipeline.billingTerms.${item.billingTerm}`) : item.kind === 'message' ? (item.bodyText ?? item.transcriptText ?? t('pipeline.timelineMessage.media')) : item.details)
         const actorName = displayValue(item.kind === 'proposal' ? item.createdByName : item.actorName) ?? t('pipeline.unknownCreator')
         const result = item.kind === 'activity' ? displayValue(item.result) : null
-        return <Fragment key={`${item.kind}-${item.id}`}>{itemDay !== previousDay && <li className="opportunity-history-date" role="presentation"><span>{formatOperationDateTime(item.timestamp, i18n.language, { dateStyle: 'full' })}</span></li>}<li className={`timeline-event timeline-event-${item.kind}`}><span className="timeline-marker" aria-hidden="true"/><span>{title}</span>{item.kind === 'activity' && opportunity.canUpdate && <IconButton className="pipeline-activity-delete" label={t('pipeline.deleteActivity')} disabled={activityDeleting} onClick={() => setActivityToDelete(item)}><Trash2 size={14} aria-hidden="true" /></IconButton>}<small>{actorName} · {formatDate(item.timestamp)}</small>{details && <p>{details}</p>}{result && <p><strong>{t('pipeline.activityResult')}:</strong> {result}</p>}</li></Fragment>
+        const metaLine = item.kind === 'message' && item.conversationName ? `${actorName} · ${item.conversationName} · ${formatDate(item.timestamp)}` : `${actorName} · ${formatDate(item.timestamp)}`
+        return <Fragment key={`${item.kind}-${item.id}`}>{itemDay !== previousDay && <li className="opportunity-history-date" role="presentation"><span>{formatOperationDateTime(item.timestamp, i18n.language, { dateStyle: 'full' })}</span></li>}<li className={`timeline-event timeline-event-${item.kind}`}><span className="timeline-marker" aria-hidden="true"/><span>{title}</span>{item.kind === 'activity' && opportunity.canUpdate && <IconButton className="pipeline-activity-delete" label={t('pipeline.deleteActivity')} disabled={activityDeleting} onClick={() => setActivityToDelete(item)}><Trash2 size={14} aria-hidden="true" /></IconButton>}<small>{metaLine}</small>{details && <p>{details}</p>}{result && <p><strong>{t('pipeline.activityResult')}:</strong> {result}</p>}{item.kind === 'message' && <button type="button" className="timeline-view-conv" onClick={() => onPrepareInbox(item.conversationId, '')}>{t('pipeline.timelineMessage.openConversation')}</button>}</li></Fragment>
       })}</ol>
       </div>}
     </div>

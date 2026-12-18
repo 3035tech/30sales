@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
-import { accounts, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, closerEvents, conversations, handoffs, inboxReplyAssessments, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
+import { accounts, activities, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, closerEvents, conversations, handoffs, inboxReplyAssessments, leads, messages, messagingChannels, opportunities, people, pipelines, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { PLATFORM_ROLE } from '../auth/authorization.constants';
 import { MarkAllUserNotificationsReadDto, MarkUserNotificationReadDto, UserNotificationDto, UserNotificationsListDto, UserNotificationsPageDto, userNotificationTypeValues } from './notifications.dto';
@@ -29,8 +29,8 @@ export class NotificationsRepository {
       .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
       .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, messagingChannels.businessLineId), eq(authMember.userId, input.userId), eq(businessLines.status, 'active'))));
     const assistantQuotaTypes = [USER_NOTIFICATION_TYPE.assistantOpenAiQuotaExhausted, USER_NOTIFICATION_TYPE.assistantAnthropicQuotaExhausted];
-    const conversationTypes = [USER_NOTIFICATION_TYPE.handoffRequested, USER_NOTIFICATION_TYPE.messageDeliveryFailed, USER_NOTIFICATION_TYPE.mediaDownloadFailed, USER_NOTIFICATION_TYPE.conversationAssigned, USER_NOTIFICATION_TYPE.conversationResponseSlaOverdue, ...assistantQuotaTypes];
-    const opportunityTypes = [USER_NOTIFICATION_TYPE.handoffAccepted, USER_NOTIFICATION_TYPE.handoffReturned, USER_NOTIFICATION_TYPE.opportunityAssigned];
+    const conversationTypes = [USER_NOTIFICATION_TYPE.handoffRequested, USER_NOTIFICATION_TYPE.messageDeliveryFailed, USER_NOTIFICATION_TYPE.mediaDownloadFailed, USER_NOTIFICATION_TYPE.conversationAssigned, USER_NOTIFICATION_TYPE.conversationResponseSlaOverdue, USER_NOTIFICATION_TYPE.leadNoResponse10d, ...assistantQuotaTypes];
+    const opportunityTypes = [USER_NOTIFICATION_TYPE.handoffAccepted, USER_NOTIFICATION_TYPE.handoffReturned, USER_NOTIFICATION_TYPE.opportunityAssigned, USER_NOTIFICATION_TYPE.opportunityNoActivity14d, USER_NOTIFICATION_TYPE.opportunityStageStale21d];
     const closerEventTypes = [USER_NOTIFICATION_TYPE.closerEventSlaOverdue, USER_NOTIFICATION_TYPE.closerEventSlaEscalated];
     const closerEventAccess = and(
       inArray(userNotifications.notificationType, closerEventTypes),
@@ -57,7 +57,7 @@ export class NotificationsRepository {
       channelId: userNotifications.channelId,
       taskTitle: tasks.title,
       eventType: closerEvents.eventType,
-      summary: sql<string>`case when ${userNotifications.notificationType} in ('task_overdue', 'task_reminder_1h', 'task_reminder_30m', 'task_reminder_1m') then coalesce(${tasks.title}, '') when ${userNotifications.notificationType} in ('inbox_new_message', 'handoff_requested', 'message_delivery_failed', 'media_download_failed', 'conversation_assigned', 'conversation_response_sla_overdue', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted') then coalesce(${people.name}, ${accounts.name}, '') when ${userNotifications.notificationType} in ('handoff_accepted', 'opportunity_assigned') then coalesce(${opportunities.name}, '') when ${userNotifications.notificationType} = 'handoff_returned' then coalesce(${handoffs.returnReason}, '') when ${userNotifications.notificationType} = 'channel_disconnected' then coalesce(${messagingChannels.displayName}, '') else ${closerEvents.summary} end`,
+      summary: sql<string>`case when ${userNotifications.notificationType} in ('task_overdue', 'task_reminder_1h', 'task_reminder_30m', 'task_reminder_1m') then coalesce(${tasks.title}, '') when ${userNotifications.notificationType} in ('inbox_new_message', 'handoff_requested', 'message_delivery_failed', 'media_download_failed', 'conversation_assigned', 'conversation_response_sla_overdue', 'lead_no_response_10d', 'assistant_openai_quota_exhausted', 'assistant_anthropic_quota_exhausted') then coalesce(${people.name}, ${accounts.name}, '') when ${userNotifications.notificationType} in ('handoff_accepted', 'opportunity_assigned', 'opportunity_no_activity_14d', 'opportunity_stage_stale_21d') then coalesce(${opportunities.name}, '') when ${userNotifications.notificationType} = 'handoff_returned' then coalesce(${handoffs.returnReason}, '') when ${userNotifications.notificationType} = 'channel_disconnected' then coalesce(${messagingChannels.displayName}, '') else ${closerEvents.summary} end`,
       accountName: accounts.name,
       contactName: people.name,
       contactPhone: people.phone,
@@ -294,6 +294,150 @@ export class NotificationsRepository {
         }
         return organizationCreatedCount;
       });
+    }
+    return createdCount;
+  }
+
+  async processRiskAlertNotifications(limit = 200): Promise<number> {
+    const organizations = await database.selectDistinct({ organizationId: authMember.organizationId }).from(authMember);
+    let createdCount = 0;
+    const now = new Date();
+    const daysToMonday = now.getUTCDay() === 0 ? 6 : now.getUTCDay() - 1;
+    const weekStartDate = new Date(now);
+    weekStartDate.setUTCDate(now.getUTCDate() - daysToMonday);
+    const weekStartValue = weekStartDate.toISOString().slice(0, 10);
+    for (const { organizationId } of organizations) {
+      const managers = await database.select({ userId: authMember.userId }).from(authMember).where(and(
+        eq(authMember.organizationId, organizationId),
+        sql`${authMember.role} ~ '(^|,)(owner|admin|manager)(,|$)'`,
+      ));
+      const managerIds = managers.map(({ userId }) => userId);
+
+      // opportunity_stage_stale_21d: open opportunity stuck in same stage for 21+ days
+      const staleStageOpportunities = await database.select({
+        id: opportunities.id,
+        ownerUserId: opportunities.ownerUserId,
+        stageChangedAt: opportunities.stageChangedAt,
+      }).from(opportunities)
+        .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+        .where(and(
+          eq(opportunities.organizationId, organizationId),
+          sql`${opportunities.stage} not in ('won', 'lost')`,
+          lte(opportunities.stageChangedAt, sql`now() - interval '21 days'`),
+          notExists(database.select({ id: userNotifications.id }).from(userNotifications).where(and(
+            eq(userNotifications.organizationId, organizationId),
+            eq(userNotifications.opportunityId, opportunities.id),
+            eq(userNotifications.notificationType, USER_NOTIFICATION_TYPE.opportunityStageStale21d),
+            sql`${userNotifications.idempotencyKey} = 'opp-stage-stale-21d:' || ${opportunities.id} || ':' || ${opportunities.stageChangedAt}::date::text`,
+          ))),
+        )).limit(limit);
+
+      if (staleStageOpportunities.length) {
+        const ownerIds = [...new Set(staleStageOpportunities.flatMap(({ ownerUserId }) => ownerUserId ? [ownerUserId] : []))];
+        const ownerMemberships = ownerIds.length
+          ? new Set((await database.select({ userId: authMember.userId }).from(authMember).where(and(eq(authMember.organizationId, organizationId), inArray(authMember.userId, ownerIds)))).map(({ userId }) => userId))
+          : new Set<string>();
+        const staleValues = staleStageOpportunities.flatMap((opp) =>
+          [...new Set([...managerIds, ...(opp.ownerUserId && ownerMemberships.has(opp.ownerUserId) ? [opp.ownerUserId] : [])])].map((recipientUserId) => ({
+            organizationId,
+            recipientUserId,
+            opportunityId: opp.id,
+            notificationType: USER_NOTIFICATION_TYPE.opportunityStageStale21d,
+            idempotencyKey: `opp-stage-stale-21d:${opp.id}:${new Date(opp.stageChangedAt).toISOString().slice(0, 10)}`,
+          })));
+        if (staleValues.length) createdCount += (await database.insert(userNotifications).values(staleValues)
+          .onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] }).returning({ id: userNotifications.id })).length;
+      }
+
+      // opportunity_no_activity_14d: open opportunity without any logged activity in 14+ days
+      const noActivityOpportunities = await database.select({
+        id: opportunities.id,
+        ownerUserId: opportunities.ownerUserId,
+      }).from(opportunities)
+        .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+        .where(and(
+          eq(opportunities.organizationId, organizationId),
+          sql`${opportunities.stage} not in ('won', 'lost')`,
+          notExists(database.select({ id: activities.id }).from(activities).where(and(
+            eq(activities.organizationId, organizationId),
+            eq(activities.opportunityId, opportunities.id),
+            gt(activities.occurredAt, sql`now() - interval '14 days'`),
+          ))),
+          notExists(database.select({ id: userNotifications.id }).from(userNotifications).where(and(
+            eq(userNotifications.organizationId, organizationId),
+            eq(userNotifications.opportunityId, opportunities.id),
+            eq(userNotifications.notificationType, USER_NOTIFICATION_TYPE.opportunityNoActivity14d),
+            sql`${userNotifications.idempotencyKey} = 'opp-no-activity-14d:' || ${opportunities.id} || ':' || ${weekStartValue}`,
+          ))),
+        )).limit(limit);
+
+      if (noActivityOpportunities.length) {
+        const ownerIds = [...new Set(noActivityOpportunities.flatMap(({ ownerUserId }) => ownerUserId ? [ownerUserId] : []))];
+        const ownerMemberships = ownerIds.length
+          ? new Set((await database.select({ userId: authMember.userId }).from(authMember).where(and(eq(authMember.organizationId, organizationId), inArray(authMember.userId, ownerIds)))).map(({ userId }) => userId))
+          : new Set<string>();
+        const noActivityValues = noActivityOpportunities.flatMap((opp) =>
+          [...new Set([...managerIds, ...(opp.ownerUserId && ownerMemberships.has(opp.ownerUserId) ? [opp.ownerUserId] : [])])].map((recipientUserId) => ({
+            organizationId,
+            recipientUserId,
+            opportunityId: opp.id,
+            notificationType: USER_NOTIFICATION_TYPE.opportunityNoActivity14d,
+            idempotencyKey: `opp-no-activity-14d:${opp.id}:${weekStartValue}`,
+          })));
+        if (noActivityValues.length) createdCount += (await database.insert(userNotifications).values(noActivityValues)
+          .onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] }).returning({ id: userNotifications.id })).length;
+      }
+
+      // lead_no_response_10d: prospecting conversation where last outbound (by human) was sent 10+ days ago with no inbound reply
+      const noResponseConversations = await database.select({
+        id: conversations.id,
+        ownerUserId: conversations.ownerUserId,
+      }).from(conversations)
+        .where(and(
+          eq(conversations.organizationId, organizationId),
+          eq(conversations.origin, 'prospecting'),
+          inArray(conversations.status, ['open', 'pending']),
+          sql`exists (
+            select 1 from messages outbound
+            where outbound.organization_id = ${organizationId}
+              and outbound.conversation_id = ${conversations.id}
+              and outbound.direction = 'outbound'
+              and outbound.actor_type = 'user'
+              and outbound.occurred_at <= now() - interval '10 days'
+              and not exists (
+                select 1 from messages inbound
+                where inbound.organization_id = outbound.organization_id
+                  and inbound.conversation_id = outbound.conversation_id
+                  and inbound.direction = 'inbound'
+                  and inbound.occurred_at > outbound.occurred_at
+              )
+            order by outbound.occurred_at desc
+            limit 1
+          )`,
+          notExists(database.select({ id: userNotifications.id }).from(userNotifications).where(and(
+            eq(userNotifications.organizationId, organizationId),
+            eq(userNotifications.conversationId, conversations.id),
+            eq(userNotifications.notificationType, USER_NOTIFICATION_TYPE.leadNoResponse10d),
+            sql`${userNotifications.idempotencyKey} = 'lead-no-response-10d:' || ${conversations.id} || ':' || ${weekStartValue}`,
+          ))),
+        )).limit(limit);
+
+      if (noResponseConversations.length) {
+        const ownerIds = [...new Set(noResponseConversations.flatMap(({ ownerUserId }) => ownerUserId ? [ownerUserId] : []))];
+        const ownerMemberships = ownerIds.length
+          ? new Set((await database.select({ userId: authMember.userId }).from(authMember).where(and(eq(authMember.organizationId, organizationId), inArray(authMember.userId, ownerIds)))).map(({ userId }) => userId))
+          : new Set<string>();
+        const noResponseValues = noResponseConversations.flatMap((conv) =>
+          [...new Set([...managerIds, ...(conv.ownerUserId && ownerMemberships.has(conv.ownerUserId) ? [conv.ownerUserId] : [])])].map((recipientUserId) => ({
+            organizationId,
+            recipientUserId,
+            conversationId: conv.id,
+            notificationType: USER_NOTIFICATION_TYPE.leadNoResponse10d,
+            idempotencyKey: `lead-no-response-10d:${conv.id}:${weekStartValue}`,
+          })));
+        if (noResponseValues.length) createdCount += (await database.insert(userNotifications).values(noResponseValues)
+          .onConflictDoNothing({ target: [userNotifications.organizationId, userNotifications.recipientUserId, userNotifications.idempotencyKey] }).returning({ id: userNotifications.id })).length;
+      }
     }
     return createdCount;
   }

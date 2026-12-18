@@ -292,3 +292,16 @@ export type BusinessLineProposalTemplateDto = z.infer<typeof businessLineProposa
 export type InvitationDto = z.infer<typeof invitationSchema>;
 export const linkPreviewSchema = z.object({ url: z.string().url(), title: z.string().nullable(), description: z.string().nullable(), image: z.string().url().nullable() });
 export type LinkPreviewDto = z.infer<typeof linkPreviewSchema>;
+
+export const FOLLOW_UP_ACTION_VALUES = ['message', 'task'] as const;
+export const FOLLOW_UP_STATUS_VALUES = ['active', 'paused', 'completed', 'stopped'] as const;
+export const followUpSequenceStepSchema = z.object({ id: z.string().uuid(), stepOrder: z.number().int(), delayDays: z.number().int(), action: z.enum(FOLLOW_UP_ACTION_VALUES), messageTemplate: z.string().nullable(), taskTitle: z.string().nullable(), taskType: z.string() });
+export const followUpSequenceSchema = z.object({ id: z.string().uuid(), organizationId: z.string().uuid(), businessLineId: z.string().uuid().nullable(), name: z.string(), isActive: z.boolean(), steps: z.array(followUpSequenceStepSchema), createdAt: z.string(), updatedAt: z.string() });
+export const followUpEnrollmentSchema = z.object({ id: z.string().uuid(), sequenceId: z.string().uuid(), sequenceName: z.string(), leadId: z.string().uuid(), conversationId: z.string().uuid().nullable(), channelId: z.string().uuid().nullable(), status: z.enum(FOLLOW_UP_STATUS_VALUES), currentStep: z.number().int(), totalSteps: z.number().int(), nextStepAt: z.string().nullable(), createdAt: z.string() });
+export const followUpEnrollmentPageSchema = z.object({ data: z.array(followUpEnrollmentSchema), pagination: z.object({ limit: z.number().int(), offset: z.number().int(), total: z.number().int(), hasNextPage: z.boolean() }) });
+export type FollowUpSequenceStepDto = z.infer<typeof followUpSequenceStepSchema>;
+export type FollowUpSequenceDto = z.infer<typeof followUpSequenceSchema>;
+export type FollowUpEnrollmentDto = z.infer<typeof followUpEnrollmentSchema>;
+export type FollowUpEnrollmentPageDto = z.infer<typeof followUpEnrollmentPageSchema>;
+export type CreateFollowUpSequenceInput = { name: string; businessLineId?: string; steps: Array<{ stepOrder: number; delayDays: number; action: 'message' | 'task'; messageTemplate?: string; taskTitle?: string; taskType?: string }> };
+export type EnrollLeadInput = { sequenceId: string; leadId: string; conversationId?: string; channelId?: string };

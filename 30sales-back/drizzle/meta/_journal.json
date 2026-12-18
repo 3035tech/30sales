@@ -1065,6 +1065,13 @@
       "when": 1797445990771,
       "tag": "0151_skinny_photon",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0152_risk_alert_notifications",
+      "breakpoints": true
     }
   ]
 }

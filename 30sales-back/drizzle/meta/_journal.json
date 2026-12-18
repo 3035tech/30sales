@@ -1072,6 +1072,13 @@
       "when": 1797600000000,
       "tag": "0152_risk_alert_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1797700000000,
+      "tag": "0153_follow_up_sequences",
+      "breakpoints": true
     }
   ]
 }

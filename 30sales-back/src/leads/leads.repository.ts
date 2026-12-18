@@ -742,7 +742,7 @@ export class LeadsRepository {
         .from(pipelines).where(and(eq(pipelines.id, input.dto.pipelineId), eq(pipelines.organizationId, input.organizationId), eq(pipelines.isActive, true))).for('share').limit(1);
       if (!pipeline) return 'pipeline_not_found';
 
-      if (!input.access.canManageAll) {
+      if (!input.access.canManageAll && pipeline.businessLineId) {
         const [membership] = await tx.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers)
           .innerJoin(authMember, and(eq(authMember.id, businessLineMembers.memberId), eq(authMember.organizationId, businessLineMembers.organizationId)))
           .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))

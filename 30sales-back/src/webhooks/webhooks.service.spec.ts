@@ -27,6 +27,11 @@ describe('WebhooksService Evolution events', () => {
     credentialCrypto as never,
     credentialResolver as never,
     channelsService as never,
+    undefined as never,
+    undefined as never,
+    undefined as never,
+    undefined as never,
+    {} as never,
   );
 
   beforeEach(() => {

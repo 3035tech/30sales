@@ -32,7 +32,7 @@ export class WebhooksService {
     @Inject(MetaCloudMessageStatusWebhookAdapter) private readonly metaStatusAdapter: MetaCloudMessageStatusWebhookAdapter = new MetaCloudMessageStatusWebhookAdapter(),
     @Inject(EvolutionIncomingMessageWebhookAdapter) private readonly evolutionMessageAdapter: EvolutionIncomingMessageWebhookAdapter = new EvolutionIncomingMessageWebhookAdapter(credentialCrypto),
     @Inject(MetaCloudIncomingMessageWebhookAdapter) private readonly metaMessageAdapter: MetaCloudIncomingMessageWebhookAdapter = new MetaCloudIncomingMessageWebhookAdapter(credentialCrypto),
-    private readonly inboxRepository: InboxRepository = new InboxRepository(),
+    private readonly inboxRepository: InboxRepository,
     @Inject(EvolutionLabelsAdapter) private readonly evolutionLabels: EvolutionLabelsAdapter = new EvolutionLabelsAdapter(),
   ) {}
 

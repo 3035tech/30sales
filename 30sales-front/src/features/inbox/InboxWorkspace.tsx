@@ -312,7 +312,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [followUpDueAt, setFollowUpDueAt] = useState('')
   const [followUpSummary, setFollowUpSummary] = useState('')
   const [followUpSummaryLoading, setFollowUpSummaryLoading] = useState(false)
-  const [followUpSummaryError, setFollowUpSummaryError] = useState(false)
+  const [followUpSummaryError, setFollowUpSummaryError] = useState<'owner_required' | 'generic' | ''>('')
   const [followUpSaving, setFollowUpSaving] = useState(false)
   const [followUpError, setFollowUpError] = useState('')
   const [qualPanelOpen, setQualPanelOpen] = useState(false)
@@ -847,7 +847,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const openFollowUp = () => {
     if (!selected) return
     setFollowUpRequestKey(crypto.randomUUID())
-    setFollowUpTitle(t('inbox.followUp.defaultTitle')); setFollowUpDueAt(''); setFollowUpSummary(''); setFollowUpSummaryError(false); setFollowUpError(''); setFollowUpOpen(true)
+    setFollowUpTitle(t('inbox.followUp.defaultTitle')); setFollowUpDueAt(''); setFollowUpSummary(''); setFollowUpSummaryError(''); setFollowUpError(''); setFollowUpOpen(true)
   }
   useEffect(() => {
     if ((!reconcileOpen && !opportunityOpen) || leadSearch.trim().length < 2) { setLeadOptions([]); setLeadSearchLoading(false); setLeadSearchFailed(false); return }
@@ -858,11 +858,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }, [reconcileOpen, opportunityOpen, leadSearch, selected?.businessLineId])
   const generateFollowUpSummary = async () => {
     if (!selected || (!isPlatformOrganizationContext && !isOrgAdmin && selected.ownerUserId !== currentUserId && selected.automationMode !== 'assistant')) return
-    setFollowUpSummaryLoading(true); setFollowUpSummaryError(false)
+    setFollowUpSummaryLoading(true); setFollowUpSummaryError('')
     try {
       const result = await api.agents.assistConversation(selected.id, { mode: ASSISTANT_CONVERSATION_ASSIST_MODE.summary })
       setFollowUpSummary(result.summary)
-    } catch { setFollowUpSummaryError(true) }
+    } catch (error) { setFollowUpSummaryError(error instanceof ApiError && error.code === 'CONVERSATION_OWNER_REQUIRED' ? 'owner_required' : 'generic') }
     finally { setFollowUpSummaryLoading(false) }
   }
   const generateOpportunityContext = async () => {
@@ -1183,7 +1183,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
           <div className="inbox-follow-up-summary-heading"><div><strong>{t('inbox.followUp.summaryLabel')}</strong><small>{t('inbox.followUp.summaryHint')}</small></div>{(canManageSelected || selected?.automationMode === 'assistant') && <Button type="button" disabled={followUpSummaryLoading} onClick={() => void generateFollowUpSummary()}><Sparkles size={14} aria-hidden="true" />{followUpSummaryLoading ? t('inbox.followUp.generatingSummary') : t('inbox.followUp.generateSummary')}</Button>}</div>
           <TextareaField aria-label={t('inbox.followUp.summaryLabel')} value={followUpSummary} onChange={(event) => setFollowUpSummary(event.target.value)} maxLength={8000} rows={4} />
         </section>
-        {followUpSummaryError && <WorkspaceState kind="error" compact message={t('inbox.followUp.summaryFailed')} />}
+        {followUpSummaryError && <WorkspaceState kind="error" compact message={t(followUpSummaryError === 'owner_required' ? 'inbox.followUp.summaryOwnerRequired' : 'inbox.followUp.summaryFailed')} />}
         {followUpError && <WorkspaceState kind="error" compact message={followUpError} />}
         <div className="inbox-contact-reconcile-actions"><Button type="button" disabled={followUpSaving || followUpSummaryLoading} onClick={() => setFollowUpOpen(false)}>{t('common.cancel')}</Button><Button type="submit" variant="primary" disabled={followUpSaving || followUpSummaryLoading || !followUpTitle.trim() || !followUpDueAt}>{followUpSaving ? t('common.saving') : t('inbox.followUp.save')}</Button></div>
       </form>

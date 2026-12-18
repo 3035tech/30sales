@@ -170,6 +170,9 @@
   color: color-mix(in srgb, var(--app-primary) 70%, var(--app-muted));
 }
 
+/* Create modal */
+.fus-create-modal { width: min(500px, calc(100vw - 32px)); }
+
 /* Create form */
 .fus-create-form {
   display: flex;
@@ -186,6 +189,7 @@
   font-weight: 500;
   color: var(--app-text);
 }
+.fus-field-label input { width: 100%; }
 
 /* Step builder */
 .fus-steps-builder {

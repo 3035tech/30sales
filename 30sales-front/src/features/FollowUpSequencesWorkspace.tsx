@@ -224,7 +224,7 @@ export function FollowUpSequencesWorkspace() {
           </ul>
       }
 
-      <Modal open={createOpen} onOpenChange={setCreateOpen} title={t('followUpSequences.createTitle')} description={t('followUpSequences.createDescription')} closeLabel={t('common.cancel')}>
+      <Modal open={createOpen} onOpenChange={setCreateOpen} title={t('followUpSequences.createTitle')} description={t('followUpSequences.createDescription')} closeLabel={t('common.cancel')} className="fus-create-modal">
         <form className="fus-create-form" onSubmit={(event) => void createSequence(event)}>
           <label className="fus-field-label">
             {t('followUpSequences.nameLabel')}

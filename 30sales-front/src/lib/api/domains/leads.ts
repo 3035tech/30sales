@@ -1,6 +1,6 @@
 import { request } from '../request';
 import { z } from 'zod';
-import { type AccountMarketSegment, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type LeadSortBy, type LeadStatus, accountContactPageSchema, leadAssigneeSchema, leadContactSchema, leadDuplicateCheckSchema, leadPageSchema, leadSchema, qualificationFactPageSchema, qualificationFactSchema, qualificationSuggestionsSchema, reviewContactOutreachSchema, sdrPreviewChannelSchema, sdrPreviewSchema, sdrReadinessSchema } from '../contracts';
+import { type AccountMarketSegment, type CreateLeadContactInput, type CreateLeadInput, type CreateLeadWithOpportunityInput, type CreateQualificationFactInput, type LeadSortBy, type LeadStatus, accountContactPageSchema, leadAssigneeSchema, leadContactSchema, leadDuplicateCheckSchema, leadPageSchema, leadSchema, leadWithOpportunityResultSchema, qualificationFactPageSchema, qualificationFactSchema, qualificationSuggestionsSchema, reviewContactOutreachSchema, sdrPreviewChannelSchema, sdrPreviewSchema, sdrReadinessSchema } from '../contracts';
 import { buildQueryString } from '../buildQueryString';
 
 
@@ -21,6 +21,7 @@ export const leadsApi = {
     assign: (id: string, assignedToUserId: string | null) => request(`/api/v1/leads/${encodeURIComponent(id)}/assignee`, leadSchema, { method: 'PATCH', body: JSON.stringify({ assignedToUserId }) }),
     list: (params: { businessLineId?: string; status?: LeadStatus; assignedToUserId?: string; limit?: number; offset?: number } = {}) => request(`/api/v1/leads${buildQueryString(params)}`, z.array(leadSchema)),
     create: (input: CreateLeadInput) => request('/api/v1/leads', leadSchema, { method: 'POST', body: JSON.stringify(input) }),
+    createWithOpportunity: (input: CreateLeadWithOpportunityInput) => request('/api/v1/leads/with-opportunity', leadWithOpportunityResultSchema, { method: 'POST', body: JSON.stringify(input) }),
     updateStatus: (id: string, status: LeadStatus, reason: string) => request(`/api/v1/leads/${encodeURIComponent(id)}/status`, leadSchema, { method: 'PATCH', body: JSON.stringify({ status, reason }) }),
     contacts: (id: string) => request(`/api/v1/leads/${encodeURIComponent(id)}/contacts`, z.array(leadContactSchema)),
     accountContacts: (id: string, params: { limit?: number; offset?: number } = {}) => request(`/api/v1/leads/${encodeURIComponent(id)}/account-contacts${buildQueryString(params)}`, accountContactPageSchema),

@@ -2,12 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, min, not, notInArray, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { database } from '../db';
-import { accountPeople, accountSegments, accounts, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversations, googleMeetLinks, leadContacts, leadQualificationFacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, people, tasks, userNotifications } from '../db/schema';
+import { accountPeople, accountSegments, accounts, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversations, googleMeetLinks, leadContacts, leadQualificationFacts, leadStatusHistory, leads, messages, messagingChannels, opportunities, opportunityStageHistory, people, pipelineStages, pipelines, tasks, userNotifications } from '../db/schema';
 import { member as authMember, user as authUser } from '../db/auth-schema';
 import { ACCOUNT_PERSON_STATUS } from '../accounts/accounts.constants';
 import { BRAZILIAN_STATE_NAMES } from '../locations/brazilian-states.constants';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from '../agents/assistant-runtime.constants';
-import { AccountContactCandidateDto, AccountContactPageDto, AccountContactRepositoryDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCandidateDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDeleteDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionContextDto, QualificationSuggestionRepositoryDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewLeadDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, TaskPageDto, TaskRecordDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, taskCompletionResultSchema } from './leads.dto';
+import { AccountContactCandidateDto, AccountContactPageDto, AccountContactRepositoryDto, CreateLeadWithOpportunityDto, CreateLeadWithOpportunityResultDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCandidateDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDeleteDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionContextDto, QualificationSuggestionRepositoryDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewLeadDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, TaskPageDto, TaskRecordDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, taskCompletionResultSchema } from './leads.dto';
 import { CONTACT_OUTREACH_AUDIT_ACTION, CONTACT_OUTREACH_DECISION, LEAD_ACCOUNT_CONTACT_AUDIT_ACTION, LEAD_ACCOUNT_CONTACT_MATCH_LIMIT, LEAD_ACCOUNT_CONTACT_RESULT, LEAD_CONTACT_CREATE_RESULT, LEAD_CONTACT_PHONE_MATCH_MIN_DIGITS, LEAD_CREATE_RESULT, LEAD_EMPTY_CONTACT_COUNT, LEAD_QUALIFICATION_FACT_AUDIT_ACTION, LEAD_QUALIFICATION_FACT_RESULT, LEAD_QUALIFICATION_SUGGESTION, LEAD_QUALIFICATION_SOURCE_DIRECTION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES, SDR_AGENT_KEY, SDR_READINESS_BLOCKER, SDR_READINESS_BLOCKERS, UNASSIGNED_SEGMENT_FILTER } from './constants';
 
 type DuplicateRow = { leadId: string; accountName: string; contactName: string | null; email: string | null; phone: string | null; status: LeadRecordDto['status']; source: string };
@@ -733,6 +733,37 @@ export class LeadsRepository {
         beforeState: { accountName: lead.accountName, status: lead.status, source: lead.source },
       });
       return true;
+    });
+  }
+
+  async createWithOpportunity(input: { organizationId: string; actorUserId: string; dto: CreateLeadWithOpportunityDto; correlationId: string | null }): Promise<CreateLeadWithOpportunityResultDto | 'pipeline_not_found' | 'stage_unavailable'> {
+    return database.transaction(async (tx) => {
+      const [pipeline] = await tx.select({ id: pipelines.id, businessLineId: pipelines.businessLineId })
+        .from(pipelines).where(and(eq(pipelines.id, input.dto.pipelineId), eq(pipelines.organizationId, input.organizationId), eq(pipelines.isActive, true))).for('share').limit(1);
+      if (!pipeline) return 'pipeline_not_found';
+
+      const [stage] = await tx.select({ key: pipelineStages.key, stage: pipelineStages.stage })
+        .from(pipelineStages).where(and(eq(pipelineStages.organizationId, input.organizationId), eq(pipelineStages.pipelineId, pipeline.id), eq(pipelineStages.key, input.dto.pipelineStageKey), eq(pipelineStages.isActive, true))).limit(1);
+      if (!stage?.stage || stage.stage === 'won' || stage.stage === 'lost') return 'stage_unavailable';
+
+      const companyName = input.dto.companyName?.trim() || input.dto.contactName.trim();
+      const [account] = await tx.insert(accounts).values({ organizationId: input.organizationId, name: companyName }).returning({ id: accounts.id });
+      const [person] = await tx.insert(people).values({ organizationId: input.organizationId, name: input.dto.contactName.trim(), phone: input.dto.phone ?? null, email: input.dto.email || null }).returning({ id: people.id });
+
+      const [lead] = await tx.insert(leads).values({ organizationId: input.organizationId, businessLineId: pipeline.businessLineId, accountId: account.id, personId: person.id, createdByUserId: input.actorUserId, assignedToUserId: input.actorUserId, source: 'manual', status: 'new', nextActionAt: new Date(input.dto.nextActionAt) }).returning({ id: leads.id });
+
+      await tx.insert(leadContacts).values({ organizationId: input.organizationId, leadId: lead.id, personId: person.id, isPrimary: true, createdByUserId: input.actorUserId });
+      await tx.insert(accountPeople).values({ organizationId: input.organizationId, accountId: account.id, personId: person.id, createdByUserId: input.actorUserId }).onConflictDoNothing();
+      await tx.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: lead.id, fromStatus: null, toStatus: 'new', changedByUserId: input.actorUserId });
+
+      const [opportunity] = await tx.insert(opportunities).values({ organizationId: input.organizationId, leadId: lead.id, accountId: account.id, primaryPersonId: person.id, pipelineId: pipeline.id, stage: stage.stage, pipelineStageKey: stage.stage === 'custom' ? stage.key : null, ownerUserId: input.actorUserId, createdByUserId: input.actorUserId, createdByType: 'human', name: input.dto.opportunityName, nextAction: input.dto.nextAction, nextActionAt: new Date(input.dto.nextActionAt), estimatedCloseDate: input.dto.estimatedCloseDate, forecastCategory: input.dto.forecastCategory, amount: input.dto.amount, currency: input.dto.currency, sourceOrigin: input.dto.sourceOrigin }).returning({ id: opportunities.id });
+      await tx.insert(opportunityStageHistory).values({ organizationId: input.organizationId, opportunityId: opportunity.id, toStage: stage.stage, toPipelineId: pipeline.id, toPipelineStageKey: stage.stage === 'custom' ? stage.key : null, actorUserId: input.actorUserId });
+      await tx.insert(auditEvents).values([
+        { organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'lead.created', entityType: 'lead', entityId: lead.id, correlationId: input.correlationId, afterState: { status: 'new', source: 'manual', businessLineId: pipeline.businessLineId } },
+        { organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'opportunity.created', entityType: 'opportunity', entityId: opportunity.id, correlationId: input.correlationId, afterState: { leadId: lead.id, pipelineId: pipeline.id, stageKey: stage.key, source: 'pipeline_new_lead' } },
+      ]);
+
+      return new CreateLeadWithOpportunityResultDto(lead.id, opportunity.id);
     });
   }
 }

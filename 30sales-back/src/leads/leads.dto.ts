@@ -132,3 +132,25 @@ export class TaskPageDto { constructor(readonly data: TaskRecordDto[], readonly 
 export class TaskRepositoryListDto { constructor(readonly organizationId: string, readonly userId: string, readonly access: LeadRepositoryAccessDto, readonly query: ListTasksQueryDto) {} }
 export class TaskRepositoryCreateDto { constructor(readonly organizationId: string, readonly leadId: string, readonly createdByUserId: string, readonly title: string, readonly type: TaskTypeDto, readonly dueAt: Date, readonly access: LeadRepositoryAccessDto, readonly correlationId: string | null = null) {} }
 export class TaskRepositoryCompleteDto { constructor(readonly organizationId: string, readonly taskId: string, readonly actorUserId: string, readonly access: LeadRepositoryAccessDto, readonly completedAt: Date, readonly input: CompleteTaskDto, readonly correlationId: string | null = null) {} }
+
+export const createLeadWithOpportunitySchema = z.object({
+  contactName: z.string().trim().min(2).max(160),
+  phone: phoneNumberSchema.optional(),
+  email: z.union([z.string().trim().email().max(254), z.literal('')]).optional(),
+  companyName: z.string().trim().min(2).max(160).optional(),
+  pipelineId: z.string().uuid(),
+  pipelineStageKey: z.string().min(1).max(64),
+  opportunityName: z.string().trim().min(2).max(160),
+  nextAction: z.string().trim().min(3).max(500),
+  nextActionAt: z.string().datetime({ offset: true }),
+  estimatedCloseDate: z.string().date(),
+  forecastCategory: z.enum(['pipeline', 'best_case', 'commit', 'omitted']).default('pipeline'),
+  amount: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  sourceOrigin: z.enum(['outbound_whatsapp', 'referral', 'direct_contact']).optional(),
+}).strict().superRefine((input, context) => {
+  if (input.amount && Number(input.amount) <= 0) context.addIssue({ code: 'custom', message: 'Opportunity amount must be greater than zero.', path: ['amount'] });
+  if (input.amount && !input.currency) context.addIssue({ code: 'custom', message: 'An amount requires a currency.', path: ['currency'] });
+});
+export type CreateLeadWithOpportunityDto = z.infer<typeof createLeadWithOpportunitySchema>;
+export class CreateLeadWithOpportunityResultDto { constructor(readonly leadId: string, readonly opportunityId: string) {} }

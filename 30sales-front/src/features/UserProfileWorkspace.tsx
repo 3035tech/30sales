@@ -6,6 +6,7 @@ import { Button, TextField } from '../components/ui/FormControls'
 import { Tabs } from '../components/ui/TabList'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { api } from '../lib/api'
+import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import './UserProfileWorkspace.css'
 
 type ProfileUser = { name: string; email: string }
@@ -26,18 +27,12 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
   const [backupCodes, setBackupCodes] = useState<string[]>([])
   const [activeTab, setActiveTab] = useState<ProfileTab>('details')
   const [busy, setBusy] = useState(false)
-  const [profileMessage, setProfileMessage] = useState('')
-  const [passwordMessage, setPasswordMessage] = useState('')
-  const [profileMessageIsError, setProfileMessageIsError] = useState(false)
-  const [passwordMessageIsError, setPasswordMessageIsError] = useState(false)
-  const [securityMessage, setSecurityMessage] = useState('')
   const [loadFailed, setLoadFailed] = useState(false)
   const [passwordConfirmationError, setPasswordConfirmationError] = useState('')
   const [backupCodesCopied, setBackupCodesCopied] = useState(false)
   const [googleStatus, setGoogleStatus] = useState<{ configured: boolean; connected: boolean; canCreateMeet: boolean; canScheduleMeeting: boolean; email: string | null } | null>(null)
   const [googleBusy, setGoogleBusy] = useState(false)
-  const [googleMessage, setGoogleMessage] = useState('')
-  const [googleMessageError, setGoogleMessageError] = useState(false)
+  const [googleLoadFailed, setGoogleLoadFailed] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -50,13 +45,12 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
 
   useEffect(() => {
     let active = true
-    api.googleCalendar.status().then((status) => { if (active) setGoogleStatus(status) }).catch(() => { if (active) setGoogleMessage(t('userProfile.googleLoadFailed')) })
+    api.googleCalendar.status().then((status) => { if (active) setGoogleStatus(status) }).catch(() => { if (active) { setGoogleLoadFailed(true); notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.googleLoadFailed')) } })
     const query = window.location.hash.split('?')[1]
     const result = new URLSearchParams(query).get('googleIntegration')
     if (result === 'connected' || result === 'failed') {
       setActiveTab('integrations')
-      setGoogleMessage(result === 'connected' ? t('userProfile.googleConnected') : t('userProfile.googleConnectFailed'))
-      setGoogleMessageError(result === 'failed')
+      notifySystemAlert(result === 'connected' ? SYSTEM_ALERT_KIND.success : SYSTEM_ALERT_KIND.error, result === 'connected' ? t('userProfile.googleConnected') : t('userProfile.googleConnectFailed'))
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/settings/profile`)
     }
     return () => { active = false }
@@ -64,28 +58,23 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
 
   const connectGoogleCalendar = async () => {
     setGoogleBusy(true)
-    setGoogleMessage('')
     try {
       const { authorizationUrl } = await api.googleCalendar.authorization()
       window.location.assign(authorizationUrl)
     } catch {
-      setGoogleMessageError(true)
-      setGoogleMessage(t('userProfile.googleConnectFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.googleConnectFailed'))
       setGoogleBusy(false)
     }
   }
 
   const disconnectGoogleCalendar = async () => {
     setGoogleBusy(true)
-    setGoogleMessage('')
     try {
       await api.googleCalendar.disconnect()
       setGoogleStatus((status) => status ? { ...status, connected: false, email: null } : status)
-      setGoogleMessage(t('userProfile.googleDisconnected'))
-      setGoogleMessageError(false)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('userProfile.googleDisconnected'))
     } catch {
-      setGoogleMessageError(true)
-      setGoogleMessage(t('userProfile.googleDisconnectFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.googleDisconnectFailed'))
     } finally { setGoogleBusy(false) }
   }
 
@@ -109,16 +98,13 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
   const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setBusy(true)
-    setProfileMessage('')
     try {
       const updatedName = name.trim()
       const result = await api.auth.updateAccountName(updatedName)
-      setProfileMessageIsError(Boolean(result.error))
-      setProfileMessage(result.error ? t('userProfile.profileSaveFailed') : t('userProfile.profileSaved'))
-      if (!result.error) onUserNameUpdated(updatedName)
+      if (result.error) notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.profileSaveFailed'))
+      else { notifySystemAlert(SYSTEM_ALERT_KIND.success, t('userProfile.profileSaved')); onUserNameUpdated(updatedName) }
     } catch {
-      setProfileMessageIsError(true)
-      setProfileMessage(t('userProfile.profileSaveFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.profileSaveFailed'))
     } finally {
       setBusy(false)
     }
@@ -126,9 +112,7 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
 
   const savePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    setPasswordMessage('')
     if (newPassword !== confirmPassword) {
-      setPasswordMessageIsError(true)
       setPasswordConfirmationError(t('userProfile.passwordMismatch'))
       return
     }
@@ -136,16 +120,13 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
     setBusy(true)
     try {
       const result = await api.auth.changePassword({ currentPassword, newPassword })
-      setPasswordMessageIsError(Boolean(result.error))
-      setPasswordMessage(result.error ? t('userProfile.passwordChangeFailed') : t('userProfile.passwordChanged'))
-      if (!result.error) {
-        setCurrentPassword('')
-        setNewPassword('')
-        setConfirmPassword('')
+      if (result.error) notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.passwordChangeFailed'))
+      else {
+        notifySystemAlert(SYSTEM_ALERT_KIND.success, t('userProfile.passwordChanged'))
+        setCurrentPassword(''); setNewPassword(''); setConfirmPassword('')
       }
     } catch {
-      setPasswordMessageIsError(true)
-      setPasswordMessage(t('userProfile.passwordChangeFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.passwordChangeFailed'))
     } finally {
       setBusy(false)
     }
@@ -154,19 +135,18 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
   const startTwoFactor = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setBusy(true)
-    setSecurityMessage('')
     setBackupCodesCopied(false)
     try {
       const result = await api.auth.enableTotp(enablePassword)
       if (result.error || !result.data || !('totpURI' in result.data)) {
-        setSecurityMessage(t('userProfile.twoFactorEnableFailed'))
+        notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.twoFactorEnableFailed'))
       } else {
         setTwoFactorUri(result.data.totpURI)
         setBackupCodes(result.data.backupCodes)
         setEnablePassword('')
       }
     } catch {
-      setSecurityMessage(t('userProfile.twoFactorEnableFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.twoFactorEnableFailed'))
     } finally {
       setBusy(false)
     }
@@ -175,17 +155,12 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
   const confirmTwoFactor = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setBusy(true)
-    setSecurityMessage('')
     try {
       const result = await api.auth.verifyTotp(twoFactorCode)
-      if (result.error) setSecurityMessage(t('userProfile.twoFactorVerifyFailed'))
-      else {
-        setTwoFactorEnabled(true)
-        setTwoFactorUri('')
-        setTwoFactorCode('')
-      }
+      if (result.error) notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.twoFactorVerifyFailed'))
+      else { setTwoFactorEnabled(true); setTwoFactorUri(''); setTwoFactorCode('') }
     } catch {
-      setSecurityMessage(t('userProfile.twoFactorVerifyFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.twoFactorVerifyFailed'))
     } finally {
       setBusy(false)
     }
@@ -194,18 +169,12 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
   const disableTwoFactor = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setBusy(true)
-    setSecurityMessage('')
     try {
       const result = await api.auth.disableTotp(disablePassword)
-      if (result.error) setSecurityMessage(t('userProfile.twoFactorDisableFailed'))
-      else {
-        setTwoFactorEnabled(false)
-        setDisablePassword('')
-        setBackupCodes([])
-        setBackupCodesCopied(false)
-      }
+      if (result.error) notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.twoFactorDisableFailed'))
+      else { setTwoFactorEnabled(false); setDisablePassword(''); setBackupCodes([]); setBackupCodesCopied(false) }
     } catch {
-      setSecurityMessage(t('userProfile.twoFactorDisableFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.twoFactorDisableFailed'))
     } finally {
       setBusy(false)
     }
@@ -216,7 +185,7 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
       await navigator.clipboard.writeText(backupCodes.join('\n'))
       setBackupCodesCopied(true)
     } catch {
-      setSecurityMessage(t('userProfile.backupCodesCopyFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('userProfile.backupCodesCopyFailed'))
     }
   }
 
@@ -256,7 +225,6 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
           <label>{t('userProfile.email')}<TextField type="email" autoComplete="email" value={user.email} readOnly hint={t('userProfile.emailChangeHint')} /></label>
           <div className="user-profile-actions">
             <Button variant="primary" disabled={busy || !name.trim()}>{t('userProfile.saveProfile')}</Button>
-            {profileMessage && <p role={profileMessageIsError ? 'alert' : 'status'}>{profileMessage}</p>}
           </div>
         </form>
       </>}
@@ -272,7 +240,6 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
           <label>{t('userProfile.confirmPassword')}<TextField type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => { setConfirmPassword(event.target.value); setPasswordConfirmationError('') }} error={passwordConfirmationError} required minLength={8} /></label>
           <div className="user-profile-actions">
             <Button variant="primary" disabled={busy}>{t('userProfile.updatePassword')}</Button>
-            {passwordMessage && <p role={passwordMessageIsError ? 'alert' : 'status'}>{passwordMessage}</p>}
           </div>
         </form>
       </>}
@@ -312,7 +279,6 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
                 <label>{t('userProfile.currentPassword')}<TextField type="password" autoComplete="current-password" value={enablePassword} onChange={(event) => setEnablePassword(event.target.value)} required /></label>
                 <div className="user-profile-actions"><Button variant="primary" type="submit" disabled={busy || !enablePassword}>{t('userProfile.enableTwoFactor')}</Button></div>
               </form>}
-        {securityMessage && <p className="user-profile-feedback" role="alert">{securityMessage}</p>}
       </>}
 
       {activeTab === 'integrations' && <>
@@ -326,7 +292,7 @@ export function UserProfileWorkspace({ user, onUserNameUpdated }: { user: Profil
             {(!googleStatus.canCreateMeet || !googleStatus.canScheduleMeeting) && <p>{t('userProfile.googleMeetPermissionMissing')}</p>}
             <div className="user-profile-actions">{!googleStatus.canCreateMeet && <Button variant="primary" type="button" disabled={googleBusy} onClick={() => void connectGoogleCalendar()}>{googleBusy ? t('userProfile.googleConnecting') : t('userProfile.googleAuthorizeMeet')}</Button>}<Button type="button" disabled={googleBusy} onClick={() => void disconnectGoogleCalendar()}>{t('userProfile.googleDisconnect')}</Button></div>
           </> : <div className="user-profile-actions"><Button variant="primary" type="button" disabled={googleBusy} onClick={() => void connectGoogleCalendar()}>{googleBusy ? t('userProfile.googleConnecting') : t('userProfile.googleConnect')}</Button></div>}
-          {googleMessage && <p className="user-profile-feedback" role={googleMessageError ? 'alert' : 'status'}>{googleMessage}</p>}
+          {googleLoadFailed && <WorkspaceState kind="error" compact message={t('userProfile.googleLoadFailed')} />}
         </div>}
       </>}
     </section>

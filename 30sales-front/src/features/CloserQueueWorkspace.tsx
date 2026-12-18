@@ -1,4 +1,5 @@
 import { Button, IconButton, SelectField, TextField } from '../components/ui/FormControls'
+import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, Clock3, ListTodo, MessageCircle, RefreshCw, Search, ShieldAlert, UserRoundCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -157,38 +158,38 @@ export function CloserQueueWorkspace({ onOpenPipeline, onOpenInbox, onOpenTask }
   }, [businessLineId, kindFilter, debouncedQuery, sortKey, sortDirection, limit, offset, refresh, t, requestRefresh])
 
   const acceptHandoff = async (handoff: HandoffDto) => {
-    setAcceptingId(handoff.id); setError('')
+    setAcceptingId(handoff.id)
     try {
       const accepted = await api.handoffs.accept(handoff.id)
       requestRefresh()
       if (accepted.conversationId) onOpenInbox(accepted.conversationId)
     }
-    catch { setError(t('closerQueue.acceptFailed')) }
+    catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('closerQueue.acceptFailed')) }
     finally { setAcceptingId('') }
   }
   const openEvent = async (event: CloserEventDto) => {
-    setAcceptingId(event.id); setError('')
+    setAcceptingId(event.id)
     try {
       if (event.status !== 'acknowledged') await api.closerEvents.act(event.id, { action: 'acknowledge' })
       onOpenInbox(event.conversationId)
-    } catch { setError(t('closerQueue.eventActionFailed')) }
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('closerQueue.eventActionFailed')) }
     finally { setAcceptingId('') }
   }
   const actOnEvent = async (event: CloserEventDto, input: CloserEventActionInput) => {
-    setAcceptingId(event.id); setError('')
+    setAcceptingId(event.id)
     try {
       await api.closerEvents.act(event.id, input)
       setEventAssignTarget(''); setEventAssignId(''); requestRefresh()
-    } catch { setError(t('closerQueue.eventActionFailed')) }
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('closerQueue.eventActionFailed')) }
     finally { setAcceptingId('') }
   }
   const openSlaNotification = async (notification: CloserSlaNotificationDto) => {
-    setAcceptingId(notification.id); setError('')
+    setAcceptingId(notification.id)
     try {
       await api.closerEvents.readSlaNotification(notification.id)
       setSlaNotifications((current) => current.filter((item) => item.id !== notification.id))
       onOpenInbox(notification.conversationId)
-    } catch { setError(t('closerQueue.eventActionFailed')) }
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('closerQueue.eventActionFailed')) }
     finally { setAcceptingId('') }
   }
 

@@ -8,7 +8,8 @@ import { ACCOUNT_PERSON_STATUS } from '../accounts/accounts.constants';
 import { BRAZILIAN_STATE_NAMES } from '../locations/brazilian-states.constants';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from '../agents/assistant-runtime.constants';
 import { AccountContactCandidateDto, AccountContactPageDto, AccountContactRepositoryDto, CreateLeadWithOpportunityDto, CreateLeadWithOpportunityResultDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCandidateDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDeleteDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionContextDto, QualificationSuggestionRepositoryDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewLeadDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, TaskPageDto, TaskRecordDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, taskCompletionResultSchema } from './leads.dto';
-import { CONTACT_OUTREACH_AUDIT_ACTION, CONTACT_OUTREACH_DECISION, LEAD_ACCOUNT_CONTACT_AUDIT_ACTION, LEAD_ACCOUNT_CONTACT_MATCH_LIMIT, LEAD_ACCOUNT_CONTACT_RESULT, LEAD_CONTACT_CREATE_RESULT, LEAD_CONTACT_PHONE_MATCH_MIN_DIGITS, LEAD_CREATE_RESULT, LEAD_EMPTY_CONTACT_COUNT, LEAD_QUALIFICATION_FACT_AUDIT_ACTION, LEAD_QUALIFICATION_FACT_RESULT, LEAD_QUALIFICATION_SUGGESTION, LEAD_QUALIFICATION_SOURCE_DIRECTION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES, SDR_AGENT_KEY, SDR_READINESS_BLOCKER, SDR_READINESS_BLOCKERS, UNASSIGNED_SEGMENT_FILTER } from './constants';
+import { CONTACT_OUTREACH_AUDIT_ACTION, CONTACT_OUTREACH_BASES, CONTACT_OUTREACH_DECISION, LEAD_ACCOUNT_CONTACT_AUDIT_ACTION, LEAD_ACCOUNT_CONTACT_MATCH_LIMIT, LEAD_ACCOUNT_CONTACT_RESULT, LEAD_CONTACT_CREATE_RESULT, LEAD_CONTACT_PHONE_MATCH_MIN_DIGITS, LEAD_CREATE_RESULT, LEAD_EMPTY_CONTACT_COUNT, LEAD_QUALIFICATION_FACT_AUDIT_ACTION, LEAD_QUALIFICATION_FACT_RESULT, LEAD_QUALIFICATION_SUGGESTION, LEAD_QUALIFICATION_SOURCE_DIRECTION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES, SDR_AGENT_KEY, SDR_READINESS_BLOCKER, SDR_READINESS_BLOCKERS, UNASSIGNED_SEGMENT_FILTER, LEAD_TRANSITIONS } from './constants';
+import type { BulkApproveForSdrOutcome } from './leads.dto';
 
 type DuplicateRow = { leadId: string; accountName: string; contactName: string | null; email: string | null; phone: string | null; status: LeadRecordDto['status']; source: string };
 function parseTaskCompletionResult(value: string | null) {
@@ -773,5 +774,39 @@ export class LeadsRepository {
 
       return new CreateLeadWithOpportunityResultDto(lead.id, opportunity.id);
     });
+  }
+
+  async bulkApproveForSdr(input: { organizationId: string; leadIds: string[]; outreachBasis: (typeof CONTACT_OUTREACH_BASES)[number]; outreachEvidence: string; actorUserId: string; access: LeadRepositoryAccessDto; correlationId: string | null }): Promise<Array<{ leadId: string; outcome: BulkApproveForSdrOutcome }>> {
+    const results: Array<{ leadId: string; outcome: BulkApproveForSdrOutcome }> = [];
+    for (const leadId of input.leadIds) {
+      const outcome = await database.transaction(async (transaction): Promise<BulkApproveForSdrOutcome> => {
+        const [lead] = await transaction.select({ status: leads.status })
+          .from(leads).where(and(eq(leads.id, leadId), eq(leads.organizationId, input.organizationId), leadAccessCondition(input.access))).for('update').limit(1);
+        if (!lead) return 'invalid_status';
+        const readyStatuses: readonly string[] = ['ready', 'queued', 'contacting', 'responded', 'converted_to_sdr'];
+        if (readyStatuses.includes(lead.status)) return 'already_ready';
+        const canReachReady = LEAD_TRANSITIONS[lead.status]?.includes('ready') || lead.status === 'new';
+        if (!canReachReady) return 'invalid_status';
+        const now = new Date();
+        if (lead.status === 'new') {
+          await transaction.update(leads).set({ status: 'researching', updatedAt: now }).where(and(eq(leads.id, leadId), eq(leads.organizationId, input.organizationId)));
+          await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId, fromStatus: 'new', toStatus: 'researching', changedByUserId: input.actorUserId });
+          await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'lead.status_changed', entityType: 'lead', entityId: leadId, correlationId: input.correlationId, reason: 'Bulk SDR qualification', beforeState: { status: 'new' }, afterState: { status: 'researching' } });
+        }
+        await transaction.update(leads).set({ status: 'ready', updatedAt: now }).where(and(eq(leads.id, leadId), eq(leads.organizationId, input.organizationId)));
+        await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId, fromStatus: lead.status === 'new' ? 'researching' : lead.status, toStatus: 'ready', changedByUserId: input.actorUserId });
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: 'lead.status_changed', entityType: 'lead', entityId: leadId, correlationId: input.correlationId, reason: 'Bulk SDR qualification', beforeState: { status: lead.status === 'new' ? 'researching' : lead.status }, afterState: { status: 'ready' } });
+        const contacts = await transaction.select({ id: leadContacts.id, outreachDecision: leadContacts.outreachDecision, outreachBasis: leadContacts.outreachBasis })
+          .from(leadContacts).innerJoin(people, and(eq(people.id, leadContacts.personId), eq(people.organizationId, leadContacts.organizationId)))
+          .where(and(eq(leadContacts.leadId, leadId), eq(leadContacts.organizationId, input.organizationId), isNotNull(people.phone))).for('update');
+        for (const contact of contacts) {
+          await transaction.update(leadContacts).set({ outreachDecision: CONTACT_OUTREACH_DECISION.approved, outreachBasis: input.outreachBasis, outreachEvidence: input.outreachEvidence, outreachReviewedByUserId: input.actorUserId, outreachReviewedAt: now, updatedAt: now }).where(and(eq(leadContacts.id, contact.id), eq(leadContacts.organizationId, input.organizationId)));
+          await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: 'user', action: CONTACT_OUTREACH_AUDIT_ACTION, entityType: 'lead_contact', entityId: contact.id, correlationId: input.correlationId, beforeState: { decision: contact.outreachDecision, basis: contact.outreachBasis }, afterState: { decision: CONTACT_OUTREACH_DECISION.approved, basis: input.outreachBasis } });
+        }
+        return contacts.length > 0 ? 'approved' : 'no_eligible_contact';
+      }).catch((): BulkApproveForSdrOutcome => 'invalid_status');
+      results.push({ leadId, outcome });
+    }
+    return results;
   }
 }

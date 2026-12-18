@@ -1,6 +1,6 @@
 import { request } from '../request';
 import { z } from 'zod';
-import { type AccountMarketSegment, type CreateLeadContactInput, type CreateLeadInput, type CreateLeadWithOpportunityInput, type CreateQualificationFactInput, type LeadSortBy, type LeadStatus, accountContactPageSchema, leadAssigneeSchema, leadContactSchema, leadDuplicateCheckSchema, leadPageSchema, leadSchema, leadWithOpportunityResultSchema, qualificationFactPageSchema, qualificationFactSchema, qualificationSuggestionsSchema, reviewContactOutreachSchema, sdrPreviewChannelSchema, sdrPreviewSchema, sdrReadinessSchema } from '../contracts';
+import { type AccountMarketSegment, type CreateLeadContactInput, type CreateLeadInput, type CreateLeadWithOpportunityInput, type CreateQualificationFactInput, type LeadSortBy, type LeadStatus, type ContactOutreachBasis, accountContactPageSchema, bulkApproveForSdrResultSchema, leadAssigneeSchema, leadContactSchema, leadDuplicateCheckSchema, leadPageSchema, leadSchema, leadWithOpportunityResultSchema, qualificationFactPageSchema, qualificationFactSchema, qualificationSuggestionsSchema, reviewContactOutreachSchema, sdrPreviewChannelSchema, sdrPreviewSchema, sdrReadinessSchema } from '../contracts';
 import { buildQueryString } from '../buildQueryString';
 
 
@@ -33,4 +33,5 @@ export const leadsApi = {
     updateContact: (leadId: string, contactId: string, isInterested: boolean) => request(`/api/v1/leads/${encodeURIComponent(leadId)}/contacts/${encodeURIComponent(contactId)}`, leadContactSchema, { method: 'PATCH', body: JSON.stringify({ isInterested }) }),
     reviewContactOutreach: (leadId: string, contactId: string, input: z.infer<typeof reviewContactOutreachSchema>) => request(`/api/v1/leads/${encodeURIComponent(leadId)}/contacts/${encodeURIComponent(contactId)}/outreach-review`, leadContactSchema, { method: 'PATCH', body: JSON.stringify(input) }),
     setPrimaryContact: (leadId: string, contactId: string) => request(`/api/v1/leads/${encodeURIComponent(leadId)}/contacts/${encodeURIComponent(contactId)}/primary`, leadContactSchema, { method: 'PATCH' }),
+    bulkApproveForSdr: (input: { leadIds: string[]; outreachBasis: ContactOutreachBasis; outreachEvidence: string }) => request('/api/v1/leads/bulk-approve-for-sdr', bulkApproveForSdrResultSchema, { method: 'POST', body: JSON.stringify(input) }),
   };

@@ -160,6 +160,10 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
   const [sdrPreviewChannelId, setSdrPreviewChannelId] = useState('')
   const [sdrPreviewLoading, setSdrPreviewLoading] = useState(false)
   const [sdrPreviewError, setSdrPreviewError] = useState(false)
+  const [bulkApproveBasis, setBulkApproveBasis] = useState('')
+  const [bulkApproveEvidence, setBulkApproveEvidence] = useState('')
+  const [bulkApproveLoading, setBulkApproveLoading] = useState(false)
+  const [bulkApproveMessage, setBulkApproveMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [contactForm, setContactForm] = useState<CreateLeadContactInput>({ name: '', email: '', phone: '', jobTitle: '', isInterested: false, referralNote: '', notes: '' })
   const [enrollLead, setEnrollLead] = useState<LeadDto | null>(null)
   const [enrollSequences, setEnrollSequences] = useState<FollowUpSequenceDto[]>([])
@@ -200,10 +204,29 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
     if (action === 'assistant') navigate('/settings/assistant')
   }
   const loadSdrPreview = async (offset = 0, channelId = sdrPreviewChannelId) => {
-    setSdrPreviewLoading(true); setSdrPreviewError(false)
+    setSdrPreviewLoading(true); setSdrPreviewError(false); setBulkApproveMessage(null)
     try { setSdrPreview(await api.leads.sdrPreview({ channelId: channelId || undefined, businessLineId: businessLineFilter || undefined, limit: SDR_PREVIEW_PAGE_SIZE, offset })) }
     catch { setSdrPreviewError(true) }
     finally { setSdrPreviewLoading(false) }
+  }
+  const submitBulkApprove = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!sdrPreview || bulkApproveLoading) return
+    const basis = CONTACT_OUTREACH_BASIS_VALUES.find((v) => v === bulkApproveBasis)
+    if (!basis || bulkApproveEvidence.trim().length < 3) return
+    const leadIds = sdrPreview.leads.map((lead) => lead.leadId)
+    setBulkApproveLoading(true); setBulkApproveMessage(null)
+    try {
+      const results = await api.leads.bulkApproveForSdr({ leadIds, outreachBasis: basis, outreachEvidence: bulkApproveEvidence.trim() })
+      const approved = results.filter((r) => r.outcome === 'approved').length
+      const skipped = results.filter((r) => r.outcome === 'already_ready').length
+      const noContact = results.filter((r) => r.outcome === 'no_eligible_contact').length
+      const invalid = results.filter((r) => r.outcome === 'invalid_status').length
+      setBulkApproveMessage({ kind: 'success', text: t('sdrPreview.bulkApprove.success', { approved, skipped, noContact, invalid }) })
+      setBulkApproveBasis(''); setBulkApproveEvidence('')
+      void loadSdrPreview(sdrPreview.pagination.offset)
+    } catch { setBulkApproveMessage({ kind: 'error', text: t('sdrPreview.bulkApprove.failed') }) }
+    finally { setBulkApproveLoading(false) }
   }
   const openSdrPreview = async () => {
     setSdrPreviewOpen(true); setSdrPreview(null); setSdrPreviewError(false); setSdrPreviewLoading(true)
@@ -720,13 +743,23 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       <Button type="button" role="tab" aria-selected={isAllLeadsQueue} tabIndex={isAllLeadsQueue ? 0 : -1} className={isAllLeadsQueue ? 'selected' : ''} onClick={showAllLeads}>{t('leads.allLeadsView')}</Button>
       <Button type="button" role="tab" aria-selected={isMySdrQueue} tabIndex={isMySdrQueue ? 0 : -1} className={isMySdrQueue ? 'selected' : ''} onClick={showMySdrQueue} disabled={!currentUserId}>{t('leads.mySdrQueueView')}</Button>
     </Tabs>
-    <Modal open={sdrPreviewOpen} onOpenChange={(open) => { setSdrPreviewOpen(open); if (!open) { setSdrPreview(null); setSdrPreviewError(false); setSdrPreviewChannels([]); setSdrPreviewChannelId('') } }} title={t('sdrPreview.title')} description={t('sdrPreview.description')} closeLabel={t('common.close')} className="sdr-preview-modal">
+    <Modal open={sdrPreviewOpen} onOpenChange={(open) => { setSdrPreviewOpen(open); if (!open) { setSdrPreview(null); setSdrPreviewError(false); setSdrPreviewChannels([]); setSdrPreviewChannelId(''); setBulkApproveBasis(''); setBulkApproveEvidence(''); setBulkApproveMessage(null) } }} title={t('sdrPreview.title')} description={t('sdrPreview.description')} closeLabel={t('common.close')} className="sdr-preview-modal">
       {sdrPreviewError ? <WorkspaceState kind="error" compact message={t('sdrPreview.loadFailed')}><Button onClick={() => void loadSdrPreview(sdrPreview?.pagination.offset ?? 0)}>{t('sdrPreview.retry')}</Button></WorkspaceState> : sdrPreviewLoading ? <ul className="sdr-preview-list" aria-hidden="true">{Array.from({ length: 4 }, (_, i) => <li key={i} className="sdr-preview-sk-item"><div><span className="skeleton lead-sk-name" style={{ width: `${[72, 85, 65, 78][i]}%` }} /><span className="skeleton lead-sk-sub" style={{ width: `${[55, 68, 60, 50][i]}%` }} /></div><span className="skeleton lead-sk-badge" /></li>)}</ul> : sdrPreview && <>
         <label className="sdr-preview-channel">{t('sdrPreview.channel')}<SelectField value={sdrPreviewChannelId} onChange={(event) => { const channelId = event.target.value; setSdrPreviewChannelId(channelId); void loadSdrPreview(0, channelId) }}><option value="">{t('sdrPreview.chooseChannel')}</option>{sdrPreviewChannels.map((channel) => <option key={channel.id} value={channel.id} disabled={!channel.isActive || !channel.isConfigured}>{channel.displayName}{channel.businessLineName ? ` · ${channel.businessLineName}` : ''} · {channel.phoneNumber} · {t(channel.isActive ? channel.isConfigured ? 'sdrPreview.channelReady' : 'sdrPreview.channelUnconfigured' : 'sdrPreview.channelInactive')}</option>)}</SelectField></label>
         {sdrPreviewChannels.length === 0 && <p className="form-hint">{t('sdrPreview.noChannels')}</p>}
         <div className="sdr-preview-summary"><strong>{t('sdrPreview.pageCount', { count: sdrPreview.leads.length, total: sdrPreview.pagination.total })}</strong><span>{t('sdrPreview.withoutBlockers', { count: sdrPreview.pageSummary.withoutBlockers })}</span><span>{t('sdrPreview.blocked', { count: sdrPreview.pageSummary.blocked })}</span></div>
         {sdrPreview.leads.length === 0 ? <WorkspaceState kind="empty" message={t('sdrPreview.empty')} /> : <ul className="sdr-preview-list">{sdrPreview.leads.map((lead) => <li key={lead.leadId}><div><strong>{lead.accountName}</strong><small>{lead.contactName ?? t('leadContacts.noPrimary')} · {t(`leads.sources.${lead.source}`)}</small></div>{lead.blockers.length === 0 ? <span className="sdr-preview-ready">{t('sdrPreview.ready')}</span> : <ul>{lead.blockers.map((blocker) => <li key={blocker}>{t(`sdrReadiness.blockers.${blocker}`)}</li>)}</ul>}</li>)}</ul>}
-        <div className="sdr-preview-pagination"><Button aria-label={t('table.previous')} disabled={sdrPreview.pagination.offset === PAGINATION_OFFSET_START} onClick={() => void loadSdrPreview(Math.max(PAGINATION_OFFSET_START, sdrPreview.pagination.offset - sdrPreview.pagination.limit))}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(sdrPreview.pagination.offset / sdrPreview.pagination.limit) + 1} pageCount={Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil(sdrPreview.pagination.total / sdrPreview.pagination.limit))} onPageChange={(page) => void loadSdrPreview((page - 1) * sdrPreview.pagination.limit)} /><Button aria-label={t('table.next')} disabled={!sdrPreview.pagination.hasNextPage} onClick={() => void loadSdrPreview(sdrPreview.pagination.offset + sdrPreview.pagination.limit)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
+        <div className="sdr-preview-pagination"><Button aria-label={t('table.previous')} disabled={sdrPreview.pagination.offset === PAGINATION_OFFSET_START || bulkApproveLoading} onClick={() => void loadSdrPreview(Math.max(PAGINATION_OFFSET_START, sdrPreview.pagination.offset - sdrPreview.pagination.limit))}><ChevronLeft size={16} aria-hidden="true" /></Button><PaginationPages page={Math.floor(sdrPreview.pagination.offset / sdrPreview.pagination.limit) + 1} pageCount={Math.max(PAGINATION_MINIMUM_PAGE_COUNT, Math.ceil(sdrPreview.pagination.total / sdrPreview.pagination.limit))} onPageChange={(page) => void loadSdrPreview((page - 1) * sdrPreview.pagination.limit)} /><Button aria-label={t('table.next')} disabled={!sdrPreview.pagination.hasNextPage || bulkApproveLoading} onClick={() => void loadSdrPreview(sdrPreview.pagination.offset + sdrPreview.pagination.limit)}><ChevronRight size={16} aria-hidden="true" /></Button></div>
+        {sdrPreview.leads.length > 0 && <details className="sdr-bulk-approve">
+          <summary>{t('sdrPreview.bulkApprove.title')}</summary>
+          <p className="form-hint">{t('sdrPreview.bulkApprove.description', { count: sdrPreview.leads.length })}</p>
+          <form onSubmit={(event) => void submitBulkApprove(event)}>
+            <label>{t('sdrPreview.bulkApprove.basis')}<SelectField value={bulkApproveBasis} onChange={(event) => setBulkApproveBasis(event.target.value)} required><option value="">{t('contactOutreach.chooseBasis')}</option>{CONTACT_OUTREACH_BASIS_VALUES.map((basis) => <option key={basis} value={basis}>{t(`contactOutreach.bases.${basis}`)}</option>)}</SelectField></label>
+            <label>{t('sdrPreview.bulkApprove.evidence')}<TextareaField value={bulkApproveEvidence} onChange={(event) => setBulkApproveEvidence(event.target.value)} maxLength={2000} minLength={3} required /></label>
+            {bulkApproveMessage && <p className={bulkApproveMessage.kind === 'error' ? 'form-error' : 'form-success'} role="status">{bulkApproveMessage.text}</p>}
+            <Button type="submit" variant="primary" disabled={bulkApproveLoading || !bulkApproveBasis || bulkApproveEvidence.trim().length < 3}>{bulkApproveLoading ? t('sdrPreview.bulkApprove.loading') : t('sdrPreview.bulkApprove.action', { count: sdrPreview.leads.length })}</Button>
+          </form>
+        </details>}
         <p className="form-hint">{t('sdrPreview.noSend')}</p>
       </>}
     </Modal>

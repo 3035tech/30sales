@@ -70,6 +70,7 @@ export const CONTACT_OUTREACH_DECISION_VALUES = ['pending', 'approved', 'blocked
 export const CONTACT_OUTREACH_DECISION = { pending: CONTACT_OUTREACH_DECISION_VALUES[0], approved: CONTACT_OUTREACH_DECISION_VALUES[1], blocked: CONTACT_OUTREACH_DECISION_VALUES[2] } as const;
 export const CONTACT_OUTREACH_BASIS_VALUES = ['documented_permission', 'existing_relationship', 'organization_policy', 'other'] as const;
 export const CONTACT_OUTREACH_BASIS = { documentedPermission: CONTACT_OUTREACH_BASIS_VALUES[0], existingRelationship: CONTACT_OUTREACH_BASIS_VALUES[1], organizationPolicy: CONTACT_OUTREACH_BASIS_VALUES[2], other: CONTACT_OUTREACH_BASIS_VALUES[3] } as const;
+export type ContactOutreachBasis = typeof CONTACT_OUTREACH_BASIS_VALUES[number];
 export const ASSISTANT_RUN_OPERATION = { replyGeneration: 'reply_generation', audioTranscription: 'audio_transcription' } as const;
 export const ASSISTANT_RUN_STATUS = { started: 'started', completed: 'completed', failed: 'failed' } as const;
 export const assistantRunOperation = z.enum([ASSISTANT_RUN_OPERATION.replyGeneration, ASSISTANT_RUN_OPERATION.audioTranscription]);
@@ -101,6 +102,8 @@ export const reviewContactOutreachSchema = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal(CONTACT_OUTREACH_DECISION.approved), basis: contactOutreachBasis, evidence: z.string().trim().min(3).max(2000) }).strict(),
   z.object({ decision: z.literal(CONTACT_OUTREACH_DECISION.blocked), basis: contactOutreachBasis, evidence: z.string().trim().min(3).max(2000) }).strict(),
 ]);
+export const BULK_APPROVE_FOR_SDR_OUTCOMES = ['approved', 'already_ready', 'invalid_status', 'no_eligible_contact'] as const;
+export const bulkApproveForSdrResultSchema = z.array(z.object({ leadId: z.string().uuid(), outcome: z.enum(BULK_APPROVE_FOR_SDR_OUTCOMES) }));
 export const createLeadContactSchema = z.object({ name: z.string().trim().min(2).max(160), email: z.union([z.string().trim().email().max(254), z.literal('')]).optional(), phone: z.string().trim().max(40).optional(), jobTitle: z.string().trim().max(120).optional(), isInterested: z.boolean(), referralNote: z.string().trim().max(500).optional(), notes: z.string().trim().max(2000).optional() });
 export const leadDuplicateCandidateSchema = z.object({ id: z.string().uuid(), accountName: z.string(), contactName: z.string().nullable(), status: leadStatus, source: z.string(), matchedBy: z.array(z.enum(['account_name', 'email', 'phone'])) });
 export const leadDuplicateCheckSchema = z.object({ candidates: z.array(leadDuplicateCandidateSchema) });

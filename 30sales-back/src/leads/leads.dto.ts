@@ -133,6 +133,14 @@ export class TaskRepositoryListDto { constructor(readonly organizationId: string
 export class TaskRepositoryCreateDto { constructor(readonly organizationId: string, readonly leadId: string, readonly createdByUserId: string, readonly title: string, readonly type: TaskTypeDto, readonly dueAt: Date, readonly access: LeadRepositoryAccessDto, readonly correlationId: string | null = null) {} }
 export class TaskRepositoryCompleteDto { constructor(readonly organizationId: string, readonly taskId: string, readonly actorUserId: string, readonly access: LeadRepositoryAccessDto, readonly completedAt: Date, readonly input: CompleteTaskDto, readonly correlationId: string | null = null) {} }
 
+export const bulkApproveForSdrSchema = z.object({
+  leadIds: z.array(z.string().uuid()).min(1).max(200),
+  outreachBasis: z.enum(CONTACT_OUTREACH_BASES),
+  outreachEvidence: z.string().trim().min(3).max(2000),
+}).strict();
+export type BulkApproveForSdrDto = z.infer<typeof bulkApproveForSdrSchema>;
+export type BulkApproveForSdrOutcome = 'approved' | 'already_ready' | 'invalid_status' | 'no_eligible_contact';
+
 export const createLeadWithOpportunitySchema = z.object({
   contactName: z.string().trim().min(2).max(160),
   phone: phoneNumberSchema.optional(),

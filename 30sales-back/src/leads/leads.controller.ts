@@ -2,8 +2,8 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { assignLeadSchema, createLeadContactSchema, createLeadSchema, createLeadWithOpportunitySchema, createQualificationFactSchema, leadDuplicateCheckSchema, listAccountContactsSchema, linkAccountContactSchema, listLeadsSchema, listQualificationFactsSchema, listSdrPreviewSchema, reviewContactOutreachSchema, updateLeadContactSchema, updateLeadStatusSchema, createTaskSchema, listTasksSchema, completeTaskSchema } from './leads.dto';
-import type { AssignLeadDto, CreateLeadContactDto, CreateLeadDto, CreateLeadWithOpportunityDto, CreateQualificationFactDto, LeadDuplicateCheckDto, ListAccountContactsQueryDto, LinkAccountContactDto, ListLeadsQueryDto, ListQualificationFactsQueryDto, ListSdrPreviewQueryDto, ReviewContactOutreachDto, UpdateLeadContactDto, UpdateLeadStatusDto, CreateTaskDto, ListTasksQueryDto, CompleteTaskDto } from './leads.dto';
+import { assignLeadSchema, bulkApproveForSdrSchema, createLeadContactSchema, createLeadSchema, createLeadWithOpportunitySchema, createQualificationFactSchema, leadDuplicateCheckSchema, listAccountContactsSchema, linkAccountContactSchema, listLeadsSchema, listQualificationFactsSchema, listSdrPreviewSchema, reviewContactOutreachSchema, updateLeadContactSchema, updateLeadStatusSchema, createTaskSchema, listTasksSchema, completeTaskSchema } from './leads.dto';
+import type { AssignLeadDto, BulkApproveForSdrDto, CreateLeadContactDto, CreateLeadDto, CreateLeadWithOpportunityDto, CreateQualificationFactDto, LeadDuplicateCheckDto, ListAccountContactsQueryDto, LinkAccountContactDto, ListLeadsQueryDto, ListQualificationFactsQueryDto, ListSdrPreviewQueryDto, ReviewContactOutreachDto, UpdateLeadContactDto, UpdateLeadStatusDto, CreateTaskDto, ListTasksQueryDto, CompleteTaskDto } from './leads.dto';
 import { LeadsService } from './leads.service';
 import { z } from 'zod';
 
@@ -42,6 +42,10 @@ export class LeadsController {
   @Post('duplicate-check')
   checkDuplicates(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(leadDuplicateCheckSchema)) dto: LeadDuplicateCheckDto) {
     return this.leadsService.findPossibleDuplicates(request, dto);
+  }
+  @Post('bulk-approve-for-sdr')
+  bulkApproveForSdr(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(bulkApproveForSdrSchema)) dto: BulkApproveForSdrDto) {
+    return this.leadsService.bulkApproveForSdr(request, dto);
   }
   @Post()
   create(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(createLeadSchema)) dto: CreateLeadDto) {

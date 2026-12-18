@@ -293,6 +293,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [opportunityDueAtMinimum, setOpportunityDueAtMinimum] = useState('')
   const [opportunityGenerating, setOpportunityGenerating] = useState(false)
   const [opportunitySaving, setOpportunitySaving] = useState(false)
+  const [opportunityCompanyName, setOpportunityCompanyName] = useState('')
   const [opportunityError, setOpportunityError] = useState('')
   const [followUpOpen, setFollowUpOpen] = useState(false)
   const [followUpRequestKey, setFollowUpRequestKey] = useState('')
@@ -825,7 +826,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     if (!selected) return
     setOpportunityRequestKey(crypto.randomUUID())
     setLeadSearch(''); setLeadOptions([]); setReconcileLeadId(''); setReconcileLead(null)
-    setOpportunitySummary(''); setOpportunityFacts([]); setOpportunityUnknowns([]); setOpportunityNextAction(''); setOpportunityDueAt(''); setOpportunityDueAtMinimum(dateTimeInputInOperationTimeZone(new Date(Date.now() + 60_000).toISOString())); setOpportunityError(''); setOpportunityOpen(true)
+    setOpportunitySummary(''); setOpportunityFacts([]); setOpportunityUnknowns([]); setOpportunityNextAction(''); setOpportunityDueAt(''); setOpportunityDueAtMinimum(dateTimeInputInOperationTimeZone(new Date(Date.now() + 60_000).toISOString())); setOpportunityCompanyName(''); setOpportunityError(''); setOpportunityOpen(true)
   }
   const openFollowUp = () => {
     if (!selected) return
@@ -859,14 +860,14 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }
   const saveOpportunityFromConversation = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!selected || !reconcileLeadId || !opportunitySummary.trim() || !opportunityNextAction.trim() || !opportunityDueAt) return
+    if (!selected || (!reconcileLeadId && !selected.personName) || !opportunitySummary.trim() || !opportunityNextAction.trim() || !opportunityDueAt) return
     if (new Date(instantFromOperationDateTimeInput(opportunityDueAt)).getTime() <= Date.now()) {
       setOpportunityError(t('inbox.opportunityCreation.dueAtPast'))
       return
     }
     setOpportunitySaving(true); setOpportunityError('')
     try {
-      await api.inbox.createOpportunity(selected.id, { requestKey: opportunityRequestKey || crypto.randomUUID(), leadId: reconcileLeadId, createOpportunity: true, summary: opportunitySummary.trim(), confirmedFacts: opportunityFacts, unknowns: opportunityUnknowns, nextAction: opportunityNextAction.trim(), nextActionAt: instantFromOperationDateTimeInput(opportunityDueAt) })
+      await api.inbox.createOpportunity(selected.id, { requestKey: opportunityRequestKey || crypto.randomUUID(), ...(reconcileLeadId ? { leadId: reconcileLeadId } : {}), ...(opportunityCompanyName.trim() ? { companyName: opportunityCompanyName.trim() } : {}), createOpportunity: true, summary: opportunitySummary.trim(), confirmedFacts: opportunityFacts, unknowns: opportunityUnknowns, nextAction: opportunityNextAction.trim(), nextActionAt: instantFromOperationDateTimeInput(opportunityDueAt) })
       setOpportunityOpen(false); await refresh()
     } catch (error) { setOpportunityError(error instanceof ApiError && error.code === 'CONVERSATION_OPPORTUNITY_CONFLICT' ? t('inbox.opportunityCreation.conflict') : t('inbox.opportunityCreation.failed')) }
     finally { setOpportunitySaving(false) }
@@ -1130,14 +1131,16 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
         {!leadSearchLoading && !leadSearchFailed && leadSearch.trim().length >= 2 && leadOptions.length === 0 && <WorkspaceState kind="empty" compact message={t('inbox.contactReconciliation.noResults')} />}
         {leadOptions.length > 0 && <div className="inbox-contact-reconcile-options" role="group" aria-label={t('inbox.contactReconciliation.results')}>{leadOptions.map((lead) => <Button key={lead.id} type="button" className={reconcileLeadId === lead.id ? 'active' : ''} aria-pressed={reconcileLeadId === lead.id} onClick={() => { setReconcileLeadId(lead.id); setReconcileLead(lead); setOpportunityError('') }}>{lead.accountName} · {lead.contactName ?? t('inbox.unknownContact')}</Button>)}</div>}
         {reconcileLead && <p className="inbox-contact-reconcile-selected"><strong>{t('inbox.contactReconciliation.selectedLead')}:</strong> {reconcileLead.accountName} · {reconcileLead.contactName ?? t('inbox.unknownContact')}</p>}
-        <Button type="button" disabled={!reconcileLeadId || opportunityGenerating} onClick={() => void generateOpportunityContext()}><Sparkles size={15} />{opportunityGenerating ? t('inbox.opportunityCreation.generating') : t('inbox.opportunityCreation.generate')}</Button>
+        {!reconcileLeadId && selected?.personName && <p className="inbox-opportunity-no-lead-hint">{t('inbox.opportunityCreation.noLeadHint')}</p>}
+        {!reconcileLeadId && selected?.personName && <label>{t('inbox.opportunityCreation.companyOptional')}<TextField value={opportunityCompanyName} onChange={(event) => setOpportunityCompanyName(event.target.value)} maxLength={160} placeholder={t('inbox.opportunityCreation.companyPlaceholder')} /></label>}
+        <Button type="button" disabled={opportunityGenerating} onClick={() => void generateOpportunityContext()}><Sparkles size={15} />{opportunityGenerating ? t('inbox.opportunityCreation.generating') : t('inbox.opportunityCreation.generate')}</Button>
         <FormField label={t('inbox.opportunityCreation.summary')}><TextareaField value={opportunitySummary} onChange={(event) => { setOpportunitySummary(event.target.value); setOpportunityError('') }} maxLength={8000} /></FormField>
         {opportunityFacts.length > 0 && <div><strong>{t('inbox.opportunityCreation.facts')}</strong><ul>{opportunityFacts.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
         {opportunityUnknowns.length > 0 && <div><strong>{t('inbox.opportunityCreation.unknowns')}</strong><p className="inbox-opportunity-unknowns-hint">{t('inbox.opportunityCreation.unknownsHint')}</p><ul>{opportunityUnknowns.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
         <FormField label={t('inbox.opportunityCreation.nextAction')} required><TextField value={opportunityNextAction} onChange={(event) => { setOpportunityNextAction(event.target.value); setOpportunityError('') }} maxLength={500} required /></FormField>
         <FormField label={t('inbox.opportunityCreation.dueAt')} required><CalendarField mode="datetime-local" min={opportunityDueAtMinimum} value={opportunityDueAt} onValueChange={(value) => { setOpportunityDueAt(value); setOpportunityError('') }} required /></FormField>
         {opportunityError && <WorkspaceState kind="error" compact message={opportunityError} />}
-        <Button type="submit" disabled={opportunitySaving || !reconcileLeadId || opportunitySummary.trim().length < 10 || opportunityNextAction.trim().length < 3 || !opportunityDueAt}>{opportunitySaving ? t('common.saving') : t('inbox.opportunityCreation.save')}</Button>
+        <Button type="submit" disabled={opportunitySaving || (!reconcileLeadId && !selected?.personName) || opportunitySummary.trim().length < 10 || opportunityNextAction.trim().length < 3 || !opportunityDueAt}>{opportunitySaving ? t('common.saving') : t('inbox.opportunityCreation.save')}</Button>
       </form>
     </Modal>
     <Modal open={followUpOpen} onOpenChange={(open) => { if (!followUpSaving) setFollowUpOpen(open) }} title={t('inbox.followUp.title')} description={t('inbox.followUp.description')} closeLabel={t('common.close')} className="inbox-follow-up-modal">

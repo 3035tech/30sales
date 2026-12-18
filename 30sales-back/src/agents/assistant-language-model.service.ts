@@ -313,75 +313,81 @@ export class AssistantLanguageModelService {
     const systemPrompt = `${input.systemPrompt.trim()}\n\nReturn the requested result using the provided tool. Do not answer outside the tool.`;
     const bounded = boundAssistantRequest({ systemPrompt, messages: input.messages });
     const tool = input.tool.strict ? { ...input.tool, input_schema: normalizeAnthropicStrictSchema(input.tool.input_schema) } : input.tool;
-    let response: Response;
-    try {
-      response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': env.ANTHROPIC_API_KEY },
-        body: JSON.stringify({
-          model,
-          max_tokens: 4096,
-          ...(anthropicThinkingByModel[model] ? { thinking: anthropicThinkingByModel[model] } : {}),
-          ...(model === 'claude-haiku-5-5' ? {} : { output_config: { effort: 'low' } }),
-          tools: [tool],
-          tool_choice: { type: 'any' },
-          system: bounded.systemPrompt,
-          messages: bounded.messages,
-        }),
-        signal: AbortSignal.timeout(20000),
-        redirect: 'error',
-      });
-    } catch (error) {
-      throw new AssistantRuntimeModelError('ASSISTANT_MODEL_CONNECTION_FAILED', true, {
-        provider: 'anthropic', providerRequestId: null,
-        providerErrorType: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN',
-        providerErrorCategory: 'connection_failure', providerErrorCode: null, providerErrorParam: null,
-        requestMessageCount: bounded.messages.length,
-        requestMessageChars: bounded.messages.reduce((total, message) => total + message.content.length, 0),
-        requestSystemPromptChars: bounded.systemPrompt.length,
-        requestToolSchemaBytes: Buffer.byteLength(JSON.stringify(tool.input_schema), 'utf8'),
-      });
-    }
-    if (!response.ok) {
-      const diagnostics = await anthropicErrorDiagnostics(response).catch(() => ({
-        provider: 'anthropic' as const,
-        providerRequestId: response.headers.get('request-id')?.slice(0, 120) ?? null,
-        providerErrorType: null,
-        providerErrorCategory: response.status === 429 ? 'rate_limit' : response.status >= 500 ? 'provider_failure' : 'invalid_request',
-        providerErrorCode: null,
-        providerErrorParam: null,
-        providerHttpStatus: response.status,
-      }));
-      throw new AssistantRuntimeModelError(`ASSISTANT_MODEL_HTTP_${response.status}`, diagnostics.providerErrorCategory !== 'quota' && (response.status === 429 || response.status >= 500), {
-        ...diagnostics,
-        requestMessageCount: bounded.messages.length,
-        requestMessageChars: bounded.messages.reduce((total, message) => total + message.content.length, 0),
-        requestSystemPromptChars: bounded.systemPrompt.length,
-        requestToolSchemaBytes: Buffer.byteLength(JSON.stringify(tool.input_schema), 'utf8'),
-      });
-    }
-    const responseDiagnostics = (providerResponseIssue: NonNullable<AssistantModelErrorDiagnostics['providerResponseIssue']>): AssistantModelErrorDiagnostics => ({
-      provider: 'anthropic', providerRequestId: response.headers.get('request-id')?.slice(0, 120) ?? null,
-      providerErrorType: null, providerErrorCategory: 'invalid_response', providerHttpStatus: response.status, providerResponseIssue,
+    const requestBody = JSON.stringify({
+      model,
+      max_tokens: 4096,
+      ...(anthropicThinkingByModel[model] ? { thinking: anthropicThinkingByModel[model] } : {}),
+      ...(model === 'claude-haiku-5-5' ? {} : { output_config: { effort: 'low' } }),
+      tools: [tool],
+      tool_choice: { type: 'any' },
+      system: bounded.systemPrompt,
+      messages: bounded.messages,
     });
-    let responsePayload: unknown;
-    try { responsePayload = await response.json() as unknown; }
-    catch { throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('invalid_json')); }
-    const parsed = responseSchema.safeParse(responsePayload);
-    if (!parsed.success) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('invalid_envelope'));
-    if (parsed.data.stop_reason === 'refusal') throw new AssistantRuntimeModelError('ASSISTANT_MODEL_REFUSED', false);
-    const toolResult = parsed.data.content.find((block) => block.type === ASSISTANT_RESPONSE_BLOCK_TYPE.toolUse && block.name === input.tool.name);
-    if (!toolResult) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('missing_tool_use'));
-    const result = input.resultSchema.safeParse(toolResult.input);
-    if (!result.success) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('invalid_tool_input'));
-    const providerStopReason = parsed.data.stop_reason;
-    const stopReason: AssistantStopReason = ASSISTANT_STOP_REASON_VALUES.find((reason) => reason !== ASSISTANT_STOP_REASONS.other && reason === providerStopReason) ?? ASSISTANT_STOP_REASONS.other;
-    return {
-      result: result.data,
-      usageInputTokens: parsed.data.usage?.input_tokens ?? null,
-      usageOutputTokens: parsed.data.usage?.output_tokens ?? null,
-      stopReason,
-      latencyMs: Math.max(0, Date.now() - startedAt),
+    const requestMeta = {
+      requestMessageCount: bounded.messages.length,
+      requestMessageChars: bounded.messages.reduce((total, message) => total + message.content.length, 0),
+      requestSystemPromptChars: bounded.systemPrompt.length,
+      requestToolSchemaBytes: Buffer.byteLength(JSON.stringify(tool.input_schema), 'utf8'),
     };
+    const attempt = async (): Promise<{ result: T; usageInputTokens: number | null; usageOutputTokens: number | null; stopReason: AssistantStopReason }> => {
+      let response: Response;
+      try {
+        response = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'x-api-key': env.ANTHROPIC_API_KEY! },
+          body: requestBody,
+          signal: AbortSignal.timeout(20000),
+          redirect: 'error',
+        });
+      } catch (error) {
+        throw new AssistantRuntimeModelError('ASSISTANT_MODEL_CONNECTION_FAILED', true, {
+          provider: 'anthropic', providerRequestId: null,
+          providerErrorType: error instanceof Error ? error.name.slice(0, 80) : 'UNKNOWN',
+          providerErrorCategory: 'connection_failure', providerErrorCode: null, providerErrorParam: null,
+          ...requestMeta,
+        });
+      }
+      if (!response.ok) {
+        const diagnostics = await anthropicErrorDiagnostics(response).catch(() => ({
+          provider: 'anthropic' as const,
+          providerRequestId: response.headers.get('request-id')?.slice(0, 120) ?? null,
+          providerErrorType: null,
+          providerErrorCategory: response.status === 429 ? 'rate_limit' : response.status >= 500 ? 'provider_failure' : 'invalid_request',
+          providerErrorCode: null,
+          providerErrorParam: null,
+          providerHttpStatus: response.status,
+        }));
+        throw new AssistantRuntimeModelError(`ASSISTANT_MODEL_HTTP_${response.status}`, diagnostics.providerErrorCategory !== 'quota' && (response.status === 429 || response.status >= 500), {
+          ...diagnostics, ...requestMeta,
+        });
+      }
+      const responseDiagnostics = (providerResponseIssue: NonNullable<AssistantModelErrorDiagnostics['providerResponseIssue']>): AssistantModelErrorDiagnostics => ({
+        provider: 'anthropic', providerRequestId: response.headers.get('request-id')?.slice(0, 120) ?? null,
+        providerErrorType: null, providerErrorCategory: 'invalid_response', providerHttpStatus: response.status, providerResponseIssue,
+      });
+      let responsePayload: unknown;
+      try { responsePayload = await response.json() as unknown; }
+      catch { throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('invalid_json')); }
+      const parsed = responseSchema.safeParse(responsePayload);
+      if (!parsed.success) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('invalid_envelope'));
+      if (parsed.data.stop_reason === 'refusal') throw new AssistantRuntimeModelError('ASSISTANT_MODEL_REFUSED', false);
+      const toolResult = parsed.data.content.find((block) => block.type === ASSISTANT_RESPONSE_BLOCK_TYPE.toolUse && block.name === input.tool.name);
+      if (!toolResult) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('missing_tool_use'));
+      const result = input.resultSchema.safeParse(toolResult.input);
+      if (!result.success) throw new AssistantRuntimeModelError('ASSISTANT_MODEL_RESPONSE_INVALID', false, responseDiagnostics('invalid_tool_input'));
+      const providerStopReason = parsed.data.stop_reason;
+      const stopReason: AssistantStopReason = ASSISTANT_STOP_REASON_VALUES.find((reason) => reason !== ASSISTANT_STOP_REASONS.other && reason === providerStopReason) ?? ASSISTANT_STOP_REASONS.other;
+      return { result: result.data, usageInputTokens: parsed.data.usage?.input_tokens ?? null, usageOutputTokens: parsed.data.usage?.output_tokens ?? null, stopReason };
+    };
+    try {
+      const outcome = await attempt();
+      return { ...outcome, latencyMs: Math.max(0, Date.now() - startedAt) };
+    } catch (firstError) {
+      if (firstError instanceof AssistantRuntimeModelError && firstError.diagnostics?.providerResponseIssue === 'missing_tool_use') {
+        const outcome = await attempt();
+        return { ...outcome, latencyMs: Math.max(0, Date.now() - startedAt) };
+      }
+      throw firstError;
+    }
   }
 }

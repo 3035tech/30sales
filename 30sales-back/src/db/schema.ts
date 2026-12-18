@@ -1412,7 +1412,7 @@ export const followUpSequenceSteps = pgTable('follow_up_sequence_steps', {
   uniqueIndex('follow_up_sequence_steps_sequence_order_unique').on(table.sequenceId, table.stepOrder),
   check('follow_up_sequence_steps_action_check', sql`${table.action} in ('message', 'task')`),
   check('follow_up_sequence_steps_delay_check', sql`${table.delayDays} >= 1 and ${table.delayDays} <= 365`),
-  check('follow_up_sequence_steps_content_check', sql`(${table.action} = 'message' and ${table.messageTemplate} is not null) or (${table.action} = 'task' and ${table.taskTitle} is not null)`),
+  check('follow_up_sequence_steps_content_check', sql`${table.action} != 'task' or ${table.taskTitle} is not null`),
 ]);
 
 export const followUpEnrollments = pgTable('follow_up_enrollments', {

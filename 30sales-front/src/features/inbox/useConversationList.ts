@@ -246,8 +246,9 @@ export function useConversationList({
     setChannelFilter('')
   }, [globalBusinessLineId])
 
-  // Sync initialConversationId prop
+  // Sync initialConversationId prop — skip if URL was updated by our own selectedId sync
   useEffect(() => {
+    if (initialConversationId === selectedIdRef.current) return
     setConversationIdFilter(initialConversationId)
     setSelectedId(initialConversationId)
     setMobilePane(initialConversationId ? 'thread' : 'queue')

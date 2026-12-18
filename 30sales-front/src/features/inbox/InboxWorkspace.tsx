@@ -194,6 +194,14 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }, [selectedId])
   useEffect(() => { setReplyTarget(null); setEditingMessage(null); setSelectionMode(false); setSelectedMessageIds([]); setForwardSource(null); setForwardStatus(''); setMessageInfo(null) }, [selectedId])
   useEffect(() => { attachmentBlobCacheRef.current.clear() }, [selectedId])
+  useEffect(() => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      if (selectedId) next.set('conversationId', selectedId)
+      else next.delete('conversationId')
+      return next
+    }, { replace: true })
+  }, [selectedId, setSearchParams])
   useEffect(() => () => { if (attachmentPreview) URL.revokeObjectURL(attachmentPreview.url) }, [attachmentPreview])
   const [messageDraft, setMessageDraft] = useState('')
   const [replyTarget, setReplyTarget] = useState<MessageDto | null>(null)

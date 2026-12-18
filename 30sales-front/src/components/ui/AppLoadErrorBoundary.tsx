@@ -30,19 +30,30 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
   }
 }
 
-type WorkspaceBoundaryProps = { children: ReactNode; title: string; description: string; tryAgainLabel: string }
+function isChunkError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error)
+  return /dynamically imported module|Loading chunk|Failed to fetch/i.test(msg)
+}
 
-class WorkspaceBoundary extends Component<WorkspaceBoundaryProps, BoundaryState> {
-  state: BoundaryState = { hasError: false }
+type WorkspaceBoundaryState = { hasError: boolean; chunkError: boolean }
+type WorkspaceBoundaryProps = { children: ReactNode; title: string; description: string; tryAgainLabel: string; reloadLabel: string; reloadTitle: string; reloadDescription: string }
 
-  static getDerivedStateFromError(): BoundaryState {
-    return { hasError: true }
+class WorkspaceBoundary extends Component<WorkspaceBoundaryProps, WorkspaceBoundaryState> {
+  state: WorkspaceBoundaryState = { hasError: false, chunkError: false }
+
+  static getDerivedStateFromError(error: unknown): WorkspaceBoundaryState {
+    return { hasError: true, chunkError: isChunkError(error) }
   }
 
   render() {
     if (this.state.hasError) {
+      if (this.state.chunkError) {
+        return <WorkspaceState kind="error" message={this.props.reloadTitle} detail={this.props.reloadDescription}>
+          <Button type="button" onClick={() => window.location.reload()}>{this.props.reloadLabel}</Button>
+        </WorkspaceState>
+      }
       return <WorkspaceState kind="error" message={this.props.title} detail={this.props.description}>
-        <Button type="button" onClick={() => this.setState({ hasError: false })}>{this.props.tryAgainLabel}</Button>
+        <Button type="button" onClick={() => this.setState({ hasError: false, chunkError: false })}>{this.props.tryAgainLabel}</Button>
       </WorkspaceState>
     }
 
@@ -59,7 +70,7 @@ export function AppLoadErrorBoundary({ children }: { children: ReactNode }) {
 
 export function WorkspaceErrorBoundary({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
-  return <WorkspaceBoundary title={t('common.workspaceErrorTitle')} description={t('common.workspaceErrorDescription')} tryAgainLabel={t('common.tryAgain')}>
+  return <WorkspaceBoundary title={t('common.workspaceErrorTitle')} description={t('common.workspaceErrorDescription')} tryAgainLabel={t('common.tryAgain')} reloadLabel={t('common.reloadPage')} reloadTitle={t('common.loadErrorTitle')} reloadDescription={t('common.loadErrorDescription')}>
     {children}
   </WorkspaceBoundary>
 }

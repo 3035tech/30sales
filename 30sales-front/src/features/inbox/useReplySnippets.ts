@@ -32,6 +32,7 @@ export type UseReplySnippetsReturn = {
   setQuickRepliesOpen: React.Dispatch<React.SetStateAction<boolean>>
   quickRepliesContainerRef: React.RefObject<HTMLDivElement | null>
   quickRepliesKeyboardOpenRef: React.MutableRefObject<boolean>
+  resolveSnippetVars: (text: string) => string
   insertQuickReply: (reply: string) => void
   openReplySnippetEditor: (snippet?: InboxReplySnippetDto | null) => void
   saveReplySnippet: (businessLineId: string) => Promise<void>
@@ -238,6 +239,7 @@ export function useReplySnippets({
     setQuickRepliesOpen,
     quickRepliesContainerRef,
     quickRepliesKeyboardOpenRef,
+    resolveSnippetVars,
     insertQuickReply,
     openReplySnippetEditor,
     saveReplySnippet,

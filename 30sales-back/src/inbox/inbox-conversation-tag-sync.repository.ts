@@ -1,0 +1,53 @@
+import { Injectable } from '@nestjs/common';
+import { and, eq, sql } from 'drizzle-orm';
+import { database } from '../db';
+import { conversations, conversationTagLinks, conversationTags, messagingChannels, people } from '../db/schema';
+import { InboxConversationAccessRepository } from './inbox-conversation-access.repository';
+
+@Injectable()
+export class InboxConversationTagSyncRepository {
+  constructor(private readonly accessRepo: InboxConversationAccessRepository) {}
+
+  async getEvolutionTagSyncTarget(organizationId: string, conversationId: string, tagId: string, userId: string, isPlatformOrganizationContext = false) {
+    if (!isPlatformOrganizationContext && !await this.accessRepo.canAccessConversationLine(organizationId, conversationId, userId)) return null;
+    const [target] = await database.select({ provider: conversations.provider, channelId: messagingChannels.id, instanceName: messagingChannels.providerChannelId, phone: people.phone, labelName: conversationTags.name, labelId: conversationTagLinks.providerLabelId, origin: conversationTagLinks.origin, ciphertext: messagingChannels.credentialsCiphertext, iv: messagingChannels.credentialsIv, authTag: messagingChannels.credentialsAuthTag }).from(conversations)
+      .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+      .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
+      .innerJoin(conversationTagLinks, and(eq(conversationTagLinks.conversationId, conversations.id), eq(conversationTagLinks.organizationId, conversations.organizationId), eq(conversationTagLinks.tagId, tagId)))
+      .innerJoin(conversationTags, and(eq(conversationTags.id, conversationTagLinks.tagId), eq(conversationTags.organizationId, conversationTagLinks.organizationId)))
+      .where(and(eq(conversations.organizationId, organizationId), eq(conversations.id, conversationId), eq(conversations.ownerUserId, userId))).limit(1);
+    return target ?? null;
+  }
+
+  async setEvolutionTagProviderState(organizationId: string, conversationId: string, tagId: string, state: 'provider_accepted' | 'failed', providerLabelId: string | null): Promise<void> {
+    await database.update(conversationTagLinks).set({ providerSyncState: state, providerLabelId, ...(state === 'provider_accepted' ? { origin: 'both' } : {}) })
+      .where(and(eq(conversationTagLinks.organizationId, organizationId), eq(conversationTagLinks.conversationId, conversationId), eq(conversationTagLinks.tagId, tagId)));
+    await database.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId, conversationId, occurredAt: new Date().toISOString() })})`);
+  }
+
+  async syncEvolutionLabelAssociation(input: { organizationId: string; channelId: string; externalConversationId: string; labelId: string; labelName: string; color: string; action: 'add' | 'remove' }): Promise<boolean> {
+    return database.transaction(async (transaction) => {
+      const [conversation] = await transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.channelId, input.channelId), eq(conversations.provider, 'evolution'), eq(conversations.externalConversationId, input.externalConversationId))).limit(1);
+      if (!conversation) return false;
+      const normalizedName = input.labelName.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US');
+      if (!normalizedName || normalizedName.length > 64) return false;
+      const [tag] = await transaction.insert(conversationTags).values({ organizationId: input.organizationId, name: input.labelName.trim().slice(0, 64), normalizedName, color: input.color })
+        .onConflictDoUpdate({ target: [conversationTags.organizationId, conversationTags.normalizedName], set: { name: input.labelName.trim().slice(0, 64), color: input.color } }).returning({ id: conversationTags.id });
+      if (input.action === 'add') {
+        const [link] = await transaction.insert(conversationTagLinks).values({ organizationId: input.organizationId, conversationId: conversation.id, tagId: tag.id, origin: 'whatsapp', providerLabelId: input.labelId, providerSyncState: 'provider_confirmed' })
+          .onConflictDoUpdate({ target: [conversationTagLinks.organizationId, conversationTagLinks.conversationId, conversationTagLinks.tagId], set: { origin: sql`case when ${conversationTagLinks.origin} in ('local', 'both') then 'both' else 'whatsapp' end`, providerLabelId: input.labelId, providerSyncState: 'provider_confirmed' } }).returning({ id: conversationTagLinks.id });
+        if (link) await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: conversation.id, occurredAt: new Date().toISOString() })})`);
+        return Boolean(link);
+      }
+      const [link] = await transaction.select({ origin: conversationTagLinks.origin }).from(conversationTagLinks).where(and(eq(conversationTagLinks.organizationId, input.organizationId), eq(conversationTagLinks.conversationId, conversation.id), eq(conversationTagLinks.tagId, tag.id))).limit(1);
+      if (!link) return false;
+      if (link.origin === 'local' || link.origin === 'both') {
+        await transaction.update(conversationTagLinks).set({ origin: 'local', providerLabelId: null, providerSyncState: 'local' }).where(and(eq(conversationTagLinks.organizationId, input.organizationId), eq(conversationTagLinks.conversationId, conversation.id), eq(conversationTagLinks.tagId, tag.id)));
+      } else {
+        await transaction.delete(conversationTagLinks).where(and(eq(conversationTagLinks.organizationId, input.organizationId), eq(conversationTagLinks.conversationId, conversation.id), eq(conversationTagLinks.tagId, tag.id)));
+      }
+      await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: conversation.id, occurredAt: new Date().toISOString() })})`);
+      return true;
+    });
+  }
+}

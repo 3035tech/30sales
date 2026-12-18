@@ -5,10 +5,10 @@ import { Button, NumericField, SelectField, TextareaField, TextField } from '../
 import { Modal } from '../components/ui/Modal'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
-import { api, type FollowUpSequenceDto, type FollowUpSequenceStepDto } from '../lib/api'
+import { api, TASK_TYPES, type FollowUpSequenceDto, type FollowUpSequenceStepDto } from '../lib/api'
 import './FollowUpSequencesWorkspace.css'
 
-const TASK_TYPES = ['general', 'follow_up', 'call', 'meeting', 'email', 'message', 'research'] as const
+const SEQUENCE_TASK_TYPES = TASK_TYPES.filter((t) => t !== 'google_meet')
 const ACTIONS = ['message', 'task'] as const
 
 type DraftStep = {
@@ -151,7 +151,7 @@ export function FollowUpSequencesWorkspace() {
                   {steps.length > 1 && <Button type="button" variant="ghost" onClick={() => removeStep(step.id)} aria-label={t('common.remove')}><Trash2 size={13} /></Button>}
                 </div>
                 {step.action === 'message' && <label className="fus-template-label">{t('followUpSequences.stepMessage')}<TextareaField value={step.messageTemplate} onChange={(e) => updateStep(step.id, { messageTemplate: e.target.value })} rows={3} maxLength={2000} required /></label>}
-                {step.action === 'task' && <div className="fus-task-fields"><label>{t('followUpSequences.stepTaskTitle')}<TextField value={step.taskTitle} onChange={(e) => updateStep(step.id, { taskTitle: e.target.value })} minLength={1} maxLength={200} required /></label><label>{t('followUpSequences.stepTaskType')}<SelectField value={step.taskType} onChange={(e) => updateStep(step.id, { taskType: e.target.value })}>{TASK_TYPES.map((tt) => <option key={tt} value={tt}>{t(`taskTypes.${tt}`)}</option>)}</SelectField></label></div>}
+                {step.action === 'task' && <div className="fus-task-fields"><label>{t('followUpSequences.stepTaskTitle')}<TextField value={step.taskTitle} onChange={(e) => updateStep(step.id, { taskTitle: e.target.value })} minLength={1} maxLength={200} required /></label><label>{t('followUpSequences.stepTaskType')}<SelectField value={step.taskType} onChange={(e) => updateStep(step.id, { taskType: e.target.value })}>{SEQUENCE_TASK_TYPES.map((tt) => <option key={tt} value={tt}>{t(`taskTypes.${tt}`)}</option>)}</SelectField></label></div>}
               </div>
             ))}
             {steps.length < 20 && <Button type="button" onClick={addStep}><Plus size={14} aria-hidden="true" />{t('followUpSequences.addStep')}</Button>}

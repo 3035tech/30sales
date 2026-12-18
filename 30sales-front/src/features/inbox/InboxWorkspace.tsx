@@ -6,7 +6,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Ban, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Pencil, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
-import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_REPLY_SNIPPET_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type ConversationDto, type InboxReplySnippetDto, type MessageAttachmentDto, type MessageDto, type QualificationFactDto } from '../../lib/api'
+import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type ConversationDto, type MessageAttachmentDto, type MessageDto, type QualificationFactDto } from '../../lib/api'
 import { LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_KEYS, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE } from '../../lib/leadQualificationConstants'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../../components/ui/SystemAlert'
@@ -20,6 +20,8 @@ import { INBOX_ATTACHMENT_ACCEPT, INBOX_AUDIO_MIME_PREFIX, INBOX_AUDIO_PLAYER, I
 import { z } from 'zod'
 import './InboxWorkspace.css'
 import './InboxAttachments.css'
+import { useAudioRecorder } from './useAudioRecorder'
+import { useReplySnippets } from './useReplySnippets'
 
 const INBOX_MEDIA_LIMIT_BYTES = 16 * 1024 * 1024
 const INBOX_COMPOSER_EMOJIS = ['😀', '😃', '😄', '😁', '😊', '🙂', '😉', '😍', '🥰', '😘', '😎', '🤔', '😅', '😂', '🤣', '😭', '😮', '😢', '😡', '🙏', '👏', '👍', '👎', '🙌', '💪', '🤝', '❤️', '💙', '🔥', '🎉', '✅', '✨'] as const
@@ -214,33 +216,12 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }, [selectedId])
   useEffect(() => { setReplyTarget(null); setEditingMessage(null); setSelectionMode(false); setSelectedMessageIds([]); setForwardSource(null); setForwardStatus(''); setMessageInfo(null) }, [selectedId])
   useEffect(() => { attachmentBlobCacheRef.current.clear() }, [selectedId])
-  useEffect(() => () => {
-    audioCancelRequestedRef.current = true
-    if (audioRecorderRef.current?.state === 'recording') audioRecorderRef.current.stop()
-    audioStreamRef.current?.getTracks().forEach((track) => track.stop())
-    if (audioAnimationRef.current !== null) window.cancelAnimationFrame(audioAnimationRef.current)
-    if (audioContextRef.current) void audioContextRef.current.close()
-  }, [selectedId])
   useEffect(() => () => { if (attachmentPreview) URL.revokeObjectURL(attachmentPreview.url) }, [attachmentPreview])
   const [messages, setMessages] = useState<MessageDto[]>([])
   const [messagesConversationId, setMessagesConversationId] = useState('')
   const [messageSearchDraft, setMessageSearchDraft] = useState('')
   const [messageSearch, setMessageSearch] = useState('')
   const [messageDraft, setMessageDraft] = useState('')
-  const [quickRepliesOpen, setQuickRepliesOpen] = useState(false)
-  const quickRepliesContainerRef = useRef<HTMLDivElement>(null)
-  const [replySnippets, setReplySnippets] = useState<InboxReplySnippetDto[]>([])
-  const [replySnippetsCanManage, setReplySnippetsCanManage] = useState(false)
-  const [replySnippetsLoading, setReplySnippetsLoading] = useState(false)
-  const [replySnippetsFailed, setReplySnippetsFailed] = useState(false)
-  const [replySnippetsRetry, setReplySnippetsRetry] = useState(0)
-  const [replySnippetManagerOpen, setReplySnippetManagerOpen] = useState(false)
-  const [replySnippetFormOpen, setReplySnippetFormOpen] = useState(false)
-  const [replySnippetEditing, setReplySnippetEditing] = useState<InboxReplySnippetDto | null>(null)
-  const [replySnippetDeleteTarget, setReplySnippetDeleteTarget] = useState<InboxReplySnippetDto | null>(null)
-  const [replySnippetSaving, setReplySnippetSaving] = useState(false)
-  const [replySnippetError, setReplySnippetError] = useState('')
-  const [replySnippetForm, setReplySnippetForm] = useState<{ title: string; category: InboxReplySnippetDto['category']; bodyText: string }>({ title: '', category: 'general', bodyText: '' })
   const [replyTarget, setReplyTarget] = useState<MessageDto | null>(null)
   const [editingMessage, setEditingMessage] = useState<MessageDto | null>(null)
   const [reactionBusyMessageId, setReactionBusyMessageId] = useState('')
@@ -256,23 +237,10 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [forwardingMessage, setForwardingMessage] = useState(false)
   const [forwardStatus, setForwardStatus] = useState('')
   const [mediaDraft, setMediaDraft] = useState<File | null>(null)
-  const [audioRecording, setAudioRecording] = useState(false)
-  const [audioRecordingDuration, setAudioRecordingDuration] = useState(0)
-  const [audioRecordingWaveform, setAudioRecordingWaveform] = useState<number[]>([])
   const [contactMode, setContactMode] = useState(false)
   const [contactDraft, setContactDraft] = useState({ fullName: '', phoneNumber: '', organization: '', email: '', url: '' })
   const attachmentBlobCacheRef = useRef<Map<string, Promise<Blob>>>(new Map())
   const attachmentInputRef = useRef<HTMLInputElement>(null)
-  const audioRecorderRef = useRef<MediaRecorder | null>(null)
-  const audioStreamRef = useRef<MediaStream | null>(null)
-  const audioChunksRef = useRef<Blob[]>([])
-  const audioBytesRecordedRef = useRef(0)
-  const audioRecordingTooLargeRef = useRef(false)
-  const audioAnalyserRef = useRef<AnalyserNode | null>(null)
-  const audioContextRef = useRef<AudioContext | null>(null)
-  const audioAnimationRef = useRef<number | null>(null)
-  const audioStartTimeRef = useRef(0)
-  const audioCancelRequestedRef = useRef(false)
   const conversationQueueRef = useRef<HTMLElement>(null)
   const conversationItemsRef = useRef<HTMLDivElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
@@ -294,83 +262,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const draftsByConversationRef = useRef<Map<string, string>>(new Map())
   const messageDraftLiveRef = useRef('')
   const preEditDraftRef = useRef('')
-  const quickRepliesKeyboardOpenRef = useRef(false)
-  const resolveSnippetVars = (text: string) =>
-    text
-      .replace(/\{\{nome\}\}/gi, selected?.personName ?? '{{nome}}')
-      .replace(/\{\{name\}\}/gi, selected?.personName ?? '{{name}}')
-      .replace(/\{\{empresa\}\}/gi, selected?.accountName ?? '{{empresa}}')
-      .replace(/\{\{company\}\}/gi, selected?.accountName ?? '{{company}}')
-  const insertQuickReply = (reply: string) => {
-    const resolved = resolveSnippetVars(reply)
-    const nextDraft = [messageDraftLiveRef.current.trimEnd(), resolved].filter(Boolean).join(messageDraftLiveRef.current.trim() ? '\n\n' : '')
-    messageDraftLiveRef.current = nextDraft
-    setMessageDraft(nextDraft)
-    if (selectedId) draftsByConversationRef.current.set(selectedId, nextDraft)
-    setQuickRepliesOpen(false)
-    window.requestAnimationFrame(() => { messageDraftRef.current?.focus(); messageDraftRef.current?.setSelectionRange(nextDraft.length, nextDraft.length) })
-  }
-  useEffect(() => {
-    let active = true
-    setReplySnippetManagerOpen(false)
-    setReplySnippetEditing(null)
-    setReplySnippetFormOpen(false)
-    const businessLineId = selected?.businessLineId
-    if (!businessLineId) { setReplySnippets([]); setReplySnippetsCanManage(false); return }
-    setReplySnippets([])
-    setReplySnippetsCanManage(false)
-    setReplySnippetsLoading(true)
-    setReplySnippetsFailed(false)
-    void api.inbox.replySnippets(businessLineId).then((result) => { if (active) { setReplySnippets(result.data); setReplySnippetsCanManage(result.canManage) } }).catch(() => { if (active) { setReplySnippets([]); setReplySnippetsFailed(true) } }).finally(() => { if (active) setReplySnippetsLoading(false) })
-    return () => { active = false }
-  }, [selected?.businessLineId, replySnippetsRetry])
-  const openReplySnippetEditor = (snippet: InboxReplySnippetDto | null = null) => {
-    setReplySnippetEditing(snippet)
-    setReplySnippetFormOpen(true)
-    setReplySnippetForm(snippet ? { title: snippet.title, category: snippet.category, bodyText: snippet.bodyText } : { title: '', category: 'general', bodyText: '' })
-    setReplySnippetError('')
-  }
-  const saveReplySnippet = async () => {
-    if (!selected?.businessLineId) return
-    setReplySnippetSaving(true)
-    setReplySnippetError('')
-    try {
-      const result = replySnippetEditing
-        ? await api.inbox.updateReplySnippet(replySnippetEditing.id, replySnippetForm)
-        : await api.inbox.createReplySnippet({ businessLineId: selected.businessLineId, ...replySnippetForm })
-      setReplySnippets((current) => [...current.filter((item) => item.id !== result.id), result].sort((left, right) => left.category.localeCompare(right.category) || left.title.localeCompare(right.title)))
-      setReplySnippetEditing(null)
-      setReplySnippetFormOpen(false)
-      setReplySnippetForm({ title: '', category: 'general', bodyText: '' })
-    } catch (error) {
-      setReplySnippetError(error instanceof ApiError && error.code === INBOX_REPLY_SNIPPET_ERROR_CODE.titleAlreadyExists ? t('inboxComposer.quickSnippetTitleDuplicate') : t('inboxComposer.quickSnippetSaveFailed'))
-    } finally { setReplySnippetSaving(false) }
-  }
-  const deleteReplySnippet = async () => {
-    if (!replySnippetDeleteTarget) return false
-    await api.inbox.deleteReplySnippet(replySnippetDeleteTarget.id)
-    setReplySnippets((current) => current.filter((item) => item.id !== replySnippetDeleteTarget.id))
-    setReplySnippetDeleteTarget(null)
-    return true
-  }
   const composerEmojiPickerRef = useRef<HTMLDetailsElement>(null)
   const [composerMode, setComposerMode] = useState<(typeof INBOX_COMPOSER_MODES)[number]>(INBOX_COMPOSER_MODE.reply)
-  useEffect(() => { setQuickRepliesOpen(false) }, [selectedId, composerMode])
-  useEffect(() => {
-    if (!quickRepliesOpen) return
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (event.target instanceof Node && !quickRepliesContainerRef.current?.contains(event.target)) setQuickRepliesOpen(false)
-    }
-    document.addEventListener('pointerdown', closeOnOutsidePointer)
-    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
-  }, [quickRepliesOpen])
-  useEffect(() => {
-    if (!quickRepliesOpen || !quickRepliesKeyboardOpenRef.current) return
-    quickRepliesKeyboardOpenRef.current = false
-    window.requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>('#inbox-quick-reply-options button')?.focus()
-    })
-  }, [quickRepliesOpen])
   const [tagFilter, setTagFilter] = useState('')
   const [tagDraft, setTagDraft] = useState('')
   const [tagColor, setTagColor] = useState('#dbeafe')
@@ -486,6 +379,12 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [qualAddFactKey, setQualAddFactKey] = useState<string>(LEAD_QUALIFICATION_FACT_KEY.need)
   const [qualAddValue, setQualAddValue] = useState('')
   const [qualAddEvidence, setQualAddEvidence] = useState('')
+  const handleAudioMediaReady = useCallback((file: File) => { setMediaDraft(file) }, [])
+  const handleAudioError = useCallback((msg: string) => { setMessageSendError(msg) }, [])
+  const { audioRecording, audioRecordingWaveform, audioRecordingDuration, startAudioRecording, stopAudioRecording, cancelAudioRecording } = useAudioRecorder(handleAudioMediaReady, handleAudioError, messageDraft.trim())
+  useEffect(() => () => { cancelAudioRecording() }, [selectedId, cancelAudioRecording])
+  const { quickRepliesOpen, setQuickRepliesOpen, quickRepliesContainerRef, quickRepliesKeyboardOpenRef, resolveSnippetVars, insertQuickReply, openReplySnippetEditor, saveReplySnippet, deleteReplySnippet, replySnippets, setReplySnippets, replySnippetsCanManage, replySnippetsLoading, replySnippetsFailed, replySnippetsRetry, setReplySnippetsRetry, replySnippetManagerOpen, setReplySnippetManagerOpen, replySnippetFormOpen, setReplySnippetFormOpen, replySnippetEditing, setReplySnippetEditing, replySnippetDeleteTarget, setReplySnippetDeleteTarget, replySnippetSaving, replySnippetError, setReplySnippetError, replySnippetForm, setReplySnippetForm } = useReplySnippets({ businessLineId: selected?.businessLineId, selectedPersonName: selected?.personName, selectedAccountName: selected?.accountName, selectedId, messageDraftRef, messageDraftLiveRef, draftsByConversationRef, setMessageDraft })
+  useEffect(() => { setQuickRepliesOpen(false) }, [composerMode, setQuickRepliesOpen])
   const openMenusRef = useRef(new Set<HTMLDetailsElement>())
   const refreshSequence = useRef(0)
   const readCursorKey = useRef('')
@@ -1156,93 +1055,6 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setMediaDraft(file)
     setMessageSendError(file.type.startsWith(INBOX_AUDIO_MIME_PREFIX) && messageDraft.trim() ? t('inboxComposer.audioCaptionUnsupported') : '')
   }
-  const releaseAudioCapture = () => {
-    if (audioAnimationRef.current !== null) window.cancelAnimationFrame(audioAnimationRef.current)
-    audioAnimationRef.current = null
-    audioAnalyserRef.current = null
-    audioStreamRef.current?.getTracks().forEach((track) => track.stop())
-    audioStreamRef.current = null
-    if (audioContextRef.current) void audioContextRef.current.close()
-    audioContextRef.current = null
-    setAudioRecording(false)
-  }
-  const stopAudioRecording = () => {
-    if (audioRecorderRef.current?.state === 'recording') audioRecorderRef.current.stop()
-  }
-  const startAudioRecording = async () => {
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setMessageSendError(t('inboxComposer.audioRecordingUnavailable'))
-      return
-    }
-    setMessageSendError('')
-    audioCancelRequestedRef.current = false
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const mimeType = INBOX_AUDIO_RECORDING.mimeTypes.find((candidate) => MediaRecorder.isTypeSupported(candidate))
-      const recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: INBOX_AUDIO_RECORDING.audioBitsPerSecond })
-      audioStreamRef.current = stream
-      audioRecorderRef.current = recorder
-      audioChunksRef.current = []
-      audioBytesRecordedRef.current = 0
-      audioRecordingTooLargeRef.current = false
-      audioStartTimeRef.current = Date.now()
-      setAudioRecordingDuration(0)
-      setAudioRecordingWaveform(Array.from({ length: INBOX_AUDIO_PLAYER.bars }, () => INBOX_AUDIO_RECORDING.minimumWaveformHeightPercent))
-      const context = new AudioContext()
-      const analyser = context.createAnalyser()
-      analyser.fftSize = INBOX_AUDIO_RECORDING.waveformSampleBytes
-      context.createMediaStreamSource(stream).connect(analyser)
-      audioContextRef.current = context
-      audioAnalyserRef.current = analyser
-      const sample = new Uint8Array(analyser.fftSize)
-      let lastWaveformUpdate = 0
-      const animateWaveform = (time: number) => {
-        const activeAnalyser = audioAnalyserRef.current
-        if (!activeAnalyser) return
-        activeAnalyser.getByteTimeDomainData(sample)
-        const amplitude = Math.sqrt(sample.reduce((sum, value) => sum + ((value - INBOX_AUDIO_RECORDING.sampleCenter) / INBOX_AUDIO_RECORDING.sampleCenter) ** 2, 0) / sample.length)
-        if (time - lastWaveformUpdate >= INBOX_AUDIO_RECORDING.waveformRefreshMilliseconds) {
-          lastWaveformUpdate = time
-          setAudioRecordingWaveform((current) => [...current.slice(1), Math.max(INBOX_AUDIO_RECORDING.minimumWaveformHeightPercent, Math.min(INBOX_AUDIO_RECORDING.maximumWaveformHeightPercent, Math.round(amplitude * INBOX_AUDIO_RECORDING.maximumWaveformHeightPercent * INBOX_AUDIO_RECORDING.waveformAmplitudeScale)))])
-          setAudioRecordingDuration((Date.now() - audioStartTimeRef.current) / INBOX_AUDIO_RECORDING.millisecondsPerSecond)
-        }
-        audioAnimationRef.current = window.requestAnimationFrame(animateWaveform)
-      }
-      audioAnimationRef.current = window.requestAnimationFrame(animateWaveform)
-      recorder.ondataavailable = (event) => {
-        if (event.data.size === 0) return
-        audioBytesRecordedRef.current += event.data.size
-        if (audioBytesRecordedRef.current > INBOX_MEDIA_LIMIT_BYTES) {
-          audioRecordingTooLargeRef.current = true
-          if (recorder.state === 'recording') recorder.stop()
-          return
-        }
-        audioChunksRef.current.push(event.data)
-      }
-      recorder.onstop = () => {
-        const chunks = audioChunksRef.current
-        const recordedType = recorder.mimeType.split(';', 1)[0]?.toLowerCase() ?? ''
-        const extension = INBOX_AUDIO_RECORDING.mimeTypeExtensions[recordedType as keyof typeof INBOX_AUDIO_RECORDING.mimeTypeExtensions]
-        if (audioRecordingTooLargeRef.current) setMessageSendError(t('inboxComposer.mediaTooLarge'))
-        else if (!audioCancelRequestedRef.current && chunks.length && extension) {
-          const recording = new Blob(chunks, { type: recordedType })
-          const file = new File([recording], `${t('inboxComposer.voiceMessageFile')}.${extension}`, { type: recordedType })
-          if (file.size <= INBOX_MEDIA_LIMIT_BYTES) {
-            setMediaDraft(file)
-            if (messageDraft.trim()) setMessageSendError(t('inboxComposer.audioCaptionUnsupported'))
-          }
-          else setMessageSendError(t('inboxComposer.mediaTooLarge'))
-        } else if (!audioCancelRequestedRef.current && chunks.length) setMessageSendError(t('inboxComposer.audioRecordingUnsupported'))
-        audioChunksRef.current = []
-        releaseAudioCapture()
-      }
-      recorder.start()
-      setAudioRecording(true)
-    } catch {
-      releaseAudioCapture()
-      setMessageSendError(t('inboxComposer.audioRecordingFailed'))
-    }
-  }
   const addTag = async () => {
     if (!selected || !canEditTags || !tagDraft.trim()) return
     setTagBusy(true)
@@ -1641,7 +1453,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
       <div className="inbox-quick-snippet-manager">
         {!replySnippetFormOpen && <Button type="button" variant="primary" onClick={() => openReplySnippetEditor()}>{t('inboxComposer.quickSnippetAdd')}</Button>}
         {replySnippetError && <p className="ui-field-error" role="alert">{replySnippetError}</p>}
-        {replySnippetFormOpen ? <form onSubmit={(event) => { event.preventDefault(); void saveReplySnippet() }} className="inbox-quick-snippet-form">
+        {replySnippetFormOpen ? <form onSubmit={(event) => { event.preventDefault(); void saveReplySnippet(selected?.businessLineId ?? '') }} className="inbox-quick-snippet-form">
           <label>{t('inboxComposer.quickSnippetTitle')}<TextField required minLength={2} maxLength={80} value={replySnippetForm.title} onChange={(event) => setReplySnippetForm((current) => ({ ...current, title: event.target.value }))} /></label>
           <label>{t('inboxComposer.quickSnippetCategory')}<SelectField value={replySnippetForm.category} onChange={(event) => { const parsed = z.enum(['general', 'presentation', 'qualification', 'pricing', 'scheduling', 'follow_up']).safeParse(event.target.value); if (parsed.success) setReplySnippetForm((current) => ({ ...current, category: parsed.data })) }}>{(['general', 'presentation', 'qualification', 'pricing', 'scheduling', 'follow_up'] as const).map((category) => <option key={category} value={category}>{t(`inboxComposer.quickSnippetCategories.${category}`)}</option>)}</SelectField></label>
           <label>{t('inboxComposer.quickSnippetBody')}<TextareaField required maxLength={4096} rows={5} value={replySnippetForm.bodyText} onChange={(event) => setReplySnippetForm((current) => ({ ...current, bodyText: event.target.value }))} /><small className="inbox-quick-snippet-var-hint">{t('inboxComposer.quickSnippetVariableHint')}</small></label>

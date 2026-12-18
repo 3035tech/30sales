@@ -278,7 +278,7 @@
   .pipeline-header-actions .pipeline-mode-toggle { order: 2; }
 }
 
-@media (min-width: 641px) and (max-width: 900px) {
+@media (min-width: 640px) and (max-width: 900px) {
   .pipeline-stage-header-track { grid-auto-columns: minmax(238px, 270px); }
 }
 

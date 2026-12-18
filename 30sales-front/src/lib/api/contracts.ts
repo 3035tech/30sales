@@ -23,6 +23,7 @@ export const INBOX_SEND_ERROR_CODE = { dailyChannelLimitReached: 'CHANNEL_DAILY_
 export const INBOX_CONTACT_ERROR_CODE = { invalidPhone: 'INVALID_CONTACT_PHONE', sharedAcrossLines: 'CONTACT_SHARED_ACROSS_BUSINESS_LINES', changedConcurrently: 'CONTACT_RECONCILIATION_CONFLICT' } as const;
 export const INBOX_REPLY_SNIPPET_ERROR_CODE = { titleAlreadyExists: 'INBOX_REPLY_SNIPPET_TITLE_ALREADY_EXISTS' } as const;
 export const leadStatus = z.enum(['new','researching','ready','queued','contacting','responded','converted_to_sdr','invalid_contact','no_channel','out_of_profile','duplicate_review','no_response','paused','do_not_contact']);
+// Mirrors backend: src/leads/constants.ts (LEAD_SOURCES, SDR_READINESS_BLOCKERS, TASK_TYPES, CONTACT_OUTREACH_DECISIONS, CONTACT_OUTREACH_BASES)
 export const LEAD_SOURCE_VALUES = ['manual', 'import', 'whatsapp', 'referral'] as const;
 export const brazilianStateSchema = z.object({ code: z.string().regex(/^[A-Z]{2}$/), name: z.string().min(1).max(120) });
 export const brazilianCitySchema = z.object({ id: z.number().int().positive(), name: z.string().min(1).max(120) });

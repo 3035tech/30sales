@@ -8,6 +8,7 @@ export const LEAD_EMPTY_CONTACT_COUNT = 0;
 export const SDR_AGENT_KEY = 'assistant' as const;
 export const SDR_ACTIVE_CONVERSATION_STATUSES = ['open', 'pending', 'snoozed'] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
+// Mirrors frontend: src/lib/api/contracts.ts (LEAD_SOURCE_VALUES, SDR_READINESS_BLOCKERS, TASK_TYPES, CONTACT_OUTREACH_DECISION_VALUES, CONTACT_OUTREACH_BASIS_VALUES)
 export const LEAD_SOURCES = ['manual', 'import', 'whatsapp', 'referral'] as const;
 export const TASK_TYPES = ['general', 'follow_up', 'call', 'meeting', 'google_meet', 'email', 'message', 'research'] as const;
 export const LEAD_SOURCE = { import: 'import' } as const;

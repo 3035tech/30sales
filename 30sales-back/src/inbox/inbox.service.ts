@@ -3,6 +3,7 @@ import type { MessageEvent } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
+import { retryWithBackoff } from '../common/retry-with-backoff';
 import { LinkPreviewService } from '../common/link-preview.service';
 import { TenantAccessService } from '../common/tenant-access.service';
 import { AssignConversationDto, ConversationAssignDto, ConversationAutomationMode, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, ConversationFollowUpCreateDto, CreateConversationNoteDto, CreateConversationTagDto, LinkPreviewDto, ListConversationsQueryDto, MarkConversationReadInputDto, MessageRecordDto, SendConversationMessageDto, SendConversationMediaDto, SendConversationContactDto, type ConversationStatusUpdateInputDto, type ReconcileConversationContactInputDto, type CreateConversationOpportunityInputDto, type CreateConversationFollowUpInputDto, type ConversationTypingPresenceInputDto, type UpdateConversationContactDetailsInputDto, type StartLeadConversationInputDto, type SendLeadFirstMessageInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
@@ -474,28 +475,29 @@ export class InboxService {
     const syncContext = { event: 'evolution_tag_add_sync', organizationId: context.organizationId, conversationId, tagId: result.id, correlationId: request.correlationId };
     void this.repository.getEvolutionTagSyncTarget(context.organizationId, conversationId, result.id, context.userId, context.isPlatformOrganizationContext).then(async (target) => {
       if (!target || target.provider !== CHANNEL_PROVIDER.evolution || !target.phone || !target.ciphertext || !target.iv || !target.authTag) return;
-      let stage = 'credential_resolution';
+      // Destructure narrowed values before async closure — TS loses narrowing inside arrow functions
+      const { instanceName, phone, channelId: syncChannelId, ciphertext, iv, authTag } = target;
       try {
-        const credentials = await this.credentialResolver.resolve(context.organizationId, target.channelId, { ciphertext: target.ciphertext, iv: target.iv, authTag: target.authTag });
+        const credentials = await this.credentialResolver.resolve(context.organizationId, syncChannelId, { ciphertext, iv, authTag });
         if (credentials.provider !== CHANNEL_PROVIDER.evolution) return;
-        stage = 'provider_label_lookup';
-        const labels = await this.evolutionLabels.list(target.instanceName, credentials);
-        const matchedLabel = labels.find((label) => label.name.trim().toLocaleLowerCase('en-US') === result.name.trim().toLocaleLowerCase('en-US'));
-        if (!matchedLabel) {
-          this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'skipped', reason: 'provider_label_not_found', channelId: target.channelId }));
-          return;
-        }
-        stage = 'provider_apply';
-        await this.evolutionLabels.apply(target.instanceName, target.phone.replace(/\D/g, ''), matchedLabel.id, true, credentials);
-        stage = 'provider_state_persist';
-        await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'provider_accepted', matchedLabel.id);
-        this.logger.log(JSON.stringify({ ...syncContext, outcome: 'completed', channelId: target.channelId }));
+        // Retry transient Evolution API failures with exponential backoff (1s, 2s, 4s)
+        await retryWithBackoff(async () => {
+          const labels = await this.evolutionLabels.list(instanceName, credentials);
+          const matchedLabel = labels.find((label) => label.name.trim().toLocaleLowerCase('en-US') === result.name.trim().toLocaleLowerCase('en-US'));
+          if (!matchedLabel) {
+            this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'skipped', reason: 'provider_label_not_found', channelId: syncChannelId }));
+            return;
+          }
+          await this.evolutionLabels.apply(instanceName, phone.replace(/\D/g, ''), matchedLabel.id, true, credentials);
+          await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'provider_accepted', matchedLabel.id);
+          this.logger.log(JSON.stringify({ ...syncContext, outcome: 'completed', channelId: syncChannelId }));
+        }, 3, 1_000);
       } catch (error: unknown) {
-        this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'failed', stage, channelId: target.channelId, ...safeErrorDiagnostics(error) }));
+        this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'failed', channelId: syncChannelId, ...safeErrorDiagnostics(error) }));
         try {
           await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'failed', null);
         } catch (stateError: unknown) {
-          this.logger.error(JSON.stringify({ ...syncContext, outcome: 'failure_state_persist_failed', channelId: target.channelId, ...safeErrorDiagnostics(stateError) }));
+          this.logger.error(JSON.stringify({ ...syncContext, outcome: 'failure_state_persist_failed', channelId: syncChannelId, ...safeErrorDiagnostics(stateError) }));
         }
       }
     }).catch((error: unknown) => {
@@ -518,7 +520,10 @@ export class InboxService {
       void (async () => {
         try {
           const credentials = await this.credentialResolver.resolve(context.organizationId, channelId, { ciphertext, iv, authTag });
-          if (credentials.provider === CHANNEL_PROVIDER.evolution) await this.evolutionLabels.apply(instanceName, phone.replace(/\D/g, ''), labelId, false, credentials);
+          if (credentials.provider === CHANNEL_PROVIDER.evolution) {
+            // Retry transient Evolution API failures with exponential backoff (1s, 2s, 4s)
+            await retryWithBackoff(() => this.evolutionLabels.apply(instanceName, phone.replace(/\D/g, ''), labelId, false, credentials), 3, 1_000);
+          }
         } catch (err) {
           this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'failed', stage: 'provider_apply', ...safeErrorDiagnostics(err) }));
         }

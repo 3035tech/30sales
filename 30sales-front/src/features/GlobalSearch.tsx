@@ -112,10 +112,10 @@ export function GlobalSearch({ open, onOpenChange, onNavigate }: GlobalSearchPro
   }, [onNavigate, onOpenChange])
 
   const groups: { kind: ResultKind; label: string; icon: React.ReactNode; items: SearchResult[] }[] = [
-    { kind: 'opportunity', label: t('globalSearch.groups.opportunities'), icon: <TrendingUp size={12} aria-hidden="true" />, items: results.filter((r) => r.kind === 'opportunity') },
-    { kind: 'conversation', label: t('globalSearch.groups.conversations'), icon: <MessageSquareText size={12} aria-hidden="true" />, items: results.filter((r) => r.kind === 'conversation') },
-    { kind: 'account', label: t('globalSearch.groups.accounts'), icon: <Building2 size={12} aria-hidden="true" />, items: results.filter((r) => r.kind === 'account') },
-    { kind: 'lead', label: t('globalSearch.groups.leads'), icon: <Users size={12} aria-hidden="true" />, items: results.filter((r) => r.kind === 'lead') },
+    { kind: 'opportunity' as const, label: t('globalSearch.groups.opportunities'), icon: <TrendingUp size={12} aria-hidden="true" />, items: results.filter((r) => r.kind === 'opportunity') },
+    { kind: 'conversation' as const, label: t('globalSearch.groups.conversations'), icon: <MessageSquareText size={12} aria-hidden="true" />, items: results.filter((r) => r.kind === 'conversation') },
+    { kind: 'account' as const, label: t('globalSearch.groups.accounts'), icon: <Building2 size={12} aria-hidden="true" />, items: results.filter((r) => r.kind === 'account') },
+    { kind: 'lead' as const, label: t('globalSearch.groups.leads'), icon: <Users size={12} aria-hidden="true" />, items: results.filter((r) => r.kind === 'lead') },
   ].filter((g) => g.items.length > 0)
 
   let flatIndex = 0

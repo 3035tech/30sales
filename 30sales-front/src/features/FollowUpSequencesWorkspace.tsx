@@ -5,7 +5,7 @@ import { Button, NumericField, SelectField, TextareaField, TextField } from '../
 import { Modal } from '../components/ui/Modal'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
-import { api, TASK_TYPES, type FollowUpEnrollmentDto, type FollowUpSequenceDto, type FollowUpSequenceStepDto } from '../lib/api'
+import { api, TASK_TYPES, type FollowUpEnrollmentDto, type FollowUpSequenceDto } from '../lib/api'
 import { formatOperationDateTime } from '../lib/dateTime'
 import i18n from '../lib/i18n'
 import './FollowUpSequencesWorkspace.css'
@@ -149,7 +149,7 @@ export function FollowUpSequencesWorkspace() {
                     <strong>{seq.name}</strong>
                     <span className="fus-step-count">{t('followUpSequences.stepCount', { count: seq.steps.length })}</span>
                   </button>
-                  <Button variant="ghost" disabled={deletingId === seq.id} onClick={() => setConfirmDeleteId(seq.id)} aria-label={t('followUpSequences.delete')}><Trash2 size={14} aria-hidden="true" /></Button>
+                  <Button variant="quiet" disabled={deletingId === seq.id} onClick={() => setConfirmDeleteId(seq.id)} aria-label={t('followUpSequences.delete')}><Trash2 size={14} aria-hidden="true" /></Button>
                 </div>
                 {expandedId === seq.id && (
                   <div className="fus-expanded">
@@ -183,7 +183,7 @@ export function FollowUpSequencesWorkspace() {
                             <small className={`fus-enrollment-status is-${enrollment.status}`}>{t(`followUpSequences.enrollmentStatuses.${enrollment.status}`)}</small>
                             <small>{t('followUpSequences.enrollmentProgress', { current: enrollment.currentStep, total: enrollment.totalSteps })}{enrollment.nextStepAt ? ` · ${t('followUpSequences.enrollmentNextStep', { date: formatOperationDateTime(enrollment.nextStepAt, i18n.language, { dateStyle: 'medium' }) })}` : ''}</small>
                           </div>
-                          {enrollment.status === 'active' && <Button type="button" variant="ghost" disabled={stoppingEnrollmentId === enrollment.id} aria-busy={stoppingEnrollmentId === enrollment.id} aria-label={t('followUpSequences.stopEnrollmentFor', { account: enrollment.accountName })} onClick={() => void stopEnrollment(enrollment.id, seq.id)}><Square size={13} aria-hidden="true" />{t('followUpSequences.stopEnrollment')}</Button>}
+                          {enrollment.status === 'active' && <Button type="button" variant="quiet" disabled={stoppingEnrollmentId === enrollment.id} aria-busy={stoppingEnrollmentId === enrollment.id} aria-label={t('followUpSequences.stopEnrollmentFor', { account: enrollment.accountName })} onClick={() => void stopEnrollment(enrollment.id, seq.id)}><Square size={13} aria-hidden="true" />{t('followUpSequences.stopEnrollment')}</Button>}
                         </li>)}
                         {panel.total > (panel.enrollments?.length ?? 0) && <li className="fus-enrollments-more"><small>{t('followUpSequences.enrollmentsMore', { count: panel.total - (panel.enrollments?.length ?? 0) })}</small></li>}
                       </ul>
@@ -205,9 +205,9 @@ export function FollowUpSequencesWorkspace() {
               <div key={step.id} className="fus-step-draft">
                 <div className="fus-step-draft-header">
                   <span className="fus-step-num">{i + 1}</span>
-                  <label className="fus-inline-label">{t('followUpSequences.stepDelayDays')}<NumericField value={step.delayDays} onValueChange={(v) => updateStep(step.id, { delayDays: v ?? 1 })} min={1} max={365} required /></label>
+                  <label className="fus-inline-label">{t('followUpSequences.stepDelayDays')}<NumericField value={step.delayDays} onValueChange={(v) => updateStep(step.id, { delayDays: v ?? 1 })} mode="integer" min={1} max={365} required /></label>
                   <label className="fus-inline-label">{t('followUpSequences.stepAction')}<SelectField value={step.action} onChange={(e) => updateStep(step.id, { action: e.target.value as 'message' | 'task' })}>{ACTIONS.map((a) => <option key={a} value={a}>{t(`followUpSequences.actions.${a}`)}</option>)}</SelectField></label>
-                  {steps.length > 1 && <Button type="button" variant="ghost" onClick={() => removeStep(step.id)} aria-label={t('common.remove')}><Trash2 size={13} /></Button>}
+                  {steps.length > 1 && <Button type="button" variant="quiet" onClick={() => removeStep(step.id)} aria-label={t('common.remove')}><Trash2 size={13} /></Button>}
                 </div>
                 {step.action === 'message' && <label className="fus-template-label">{t('followUpSequences.stepMessage')}<TextareaField value={step.messageTemplate} onChange={(e) => updateStep(step.id, { messageTemplate: e.target.value })} rows={3} maxLength={2000} required /></label>}
                 {step.action === 'task' && <div className="fus-task-fields"><label>{t('followUpSequences.stepTaskTitle')}<TextField value={step.taskTitle} onChange={(e) => updateStep(step.id, { taskTitle: e.target.value })} minLength={1} maxLength={200} required /></label><label>{t('followUpSequences.stepTaskType')}<SelectField value={step.taskType} onChange={(e) => updateStep(step.id, { taskType: e.target.value })}>{SEQUENCE_TASK_TYPES.map((tt) => <option key={tt} value={tt}>{t(`taskTypes.${tt}`)}</option>)}</SelectField></label></div>}
@@ -227,7 +227,7 @@ export function FollowUpSequencesWorkspace() {
         <Modal open={!!confirmDeleteId} onOpenChange={(open) => { if (!open) setConfirmDeleteId(null) }} title={t('followUpSequences.confirmDeleteTitle')} description={t('followUpSequences.confirmDeleteDescription')} closeLabel={t('common.cancel')}>
           <div className="fus-confirm-actions">
             <Button onClick={() => setConfirmDeleteId(null)}>{t('common.cancel')}</Button>
-            <Button variant="destructive" disabled={!!deletingId} onClick={() => void deleteSequence(confirmDeleteId)}>{t('common.delete')}</Button>
+            <Button variant="danger" disabled={!!deletingId} onClick={() => void deleteSequence(confirmDeleteId)}>{t('common.delete')}</Button>
           </div>
         </Modal>
       )}

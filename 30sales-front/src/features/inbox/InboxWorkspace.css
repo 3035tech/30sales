@@ -454,6 +454,10 @@
 .inbox-outbound-status { display:flex; align-items:center; justify-content:flex-end; gap:3px; min-height:12px; margin-top:-2px; color:#667781; font-size:10px; line-height:1; }
 .inbox-outbound-status[data-delivery-state="failed"] { color:#b42318; }
 .inbox-outbound-status[data-delivery-state="unknown"] { color:#9a6700; }
+.inbox-retry-message { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border:1px solid currentColor; border-radius:3px; background:transparent; color:inherit; font-size:10px; line-height:1.4; cursor:pointer; opacity:0.85; }
+.inbox-retry-message:hover:not(:disabled) { opacity:1; }
+.inbox-retry-message:disabled { cursor:default; opacity:0.5; }
+.inbox-retry-message.is-loading { opacity:0.6; }
 .inbox-load-older { display:flex; justify-content:center; padding:2px 0 10px; }
 .inbox-load-older button { min-height:32px; font-size:var(--font-size-xs); }
 .inbox-message-search { display:flex; align-items:center; gap:8px; padding:4px 12px; border-bottom:1px solid var(--line,#e7e9ed); background:#fff; }

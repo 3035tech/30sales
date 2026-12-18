@@ -94,6 +94,8 @@ export class InboxController {
   setTypingPresence(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Body(new ZodValidationPipe(conversationTypingPresenceSchema)) input: ConversationTypingPresenceInputDto) { return this.inboxService.setTypingPresence(request, conversationId, input); }
   @Post(':id/whatsapp-block')
   setWhatsappContactBlocked(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Body(new ZodValidationPipe(setWhatsappContactBlockSchema)) input: { blocked: boolean }) { return this.inboxService.setWhatsappContactBlocked(request, conversationId, input.blocked); }
+  @Post(':id/messages/:messageId/retry')
+  retryMessage(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Param('messageId', new ZodValidationPipe(conversationIdSchema)) messageId: string) { return this.inboxService.retryMessage(request, conversationId, messageId); }
   @Patch(':id/messages/:messageId')
   editMessage(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Param('messageId', new ZodValidationPipe(conversationIdSchema)) messageId: string, @Body(new ZodValidationPipe(editConversationMessageSchema)) input: EditConversationMessageDto) { return this.inboxService.editMessage(request, conversationId, messageId, input.bodyText); }
   @Delete(':id/messages/:messageId')

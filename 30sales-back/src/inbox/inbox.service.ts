@@ -259,6 +259,32 @@ export class InboxService {
     return { hidden: true };
   }
 
+  async retryMessage(request: ApiRequestDto, conversationId: string, messageId: string): Promise<MessageRecordDto> {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    const { organizationId, userId, isPlatformOrganizationContext } = context;
+    const correlationId = request.correlationId;
+    const prepared = await this.messageRepo.prepareMessageRetry({ organizationId, conversationId, messageId, userId, isPlatformOrganizationContext });
+    if (prepared === 'not_found') throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'The message was not found.' });
+    if (prepared === 'not_failed') throw new ConflictException({ code: 'MESSAGE_NOT_FAILED', message: 'Only failed messages can be retried.' });
+    if (prepared === 'no_body') throw new BadRequestException({ code: 'MESSAGE_NO_BODY', message: 'Only text messages can be retried.' });
+    if (prepared === 'channel_unavailable') throw new ConflictException({ code: 'CHANNEL_UNAVAILABLE', message: 'The conversation has no active WhatsApp channel.' });
+    if (prepared === 'credentials_missing') throw new ConflictException({ code: 'CHANNEL_CREDENTIALS_MISSING', message: 'Configure credentials for the WhatsApp channel before replying.' });
+    if (prepared === 'recipient_missing') throw new BadRequestException({ code: 'RECIPIENT_PHONE_MISSING', message: 'The contact needs a valid phone number before sending.' });
+    if (prepared === CHANNEL_CONNECTION_ERROR.unavailable) throw new ConflictException({ code: CHANNEL_CONNECTION_ERROR.unavailable, message: 'The Evolution API instance is not connected. Restore its connection before sending.' });
+    const credentials = await this.credentialResolver.resolve(organizationId, prepared.channelId, prepared.credentials);
+    const destination = { providerChannelId: prepared.providerChannelId, recipientPhone: prepared.recipientPhone, credentials, organizationId, channelId: prepared.channelId, messageId: prepared.messageId, correlationId };
+    let delivery: { deliveryState: 'accepted' | 'failed' | 'unknown'; externalMessageId: string | null };
+    try {
+      delivery = await this.messagingAdapters.sendText({ ...destination, bodyText: prepared.bodyText, targetMessage: null, mode: 'reply' });
+    } catch (error) {
+      this.logger.error(JSON.stringify({ event: 'whatsapp_retry_execution_failure', provider: prepared.provider, errorCode: error instanceof Error && /^[A-Z0-9_]{1,40}$/.test(error.message) ? error.message : error instanceof Error ? error.name : 'RETRY_EXECUTION_FAILED', organizationId, channelId: prepared.channelId, messageId: prepared.messageId, correlationId }));
+      delivery = { deliveryState: 'failed', externalMessageId: null };
+    }
+    const updated = await this.messageRepo.updateMessageDelivery(new ConversationMessageDeliveryDto(organizationId, prepared.messageId, userId, delivery.deliveryState, delivery.externalMessageId, correlationId, null));
+    if (!updated) throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'The outbound message could not be found.' });
+    return updated;
+  }
+
   async editMessage(request: ApiRequestDto, conversationId: string, messageId: string, bodyText: string) {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     const edited = await this.messageRepo.editMessageBodyText({ organizationId: context.organizationId, conversationId, messageId, userId: context.userId, bodyText, isPlatformOrganizationContext: context.isPlatformOrganizationContext });

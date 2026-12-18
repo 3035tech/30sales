@@ -257,6 +257,48 @@ export class InboxMessageRepository {
     });
   }
 
+  async prepareMessageRetry(input: { organizationId: string; conversationId: string; messageId: string; userId: string; isPlatformOrganizationContext: boolean }): Promise<
+    { kind: 'prepared'; messageId: string; bodyText: string; channelId: string; recipientPhone: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; credentials: { ciphertext: string; iv: string; authTag: string } } |
+    'not_found' | 'not_failed' | 'no_body' | typeof CHANNEL_CONNECTION_ERROR.unavailable | 'channel_unavailable' | 'credentials_missing' | 'recipient_missing'
+  > {
+    return database.transaction(async (transaction) => {
+      const canAccess = input.isPlatformOrganizationContext
+        ? Boolean((await transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).limit(1))[0])
+        : await this.convRepo.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.userId, false);
+      if (!canAccess) return 'not_found';
+
+      const [msg] = await transaction.select({ id: messages.id, bodyText: messages.bodyText, deliveryState: messages.deliveryState })
+        .from(messages).where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), eq(messages.direction, 'outbound'))).for('update').limit(1);
+      if (!msg) return 'not_found';
+      if (msg.deliveryState !== 'failed') return 'not_failed';
+      if (!msg.bodyText) return 'no_body';
+
+      const [conversation] = await transaction.select({ channelId: conversations.channelId, providerRecipientId: conversations.providerRecipientId, personId: conversations.personId, conversationType: conversations.conversationType })
+        .from(conversations).where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).limit(1);
+      if (!conversation?.channelId) return 'channel_unavailable';
+
+      const [channel] = await transaction.select({ provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, isActive: messagingChannels.isActive, connectionStatus: messagingChannels.connectionStatus, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag })
+        .from(messagingChannels).where(and(eq(messagingChannels.id, conversation.channelId), eq(messagingChannels.organizationId, input.organizationId))).limit(1);
+      if (!channel?.isActive) return 'channel_unavailable';
+      if (!channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag) return 'credentials_missing';
+
+      const channelProvider = channelProviderSchema.safeParse(channel.provider);
+      if (!channelProvider.success) return 'channel_unavailable';
+      if (CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return CHANNEL_CONNECTION_ERROR.unavailable;
+
+      let recipientPhone = conversation.providerRecipientId ?? '';
+      if (conversation.conversationType === 'direct' && conversation.personId) {
+        const [person] = await transaction.select({ phone: people.phone }).from(people).where(and(eq(people.id, conversation.personId), eq(people.organizationId, input.organizationId))).limit(1);
+        recipientPhone = (person?.phone ?? '').replace(/\D/g, '');
+        if (recipientPhone.length < 8 || recipientPhone.length > 15 || recipientPhone[0] === '0') return 'recipient_missing';
+      }
+
+      await transaction.update(messages).set({ deliveryState: 'requested' }).where(and(eq(messages.id, msg.id), eq(messages.organizationId, input.organizationId)));
+
+      return { kind: 'prepared', messageId: msg.id, bodyText: msg.bodyText, channelId: conversation.channelId, providerChannelId: channel.providerChannelId, recipientPhone, provider: channelProvider.data, credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag } };
+    });
+  }
+
   async updateMessageDelivery(input: ConversationMessageDeliveryDto): Promise<MessageRecordDto | null> {
     return database.transaction(async (transaction) => {
       const [row] = await transaction.update(messages).set({ deliveryState: input.deliveryState, externalMessageId: input.externalMessageId })

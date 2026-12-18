@@ -35,7 +35,7 @@ export class MetaCloudMessagingAdapter implements ChannelMessagingAdapter {
       form.set('file', new Blob([Uint8Array.from(input.media.content)], { type: input.media.metadata.mimeType }), input.media.metadata.fileName);
       mediaResponse = await fetch(`${baseUrl}/media`, { method: 'POST', headers: { authorization: `Bearer ${credentials.accessToken}` }, body: form, signal: AbortSignal.timeout(30_000), redirect: 'error' });
     } catch { return { deliveryState: 'unknown', externalMessageId: null }; }
-    if (!mediaResponse.ok) return { deliveryState: mediaResponse.status >= 500 ? 'unknown' : 'failed', externalMessageId: null };
+    if (!mediaResponse.ok) return { deliveryState: mediaResponse.status >= 500 ? 'unknown' : 'failed', externalMessageId: null, providerRejected: mediaResponse.status < 500 };
     const mediaResult = await readLimitedJsonResponse(mediaResponse, MAX_PROVIDER_RESPONSE_BYTES);
     const mediaId = mediaResult.ok ? this.readMediaId(mediaResult.payload) : null;
     if (!mediaId) return { deliveryState: 'unknown', externalMessageId: null };
@@ -94,7 +94,7 @@ export class MetaCloudMessagingAdapter implements ChannelMessagingAdapter {
     let response: Response;
     try { response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${accessToken}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout), redirect: 'error' }); }
     catch { return { deliveryState: 'unknown', externalMessageId: null }; }
-    if (!response.ok) return { deliveryState: response.status >= 500 ? 'unknown' : 'failed', externalMessageId: null };
+    if (!response.ok) return { deliveryState: response.status >= 500 ? 'unknown' : 'failed', externalMessageId: null, providerRejected: response.status < 500 };
     const result = await readLimitedJsonResponse(response, MAX_PROVIDER_RESPONSE_BYTES);
     const externalMessageId = result.ok ? this.readMessageId(result.payload) : null;
     return externalMessageId ? { deliveryState: 'accepted', externalMessageId } : { deliveryState: 'unknown', externalMessageId: null };

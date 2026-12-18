@@ -132,7 +132,7 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
     }
     if (!response.ok) {
       await this.logProviderRejection(response, url, context);
-      return { deliveryState: response.status >= 500 ? 'unknown' : 'failed', externalMessageId: null };
+      return { deliveryState: response.status >= 500 ? 'unknown' : 'failed', externalMessageId: null, providerRejected: response.status < 500 };
     }
     const result = await readLimitedJsonResponse(response, MAX_PROVIDER_RESPONSE_BYTES);
     const externalMessageId = result.ok ? this.readMessageId(result.payload) : null;
@@ -161,7 +161,7 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
     }
     if (!response.ok) {
       await this.logProviderRejection(response, url, context);
-      return { deliveryState: response.status >= 500 ? 'unknown' : 'failed', externalMessageId: null };
+      return { deliveryState: response.status >= 500 ? 'unknown' : 'failed', externalMessageId: null, providerRejected: response.status < 500 };
     }
     const result = await readLimitedJsonResponse(response, MAX_PROVIDER_RESPONSE_BYTES);
     const externalMessageId = result.ok ? this.readMessageId(result.payload) : null;

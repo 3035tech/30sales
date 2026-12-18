@@ -3,7 +3,7 @@ import type { SendConversationContactDto } from './inbox.dto';
 import type { PreparedOutboundMedia } from './outbound-media';
 
 export type ChannelMessagingProvider = 'evolution' | 'whatsapp_cloud_api';
-export type ProviderSendResult = { deliveryState: 'accepted' | 'failed' | 'unknown'; externalMessageId: string | null };
+export type ProviderSendResult = { deliveryState: 'accepted' | 'failed' | 'unknown'; externalMessageId: string | null; providerRejected?: boolean };
 export type QuotedMessage = { externalMessageId: string; remoteJid: string | null; fromMe: boolean; participant: string | null; bodyText: string | null };
 export type ContactMessageFields = Omit<SendConversationContactDto, 'idempotencyKey'>;
 export type MessagingAdapterContext = { providerChannelId: string; recipientPhone: string; credentials: ChannelCredentialsDto; organizationId?: string; channelId?: string; messageId?: string; correlationId?: string | null };

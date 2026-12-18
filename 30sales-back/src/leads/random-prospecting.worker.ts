@@ -98,7 +98,7 @@ export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
       providerCallStarted = true;
       const result = await this.messagingAdapters.sendText({ providerChannelId: item.providerChannelId, recipientPhone: item.recipientPhone, bodyText: item.bodyText, credentials, targetMessage: null, mode: 'reply' });
       stage = 'persist_delivery';
-      await this.repository.finish({ ...item, deliveryState: result.deliveryState, externalMessageId: result.externalMessageId });
+      await this.repository.finish({ ...item, deliveryState: result.deliveryState, externalMessageId: result.externalMessageId, providerRejected: result.providerRejected ?? false });
       this.logger.log(JSON.stringify({ event: 'sdr_random_outreach', outcome: 'provider_send_completed', deliveryState: result.deliveryState, organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, leadId: item.leadId, channelId: item.channelId, conversationId: item.conversationId, messageId: item.messageId }));
     } catch (error) {
       if (item) {

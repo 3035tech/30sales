@@ -20,7 +20,6 @@ export const createSequenceStepSchema = z.object({
   taskTitle: z.string().trim().min(1).max(200).optional(),
   taskType: z.enum(TASK_TYPES).default('call'),
 }).superRefine((input, ctx) => {
-  if (input.action === 'message' && !input.messageTemplate) ctx.addIssue({ code: 'custom', path: ['messageTemplate'], message: 'Message template required for message steps.' });
   if (input.action === 'task' && !input.taskTitle) ctx.addIssue({ code: 'custom', path: ['taskTitle'], message: 'Task title required for task steps.' });
 });
 export type CreateSequenceStepDto = z.infer<typeof createSequenceStepSchema>;

@@ -4,11 +4,19 @@
   padding: 24px 16px;
 }
 
+/* Header */
 .fus-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 20px;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.fus-header-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .fus-header h1 {
@@ -21,6 +29,13 @@
   color: var(--app-text);
 }
 
+.fus-header-desc {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--app-muted);
+}
+
+/* Sequence list */
 .fus-list {
   list-style: none;
   padding: 0;
@@ -66,53 +81,80 @@
   margin-left: auto;
 }
 
+/* Steps read-only timeline */
 .fus-steps {
   list-style: none;
-  padding: 12px 14px 14px;
+  padding: 16px 16px 16px;
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
 }
 
 .fus-step {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: flex-start;
+}
+
+.fus-step-spine {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  width: 22px;
 }
 
 .fus-step-num {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: var(--app-subtle);
+  border: 1px solid var(--app-border);
   font-size: 11px;
   font-weight: 650;
   color: var(--app-muted);
   flex-shrink: 0;
-  margin-top: 1px;
+  line-height: 1;
 }
 
-.fus-step > div {
+.fus-step-line {
+  display: block;
+  width: 1px;
+  flex: 1;
+  min-height: 20px;
+  background: var(--app-border);
+  margin: 4px 0;
+}
+
+.fus-step-content {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  padding-bottom: 16px;
 }
 
-.fus-step > div strong {
+.fus-step-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.fus-step-meta strong {
   font-size: var(--font-size-sm);
+  font-weight: 600;
 }
 
-.fus-step > div small {
-  color: var(--app-muted);
+.fus-step-delay {
   font-size: var(--font-size-xs);
+  color: var(--app-muted);
 }
 
 .fus-step-preview {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: var(--font-size-xs);
   color: var(--app-muted);
   white-space: pre-line;
@@ -120,44 +162,52 @@
   overflow: hidden;
 }
 
+.fus-step-preview-ai {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: normal;
+  color: color-mix(in srgb, var(--app-primary) 70%, var(--app-muted));
+}
+
 /* Create form */
 .fus-create-form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
   padding: 4px 0;
 }
 
-.fus-create-form label {
+.fus-field-label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   font-size: var(--font-size-sm);
   font-weight: 500;
+  color: var(--app-text);
 }
 
+/* Step builder */
 .fus-steps-builder {
-  border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-sm);
-  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
-.fus-steps-builder legend {
+.fus-steps-legend {
+  margin: 0 0 2px;
   font-size: var(--font-size-sm);
   font-weight: 600;
-  padding: 0 4px;
+  color: var(--app-text);
 }
 
 .fus-step-draft {
   border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-sm);
-  padding: 10px;
+  border-radius: var(--app-radius-md);
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   background: var(--app-subtle);
 }
 
@@ -168,6 +218,13 @@
   flex-wrap: wrap;
 }
 
+.fus-step-num-draft {
+  background: var(--app-primary);
+  border: none;
+  color: #fff;
+  font-size: 11px;
+}
+
 .fus-inline-label {
   display: flex;
   align-items: center;
@@ -175,6 +232,7 @@
   font-size: var(--font-size-xs);
   font-weight: 500;
   flex-wrap: nowrap;
+  color: var(--app-muted);
 }
 
 .fus-inline-label input,
@@ -182,13 +240,30 @@
   width: auto;
 }
 
-.fus-template-label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: var(--font-size-sm);
+.fus-remove-step {
+  margin-left: auto;
 }
 
+/* AI message info */
+.fus-ai-message-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--app-radius-sm);
+  background: color-mix(in srgb, var(--app-primary) 7%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--app-primary) 30%, transparent);
+  font-size: var(--font-size-xs);
+  color: color-mix(in srgb, var(--app-primary) 80%, var(--app-text));
+  line-height: 1.4;
+}
+
+.fus-ai-message-info svg {
+  flex-shrink: 0;
+  color: var(--app-primary);
+}
+
+/* Task fields */
 .fus-task-fields {
   display: flex;
   gap: 10px;
@@ -202,6 +277,12 @@
   flex-direction: column;
   gap: 4px;
   font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+
+/* Add step button */
+.fus-add-step-btn {
+  align-self: flex-start;
 }
 
 .fus-form-actions {
@@ -243,6 +324,11 @@
   cursor: pointer;
   margin-bottom: -1px;
   border-radius: var(--app-radius-sm) var(--app-radius-sm) 0 0;
+  transition: color 0.1s;
+}
+
+.fus-tabs button:hover {
+  color: var(--app-text);
 }
 
 .fus-tabs button.is-active {
@@ -264,7 +350,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius-sm);
   background: var(--app-subtle);
@@ -280,6 +366,7 @@
 
 .fus-enrollment-info strong {
   font-size: var(--font-size-sm);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -290,8 +377,15 @@
   color: var(--app-muted);
 }
 
+.fus-enrollment-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 1px;
+}
+
 .fus-enrollment-status {
-  display: inline-block;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: .02em;
@@ -301,6 +395,22 @@
 .fus-enrollment-status.is-paused { color: #b45309; }
 .fus-enrollment-status.is-completed { color: #6366f1; }
 .fus-enrollment-status.is-stopped { color: var(--app-muted); }
+
+.fus-enrollment-progress {
+  font-size: var(--font-size-xs);
+  color: var(--app-muted);
+}
+
+.fus-enrollment-next {
+  font-size: var(--font-size-xs);
+  color: var(--app-muted);
+}
+
+.fus-enrollment-next::before {
+  content: '·';
+  margin-right: 8px;
+  opacity: .5;
+}
 
 .fus-enrollments-more {
   padding: 4px 10px;

@@ -184,7 +184,7 @@ export function useConversationList({
   const [awaitingHumanReplyOnly, setAwaitingHumanReplyOnly] = useState(
     () => new URLSearchParams(window.location.search).get('queue') === 'awaitingMine',
   )
-  const [conversationSort, setConversationSort] = useState<InboxConversationSort>('priority')
+  const [conversationSort, setConversationSort] = useState<InboxConversationSort>('newest')
   const [conversationIdFilter, setConversationIdFilter] = useState(initialConversationId)
 
   // UI state

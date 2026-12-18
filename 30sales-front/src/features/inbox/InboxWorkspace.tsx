@@ -823,11 +823,14 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       setContactDetailsEditOpen(false)
       await refresh()
     } catch (error) {
-      setContactDetailsError(error instanceof ApiError && error.code === 'PERMISSION_DENIED'
-        ? t('inbox.contactNameEdit.permissionDenied')
-        : error instanceof ApiError && error.code === 'CONTACT_SHARED_ACROSS_BUSINESS_LINES'
-          ? t('inbox.contactNameEdit.contactSharedAcrossLines')
-          : t('inbox.contactNameEdit.failed'))
+      if (error instanceof ApiError && error.code === 'CONTACT_SHARED_ACROSS_BUSINESS_LINES') {
+        const names = Array.isArray(error.data.businessLineNames) && (error.data.businessLineNames as string[]).length > 0
+          ? (error.data.businessLineNames as string[]).join('", "')
+          : null
+        setContactDetailsError(names ? t('inbox.contactNameEdit.contactSharedAcrossLines', { names }) : t('inbox.contactNameEdit.contactSharedAcrossLinesGeneric'))
+      } else {
+        setContactDetailsError(error instanceof ApiError && error.code === 'PERMISSION_DENIED' ? t('inbox.contactNameEdit.permissionDenied') : t('inbox.contactNameEdit.failed'))
+      }
     } finally {
       setContactDetailsSaving(false)
     }
@@ -1000,7 +1003,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
 
   const groupConversationName = selected?.conversationType === 'group' ? getGroupConversationName(selected.displayName, t('inbox.groupConversation')) : ''
 
-  return <section className={`inbox-page${contactContextOpen ? '' : ' inbox-context-collapsed'}${filtersOpen ? ' inbox-filters-open' : ''} inbox-mobile-${mobilePane}`}>
+  return <section className={`inbox-page${contactContextOpen ? '' : ' inbox-context-collapsed'} inbox-mobile-${mobilePane}`}>
     <header className="inbox-heading"><div><h2>{t('inbox.title')}</h2></div>
       <Button className="refresh" disabled={sendingMessage} onClick={() => void refresh()} aria-label={t('inbox.refresh')}><RefreshCw size={16} /></Button>
     </header>
@@ -1082,16 +1085,18 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
         <div className="inbox-conversation-list-heading"><div><h3>{t('inbox.recentConversations')}</h3><span>{t('inbox.conversationCount', { count: conversationTotal })}</span></div></div>
         <label className="inbox-conversation-sort"><span>{t('inbox.sortConversations')}</span><SelectField value={conversationSort} aria-label={t('inbox.sortConversations')} onChange={(event) => { const nextSort = event.target.value; if (nextSort === 'priority' || nextSort === 'newest' || nextSort === 'oldest') setConversationSort(nextSort) }}><option value="priority">{t('inbox.conversationSort.priority')}</option><option value="newest">{t('inbox.conversationSort.newest')}</option><option value="oldest">{t('inbox.conversationSort.oldest')}</option></SelectField></label>
         <label className="inbox-quick-views"><span>{t('inboxQuickViews.label')}</span><SelectField aria-label={t('inboxQuickViews.label')} value={quickView} onChange={(event) => { const view = INBOX_QUICK_VIEWS.find((candidate) => candidate === event.target.value); if (view) applyQuickView(view); }}><option value="all">{t('inboxQuickViews.all')}</option>{INBOX_QUICK_VIEWS.filter((view) => view !== 'all').map((view) => <option key={view} value={view} disabled={(view === 'mine' || view === 'awaitingMine') && !currentUserId}>{t(`inboxQuickViews.${view}`)}</option>)}</SelectField></label>
-        <div className="inbox-conversation-filters"><InboxConversationSearch initialValue={initialSearch.trim()} resetVersion={searchResetVersion} onSearch={setDebouncedSearch} /><Button type="button" className={`inbox-filter-toggle ${filtersOpen ? 'is-open' : ''}`} aria-expanded={filtersOpen} aria-controls={filtersOpen ? 'inbox-advanced-filters' : undefined} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t(filtersOpen ? 'inbox.hideFilters' : 'inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</Button>
-          {filtersOpen && <div id="inbox-advanced-filters" className="inbox-advanced-filters"><label className="inbox-channel-filter">{t('businessLines.title')}<SelectField value={businessLineFilter} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineFilter(nextLineId); setChannelFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
+        <div className="inbox-conversation-filters"><InboxConversationSearch initialValue={initialSearch.trim()} resetVersion={searchResetVersion} onSearch={setDebouncedSearch} /><Button type="button" className={`inbox-filter-toggle ${activeAdvancedFilterCount > 0 ? 'is-open' : ''}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t('inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</Button>
+        </div>
+        <Modal open={filtersOpen} onOpenChange={setFiltersOpen} title={t('inbox.showFilters')} closeLabel={t('common.close')} className="inbox-filters-modal">
+          <div className="inbox-advanced-filters"><label className="inbox-channel-filter">{t('businessLines.title')}<SelectField value={businessLineFilter} onChange={(event) => { const nextLineId = event.target.value; setBusinessLineFilter(nextLineId); setChannelFilter(''); setSearchParams((current) => { const next = new URLSearchParams(current); if (nextLineId) next.set('businessLineId', nextLineId); else next.delete('businessLineId'); return next }) }}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
             <label className="inbox-channel-filter">{t('inbox.filterStatus')}<SelectField value={statusFilter} onChange={(event) => { setStatusFilter((['open','pending','resolved','snoozed'] as const).find((status) => status === event.target.value) ?? ''); }}><option value="">{t('inbox.allStatuses')}</option>{(['open','pending','resolved','snoozed'] as const).map((status) => <option key={status} value={status}>{t(`inbox.status.${status}`)}</option>)}</SelectField></label>
             <label className="inbox-channel-filter">{t('inbox.filterOwner')}<SelectField value={ownerFilter} onChange={(event) => { setOwnerFilter(event.target.value); }}><option value="">{t('inbox.allOwners')}</option><option value="unassigned">{t('inbox.unassigned')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label>
             <label className="inbox-channel-filter">{t('channels.inboxFilter')}<SelectField value={channelFilter} onChange={(event) => { setChannelFilter(event.target.value); }} disabled={sendingMessage}><option value="">{t('channels.allInboxChannels')}</option>{channels.filter((channel) => !businessLineFilter || channel.businessLineId === businessLineFilter).map((channel) => <option key={channel.id} value={channel.id}>{channel.displayName} · {channel.phoneNumber}</option>)}</SelectField></label>
             <label className="inbox-channel-filter"><span className="inbox-tag-filter-label"><span style={{ background: tags.find((tag) => tag.id === tagFilter)?.color ?? undefined }} aria-hidden="true" />{t('inboxComposer.tagFilter')}</span><SelectField value={tagFilter} onChange={(event) => { setTagFilter(event.target.value); }} disabled={sendingMessage}><option value="">{t('inboxComposer.allTags')}</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</SelectField></label>
             <label className="inbox-unread-filter"><CheckboxField checked={unreadOnly} onChange={(event) => { setUnreadOnly(event.target.checked); }} />{t('inbox.unreadOnly')}</label>
-            {hasConversationFilters && <Button type="button" className="inbox-clear-all-filters" onClick={clearConversationFilters}>{t('inbox.clearConversationFilters')}</Button>}
-          </div>}
-        </div>
+            {hasConversationFilters && <Button type="button" className="inbox-clear-all-filters" onClick={() => { clearConversationFilters(); setFiltersOpen(false) }}>{t('inbox.clearConversationFilters')}</Button>}
+          </div>
+        </Modal>
         <div ref={conversationItemsRef} className="inbox-conversation-items">
         {loading && conversations.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
         {error && conversations.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')}><Button type="button" onClick={() => void refresh()}>{t('platform.retry')}</Button></WorkspaceState>}
@@ -1129,7 +1134,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
       <form className="inbox-contact-reconcile-form" onSubmit={saveContactDetails}>
         <label>{t('inbox.contactNameEdit.name')}<TextField value={contactNameDraft} onChange={(event) => { setContactNameDraft(event.target.value); setContactDetailsError('') }} maxLength={160} minLength={2} required /></label>
         <label>{t('inbox.contactNameEdit.email')}<TextField type="email" value={contactEmailDraft} onChange={(event) => { setContactEmailDraft(event.target.value); setContactDetailsError('') }} maxLength={254} /></label>
-        {contactDetailsError && <WorkspaceState kind="error" compact message={contactDetailsError} />}
+        {contactDetailsError && <WorkspaceState kind="error" message={contactDetailsError} />}
         <Button type="submit" disabled={contactDetailsSaving || contactNameDraft.trim().length < 2}>{contactDetailsSaving ? t('common.saving') : t('inbox.contactNameEdit.save')}</Button>
       </form>
     </Modal>

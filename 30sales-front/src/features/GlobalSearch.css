@@ -184,16 +184,17 @@
 .gs-trigger {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
+  gap: 8px;
+  padding: 7px 14px;
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius-sm);
   background: var(--app-subtle);
   color: var(--app-muted);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   font-family: var(--brand-ui-font, inherit);
   cursor: pointer;
   white-space: nowrap;
+  min-width: 200px;
   transition: border-color 120ms, background 120ms;
 }
 

@@ -2,9 +2,11 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ChannelCredentialResolverService } from '../channels/channel-credential-resolver.service';
 import { ChannelMessagingAdapterRegistry } from '../inbox/channel-messaging-adapter.registry';
 import { FollowUpsRepository } from './follow-ups.repository';
+import { FollowUpMessageGeneratorService } from './follow-up-message-generator.service';
 import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 const WORKER_INTERVAL_MS = 30_000;
+const RECENT_MESSAGES_LIMIT = 30;
 
 @Injectable()
 export class FollowUpWorker implements OnModuleInit, OnModuleDestroy {
@@ -16,6 +18,7 @@ export class FollowUpWorker implements OnModuleInit, OnModuleDestroy {
     private readonly repository: FollowUpsRepository,
     private readonly credentialResolver: ChannelCredentialResolverService,
     private readonly messagingAdapters: ChannelMessagingAdapterRegistry,
+    private readonly messageGenerator: FollowUpMessageGeneratorService,
   ) {}
 
   onModuleInit(): void {
@@ -61,6 +64,25 @@ export class FollowUpWorker implements OnModuleInit, OnModuleDestroy {
           await this.repository.stopEnrollment(step.organizationId, step.enrollmentId);
           return;
         }
+
+        const recentMessages = step.conversationId
+          ? await this.repository.getRecentMessages(step.conversationId, step.organizationId, RECENT_MESSAGES_LIMIT)
+          : [];
+
+        const contactFirstName = step.contactName?.split(' ')[0] ?? step.contactName ?? '';
+        const generatedText = await this.messageGenerator.generate({
+          contactFirstName,
+          contactName: step.contactName,
+          accountName: step.accountName,
+          recentMessages,
+        });
+
+        if (!generatedText) {
+          this.logger.warn(JSON.stringify({ event: 'follow_up_step', outcome: 'stopped_no_ai_message', enrollmentId: step.enrollmentId }));
+          await this.repository.stopEnrollment(step.organizationId, step.enrollmentId);
+          return;
+        }
+
         const credentials = await this.credentialResolver.resolve(step.organizationId, step.channelId, {
           ciphertext: step.channelCredentialsCiphertext,
           iv: step.channelCredentialsIv,
@@ -69,7 +91,7 @@ export class FollowUpWorker implements OnModuleInit, OnModuleDestroy {
         await this.messagingAdapters.sendText({
           providerChannelId: step.channelProviderChannelId,
           recipientPhone: step.contactPhone,
-          bodyText: step.stepMessageTemplate!,
+          bodyText: generatedText,
           credentials,
           targetMessage: null,
           mode: 'reply',

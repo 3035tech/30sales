@@ -223,6 +223,9 @@ export class FollowUpsRepository {
         channelCredentialsIv: messagingChannels.credentialsIv,
         channelCredentialsAuthTag: messagingChannels.credentialsAuthTag,
         contactPhone: people.phone,
+        contactName: people.name,
+        contactEmail: people.email,
+        accountName: accounts.name,
       })
       .from(followUpEnrollments)
       .innerJoin(followUpSequenceSteps, and(
@@ -243,6 +246,14 @@ export class FollowUpsRepository {
         eq(people.id, leadContacts.personId),
         eq(people.organizationId, followUpEnrollments.organizationId),
       ))
+      .leftJoin(leads, and(
+        eq(leads.id, followUpEnrollments.leadId),
+        eq(leads.organizationId, followUpEnrollments.organizationId),
+      ))
+      .leftJoin(accounts, and(
+        eq(accounts.id, leads.accountId),
+        eq(accounts.organizationId, leads.organizationId),
+      ))
       .where(and(
         eq(followUpEnrollments.status, 'active'),
         isNotNull(followUpEnrollments.nextStepAt),
@@ -252,6 +263,20 @@ export class FollowUpsRepository {
       .limit(1);
 
     return row ?? null;
+  }
+
+  async getRecentMessages(conversationId: string, organizationId: string, limit: number): Promise<{ direction: string; body: string | null; occurredAt: Date }[]> {
+    const rows = await database
+      .select({ direction: messages.direction, body: messages.bodyText, occurredAt: messages.occurredAt })
+      .from(messages)
+      .where(and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.organizationId, organizationId),
+        isNotNull(messages.bodyText),
+      ))
+      .orderBy(desc(messages.occurredAt))
+      .limit(limit);
+    return rows;
   }
 
   async hasInboundReplySince(conversationId: string, organizationId: string, since: Date): Promise<boolean> {

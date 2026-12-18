@@ -94,7 +94,7 @@ export class InboxConversationRepository {
     return this.contactRepo.reconcileContact(input);
   }
 
-  updateContactDetails(input: ConversationContactDetailsUpdateDto): Promise<{ conversationId: string; name: string; email: string | null } | 'not_found' | 'missing_contact' | 'contact_shared_across_lines'> {
+  updateContactDetails(input: ConversationContactDetailsUpdateDto): Promise<{ conversationId: string; name: string; email: string | null } | 'not_found' | 'missing_contact' | { outcome: 'contact_shared_across_lines'; businessLineNames: string[] }> {
     return this.contactRepo.updateContactDetails(input);
   }
 

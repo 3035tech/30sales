@@ -646,7 +646,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
     <div className="opportunity-briefing">
       <div className="opportunity-briefing-header">
         <span className="opportunity-briefing-title"><Sparkles size={14} aria-hidden="true" />{t('pipeline.generateBriefing')}</span>
-        <Button type="button" onClick={() => void generateBriefing()} aria-busy={briefingLoading} disabled={briefingLoading}>{briefingLoading ? t('pipeline.briefingGenerating') : briefingText ? t('pipeline.generateBriefing') : t('pipeline.generateBriefing')}</Button>
+        <Button type="button" onClick={() => void generateBriefing()} aria-busy={briefingLoading} disabled={briefingLoading}>{briefingLoading ? t('pipeline.briefingGenerating') : briefingText ? t('pipeline.briefingRegenerate') : t('pipeline.generateBriefing')}</Button>
       </div>
       {briefingError && <p className="opportunity-briefing-error" role="alert">{t('pipeline.briefingError')}</p>}
       {briefingText && <div className="opportunity-briefing-panel"><pre>{briefingText}</pre></div>}

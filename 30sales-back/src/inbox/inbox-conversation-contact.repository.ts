@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, exists, isNull, sql } from 'drizzle-orm';
+import { and, eq, exists, isNull, ne, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { accounts, auditEvents, businessLineMembers, businessLines, conversations, leadContacts, leads, messagingChannels, people } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
@@ -108,7 +108,7 @@ export class InboxConversationContactRepository {
     }
   }
 
-  async updateContactDetails(input: ConversationContactDetailsUpdateDto): Promise<{ conversationId: string; name: string; email: string | null } | 'not_found' | 'missing_contact' | 'contact_shared_across_lines'> {
+  async updateContactDetails(input: ConversationContactDetailsUpdateDto): Promise<{ conversationId: string; name: string; email: string | null } | 'not_found' | 'missing_contact' | { outcome: 'contact_shared_across_lines'; businessLineNames: string[] }> {
     return database.transaction(async (transaction) => {
       const [conversation] = await transaction.select({ personId: conversations.personId, ownerUserId: conversations.ownerUserId })
         .from(conversations).where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
@@ -131,7 +131,25 @@ export class InboxConversationContactRepository {
           .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, currentPerson.id), sql`${messagingChannels.businessLineId} <> ${conversationLine.businessLineId}`)));
         const [sharing] = await transaction.select({ isShared: sql<boolean>`${otherLineLead} or ${otherLineContact} or ${otherLineConversation}` })
           .from(people).where(and(eq(people.id, currentPerson.id), eq(people.organizationId, input.organizationId))).limit(1);
-        if (sharing?.isShared) return 'contact_shared_across_lines';
+        if (sharing?.isShared) {
+          const otherLineRows = await transaction.selectDistinct({ name: businessLines.name })
+            .from(businessLines)
+            .where(and(
+              eq(businessLines.organizationId, input.organizationId),
+              ne(businessLines.id, conversationLine.businessLineId!),
+              or(
+                exists(transaction.select({ id: leads.id }).from(leads)
+                  .where(and(eq(leads.organizationId, input.organizationId), eq(leads.personId, currentPerson.id), eq(leads.businessLineId, businessLines.id)))),
+                exists(transaction.select({ id: leadContacts.id }).from(leadContacts)
+                  .innerJoin(leads, and(eq(leads.id, leadContacts.leadId), eq(leads.organizationId, leadContacts.organizationId)))
+                  .where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.personId, currentPerson.id), eq(leads.businessLineId, businessLines.id)))),
+                exists(transaction.select({ id: conversations.id }).from(conversations)
+                  .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+                  .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.personId, currentPerson.id), eq(messagingChannels.businessLineId, businessLines.id))))
+              )
+            ));
+          return { outcome: 'contact_shared_across_lines', businessLineNames: otherLineRows.map((r) => r.name) };
+        }
       }
       const [updatedPerson] = await transaction.update(people).set({ name: input.name, email: input.email, updatedAt: new Date() })
         .where(and(eq(people.id, conversation.personId), eq(people.organizationId, input.organizationId))).returning({ id: people.id, name: people.name, email: people.email });

@@ -272,9 +272,9 @@ export function ChannelsWorkspace() {
     setForm((current) => ({ ...current, provider }))
   }
   const toggleChannel = async (channel: ChannelDto) => {
-    setUpdatingId(channel.id); setError('')
+    setUpdatingId(channel.id)
     try { await api.channels.update(channel.id, { isActive: !channel.isActive }); setRefresh((version) => version + 1) }
-    catch { setError(t('channels.updateFailed')) }
+    catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('channels.updateFailed')) }
     finally { setUpdatingId('') }
   }
   const deleteChannel = async () => {
@@ -299,9 +299,9 @@ export function ChannelsWorkspace() {
   const saveQuota = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!quotaChannel || quotaLimit === null) return
-    setSavingQuota(true); setError('')
+    setSavingQuota(true)
     try { await api.channels.update(quotaChannel.id, { dailyMessageLimit: quotaLimit }); setQuotaChannel(null); setRefresh((version) => version + 1) }
-    catch { setError(t('channels.quotaUpdateFailed')) }
+    catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('channels.quotaUpdateFailed')) }
     finally { setSavingQuota(false) }
   }
   const openPolicy = (channel: ChannelDto) => {

@@ -115,19 +115,19 @@ export function HandoffsWorkspace({ onOpenInbox }: { onOpenInbox?: (conversation
   }
   const accept = async (handoff: HandoffDto) => {
     if (acceptingId) return
-    setAcceptingId(handoff.id); setError('')
+    setAcceptingId(handoff.id)
     try { await api.handoffs.accept(handoff.id); setRefreshTick((tick) => tick + 1) }
-    catch { setError(t('errors.acceptHandoff')) }
+    catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('errors.acceptHandoff')) }
     finally { setAcceptingId('') }
   }
   const returnHandoff = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!returnDueAt) return
-    setSaving(true); setError('')
+    setSaving(true)
     try {
       await api.handoffs.returnToSdr(returningId, { reason: returnReason.trim(), nextStep: returnNextStep.trim(), dueAt: instantFromOperationDateTimeInput(returnDueAt) })
       setReturningId(''); setReturnReason(''); setReturnNextStep(''); setReturnDueAt(''); setRefreshTick((tick) => tick + 1)
-    } catch { setError(t('errors.returnHandoff')) }
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('errors.returnHandoff')) }
     finally { setSaving(false) }
   }
   const dateLabel = (value: string) => formatOperationDateTime(value, i18n.language)

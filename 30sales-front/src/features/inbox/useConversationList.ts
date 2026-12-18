@@ -539,6 +539,8 @@ export function useConversationList({
   const activeAdvancedFilterCount = [
     businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter,
     unreadOnly ? 'unread' : '', conversationIdFilter,
+    mineOnly ? 'mine' : '', awaitingHumanReplyOnly ? 'awaiting' : '',
+    conversationSort !== 'newest' ? conversationSort : '',
   ].filter(Boolean).length
 
   const quickView: InboxQuickView =

@@ -736,11 +736,19 @@ export class LeadsRepository {
     });
   }
 
-  async createWithOpportunity(input: { organizationId: string; actorUserId: string; dto: CreateLeadWithOpportunityDto; correlationId: string | null }): Promise<CreateLeadWithOpportunityResultDto | 'pipeline_not_found' | 'stage_unavailable'> {
+  async createWithOpportunity(input: { organizationId: string; actorUserId: string; access: LeadRepositoryAccessDto; dto: CreateLeadWithOpportunityDto; correlationId: string | null }): Promise<CreateLeadWithOpportunityResultDto | 'pipeline_not_found' | 'stage_unavailable' | 'business_line_forbidden'> {
     return database.transaction(async (tx) => {
       const [pipeline] = await tx.select({ id: pipelines.id, businessLineId: pipelines.businessLineId })
         .from(pipelines).where(and(eq(pipelines.id, input.dto.pipelineId), eq(pipelines.organizationId, input.organizationId), eq(pipelines.isActive, true))).for('share').limit(1);
       if (!pipeline) return 'pipeline_not_found';
+
+      if (!input.access.canManageAll) {
+        const [membership] = await tx.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers)
+          .innerJoin(authMember, and(eq(authMember.id, businessLineMembers.memberId), eq(authMember.organizationId, businessLineMembers.organizationId)))
+          .innerJoin(businessLines, and(eq(businessLines.id, businessLineMembers.businessLineId), eq(businessLines.organizationId, businessLineMembers.organizationId)))
+          .where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, pipeline.businessLineId), eq(authMember.userId, input.actorUserId), eq(businessLines.status, 'active'))).limit(1);
+        if (!membership) return 'business_line_forbidden';
+      }
 
       const [stage] = await tx.select({ key: pipelineStages.key, stage: pipelineStages.stage })
         .from(pipelineStages).where(and(eq(pipelineStages.organizationId, input.organizationId), eq(pipelineStages.pipelineId, pipeline.id), eq(pipelineStages.key, input.dto.pipelineStageKey), eq(pipelineStages.isActive, true))).limit(1);

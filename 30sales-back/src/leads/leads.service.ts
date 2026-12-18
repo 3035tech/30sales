@@ -155,9 +155,10 @@ export class LeadsService {
   }
   async createWithOpportunity(request: ApiRequestDto, dto: CreateLeadWithOpportunityDto): Promise<CreateLeadWithOpportunityResultDto> {
     const context = await this.tenantAccess.require(request, 'create');
-    const result = await this.repository.createWithOpportunity({ organizationId: context.organizationId, actorUserId: context.userId, dto, correlationId: request.correlationId });
+    const result = await this.repository.createWithOpportunity({ organizationId: context.organizationId, actorUserId: context.userId, access: this.access(context.organizationId, context.userId, context.role), dto, correlationId: request.correlationId });
     if (result === 'pipeline_not_found') throw new NotFoundException({ code: 'PIPELINE_NOT_FOUND', message: 'The selected pipeline is unavailable.' });
     if (result === 'stage_unavailable') throw new BadRequestException({ code: 'STAGE_UNAVAILABLE', message: 'The selected stage is unavailable.' });
+    if (result === 'business_line_forbidden') throw new ForbiddenException({ code: 'BUSINESS_LINE_FORBIDDEN', message: 'You do not have access to the pipeline business line.' });
     return result;
   }
   async listContacts(request: ApiRequestDto, leadId: string): Promise<LeadContactRecordDto[]> {

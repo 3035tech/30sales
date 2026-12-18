@@ -817,7 +817,9 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     } catch (error) {
       setContactDetailsError(error instanceof ApiError && error.code === 'PERMISSION_DENIED'
         ? t('inbox.contactNameEdit.permissionDenied')
-        : t('inbox.contactNameEdit.failed'))
+        : error instanceof ApiError && error.code === 'CONTACT_SHARED_ACROSS_BUSINESS_LINES'
+          ? t('inbox.contactNameEdit.contactSharedAcrossLines')
+          : t('inbox.contactNameEdit.failed'))
     } finally {
       setContactDetailsSaving(false)
     }

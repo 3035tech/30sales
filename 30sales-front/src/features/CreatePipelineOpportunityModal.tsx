@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, type LeadDto, type PipelineStageDto, type PipelinesDto } from '../lib/api'
+import { api, ApiError, type LeadDto, type PipelineStageDto, type PipelinesDto } from '../lib/api'
 import { instantFromOperationDateTimeInput } from '../lib/dateTime'
 import { Button, CalendarField, CurrencyField, SelectField, TextField } from '../components/ui/FormControls'
 import { Modal } from '../components/ui/Modal'
@@ -76,7 +76,7 @@ export function CreatePipelineOpportunityModal({ open, onOpenChange, pipeline, s
       }
       reset(); onOpenChange(false); notifySystemAlert(SYSTEM_ALERT_KIND.success, t('opportunityCreate.created')); onCreated()
     } catch (cause) {
-      const code = (cause as { code?: string })?.code
+      const code = cause instanceof ApiError ? cause.code : undefined
       if (mode === 'existing') {
         setError(code === 'OPPORTUNITY_ALREADY_EXISTS' ? t('opportunityCreate.duplicate') : code === 'LEAD_PIPELINE_MISMATCH' ? t('opportunityCreate.leadPipelineMismatch') : t('opportunityCreate.saveFailed'))
       } else {
@@ -88,8 +88,8 @@ export function CreatePipelineOpportunityModal({ open, onOpenChange, pipeline, s
   return <Modal open={open} onOpenChange={(value) => { if (!value) reset(); onOpenChange(value) }} title={t('opportunityCreate.title')} description={t('opportunityCreate.description')} closeLabel={t('common.close')} className="pipeline-create-opportunity-modal">
     <form className="pipeline-create-opportunity-form" onSubmit={(event) => void submit(event)}>
       <div className="pipeline-create-opportunity-mode">
-        <button type="button" className={mode === 'existing' ? 'is-active' : ''} onClick={() => { setMode('existing'); setError('') }}>{t('opportunityCreate.modeExisting')}</button>
-        <button type="button" className={mode === 'new' ? 'is-active' : ''} onClick={() => { setMode('new'); setError('') }}>{t('opportunityCreate.modeNew')}</button>
+        <button type="button" className={mode === 'existing' ? 'is-active' : ''} onClick={() => { setMode('existing'); setContactName(''); setPhone(''); setEmail(''); setCompanyName(''); setError('') }}>{t('opportunityCreate.modeExisting')}</button>
+        <button type="button" className={mode === 'new' ? 'is-active' : ''} onClick={() => { setMode('new'); setSearch(''); setLeadId(''); setError('') }}>{t('opportunityCreate.modeNew')}</button>
       </div>
 
       {mode === 'existing' ? <>

@@ -1124,7 +1124,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
       </form>
     </Modal>
     <Modal open={opportunityOpen} onOpenChange={setOpportunityOpen} title={t('inbox.opportunityCreation.title')} description={t('inbox.opportunityCreation.description')} closeLabel={t('common.close')} className="inbox-opportunity-create-modal">
-      <form className="inbox-contact-reconcile-form" onSubmit={saveOpportunityFromConversation}>
+      <form className="inbox-contact-reconcile-form" onSubmit={(event) => void saveOpportunityFromConversation(event)}>
         <label>{t('inbox.contactReconciliation.lead')}<TextField value={leadSearch} onChange={(event) => { setLeadSearch(event.target.value); setReconcileLeadId(''); setReconcileLead(null) }} maxLength={120} placeholder={t('inbox.contactReconciliation.search')} /></label>
         {leadSearchLoading && <div className="inbox-contact-reconcile-options inbx-sk-search" aria-hidden="true">{Array.from({ length: 3 }, (_, i) => <span key={i} className="skeleton inbx-sk-option" style={{ width: `${[72, 90, 60][i]}%` }} />)}</div>}
         {leadSearchFailed && <WorkspaceState kind="error" compact message={t('inbox.contactReconciliation.searchFailed')} />}
@@ -1133,7 +1133,8 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
         {reconcileLead && <p className="inbox-contact-reconcile-selected"><strong>{t('inbox.contactReconciliation.selectedLead')}:</strong> {reconcileLead.accountName} · {reconcileLead.contactName ?? t('inbox.unknownContact')}</p>}
         {!reconcileLeadId && selected?.personName && <p className="inbox-opportunity-no-lead-hint">{t('inbox.opportunityCreation.noLeadHint')}</p>}
         {!reconcileLeadId && selected?.personName && <label>{t('inbox.opportunityCreation.companyOptional')}<TextField value={opportunityCompanyName} onChange={(event) => setOpportunityCompanyName(event.target.value)} maxLength={160} placeholder={t('inbox.opportunityCreation.companyPlaceholder')} /></label>}
-        <Button type="button" disabled={opportunityGenerating} onClick={() => void generateOpportunityContext()}><Sparkles size={15} />{opportunityGenerating ? t('inbox.opportunityCreation.generating') : t('inbox.opportunityCreation.generate')}</Button>
+        {!reconcileLeadId && !selected?.personName && <p className="inbox-opportunity-no-person-hint">{t('inbox.opportunityCreation.noPersonHint')}</p>}
+        <Button type="button" disabled={opportunityGenerating || (!reconcileLeadId && !selected?.personName)} onClick={() => void generateOpportunityContext()}><Sparkles size={15} />{opportunityGenerating ? t('inbox.opportunityCreation.generating') : t('inbox.opportunityCreation.generate')}</Button>
         <FormField label={t('inbox.opportunityCreation.summary')}><TextareaField value={opportunitySummary} onChange={(event) => { setOpportunitySummary(event.target.value); setOpportunityError('') }} maxLength={8000} /></FormField>
         {opportunityFacts.length > 0 && <div><strong>{t('inbox.opportunityCreation.facts')}</strong><ul>{opportunityFacts.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
         {opportunityUnknowns.length > 0 && <div><strong>{t('inbox.opportunityCreation.unknowns')}</strong><p className="inbox-opportunity-unknowns-hint">{t('inbox.opportunityCreation.unknownsHint')}</p><ul>{opportunityUnknowns.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}

@@ -52,7 +52,7 @@ function InboxConversationSearch({ initialValue, resetVersion, onSearch }: { ini
     return () => window.clearTimeout(timer)
   }, [draft, onSearch])
 
-  return <label className="inbox-channel-filter">{t('inbox.searchConversations')}<span className="inbox-search-input-wrap"><TextField value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{draft && <IconButton className="inbox-search-clear" label={t('inbox.clearSearch')} onClick={() => { setDraft(''); onSearch('') }}><X size={15} aria-hidden="true" /></IconButton>}</span></label>
+  return <label className="inbox-channel-filter" aria-label={t('inbox.searchConversations')}><span className="inbox-search-input-wrap"><TextField value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={120} placeholder={t('inbox.searchPlaceholder')} />{draft && <IconButton className="inbox-search-clear" label={t('inbox.clearSearch')} onClick={() => { setDraft(''); onSearch('') }}><X size={15} aria-hidden="true" /></IconButton>}</span></label>
 }
 
 type InboxWorkspaceProps = {
@@ -1097,7 +1097,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
       </section>
 
       <aside ref={conversationQueueRef} className="inbox-conversations" aria-label={t('inbox.conversationList')} tabIndex={-1}>
-        <div className="inbox-conversation-list-heading"><div><h3>{t('inbox.recentConversations')}</h3><span>{t('inbox.conversationCount', { count: conversationTotal })}</span></div></div>
+        <div className="inbox-conversation-list-heading"><span>{t('inbox.conversationCount', { count: conversationTotal })}</span></div>
         <div className="inbox-conversation-filters"><InboxConversationSearch initialValue={initialSearch.trim()} resetVersion={searchResetVersion} onSearch={setDebouncedSearch} /><Button type="button" className={`inbox-filter-toggle ${activeAdvancedFilterCount > 0 ? 'is-open' : ''}`} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={16} aria-hidden="true" /><span>{t('inbox.showFilters')}</span>{activeAdvancedFilterCount > 0 && <span className="inbox-filter-count">{activeAdvancedFilterCount}</span>}</Button>
         </div>
         <Modal open={filtersOpen} onOpenChange={setFiltersOpen} title={t('inbox.showFilters')} closeLabel={t('common.close')} className="inbox-filters-modal">

@@ -762,8 +762,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     try {
       const result = await api.agents.draftConversationReply(selected.id)
       setComposerMode(INBOX_COMPOSER_MODE.reply); setMessageDraft(result.draftText)
-    } catch {
-      setMessageSendError(t('inboxComposer.aiDraftFailed'))
+    } catch (error) {
+      setMessageSendError(error instanceof ApiError && error.code === 'LEAD_REPLY_REQUIRED' ? t('inboxComposer.aiDraftWaitingReply') : t('inboxComposer.aiDraftFailed'))
     } finally {
       setDraftingReply(false)
     }

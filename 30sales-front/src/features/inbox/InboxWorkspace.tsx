@@ -178,7 +178,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const globalBusinessLineId = searchParams.get('businessLineId') ?? ''
-  const [selectedId, setSelectedId] = useState('')
+  const [selectedId, setSelectedId] = useState(initialConversationId)
   const [groupParticipants, setGroupParticipants] = useState<Awaited<ReturnType<typeof api.inbox.groupParticipants>> | null>(null)
   const [groupParticipantsLoading, setGroupParticipantsLoading] = useState(false)
   const [groupParticipantsFailed, setGroupParticipantsFailed] = useState(false)

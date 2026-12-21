@@ -241,81 +241,31 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
     } catch { setSdrPreviewError(true) }
     finally { setSdrPreviewLoading(false) }
   }
-  const openStartConversation = async (lead: LeadDto) => {
+  const openStartConversation = async (lead: LeadDto, displayPhone?: string) => {
     if (sendingFirstMessageLeadId === lead.id) return
     setSendingFirstMessageLeadId(lead.id)
     setStartConversationLoading(true)
-    setStartConversationMessageEdited(false)
     try {
       const [channels, contacts, profileResult] = await Promise.all([api.inbox.channels(), api.leads.contacts(lead.id), lead.businessLineId ? api.agents.listAssistantProfiles(lead.businessLineId).catch(() => []) : Promise.resolve([])])
-      const profiles = profileResult
-      const usableContacts = contacts.filter((contact) => { const digits = contact.phone?.replace(/\D/g, '') ?? ''; return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' })
-      const accountPhone = lead.accountPhone?.trim() ?? ''
-      setStartConversationCompanyContact(null)
-      const accountPhoneDigits = accountPhone.replace(/\D/g, '')
-      const hasCompanyPhone = accountPhoneDigits.length >= 8 && accountPhoneDigits.length <= 15 && accountPhoneDigits[0] !== '0'
-      if (usableContacts.length === 0 && !hasCompanyPhone) {
-        await openContacts(lead)
-        setContactsGuidance(t('leads.startConversationContactSetup'))
-        return
-      }
-      const approvedContacts = usableContacts.filter((contact) => contact.outreachDecision === CONTACT_OUTREACH_DECISION.approved)
-      const preferredContact = usableContacts.find((contact) => contact.isPrimary && contact.outreachDecision === CONTACT_OUTREACH_DECISION.approved) ?? (approvedContacts.length === 1 ? approvedContacts[0] : undefined) ?? (usableContacts.length === 1 ? usableContacts[0] : undefined)
-      const outboundProfiles = profiles.filter((profile) => profile.direction === 'outbound' && profile.agentType === 'first_contact' && profile.enabled)
+      const outboundProfiles = profileResult.filter((profile) => profile.direction === 'outbound' && profile.agentType === 'first_contact' && profile.enabled)
       const available = channels.filter((channel) => channel.businessLineId === lead.businessLineId && channel.provider === 'evolution' && channel.isActive && channel.isConfigured && ['outbound', 'hybrid'].includes(channel.operationMode) && channel.connectionStatus !== 'connecting' && channel.connectionStatus !== 'disconnected')
+      if (!available.length) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationNoChannels')); return }
       const channel = available[0]
-      if (!channel) {
-        notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationNoChannels'))
-        return
-      }
+      const usableContacts = contacts.filter((contact) => { const digits = contact.phone?.replace(/\D/g, '') ?? ''; return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' })
+      let selectedContact: LeadContactDto | undefined
+      if (displayPhone) { const displayDigits = displayPhone.replace(/\D/g, ''); selectedContact = usableContacts.find((c) => c.phone?.replace(/\D/g, '') === displayDigits) }
+      if (!selectedContact) { selectedContact = usableContacts.find((c) => c.isPrimary) ?? usableContacts[0] }
+      if (!selectedContact) { await openContacts(lead); setContactsGuidance(t('leads.startConversationContactSetup')); return }
       const profile = outboundProfiles.find((item) => item.id === channel.outboundAssistantProfileId)
       const variants = profile?.firstContactMessageVariants ?? []
       const variantDigest = variants.length > 1 ? new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${lead.businessLineId}:${lead.id}`))) : null
       const variantIndex = variantDigest ? variantDigest[0] % variants.length : 0
       const selectedTemplate = variants[variantIndex] ?? ''
-      setStartConversationHasTemplate(Boolean(selectedTemplate.trim()))
       const needsPreparedCompanyName = lead.accountName.length > 50 && outboundProfiles.some((item) => item.firstContactMessageVariants.some((template) => template.includes('{{company_name}}')))
       const preparedName = needsPreparedCompanyName ? await api.leads.prepareOutreachCompanyName(lead.id).then((result) => result.shortName) : lead.accountName
-      const message = renderFirstContactMessage(selectedTemplate, { ...lead, accountName: preparedName }, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', preferredContact?.name ?? lead.contactName)
-      const needsContactSelection = usableContacts.length + Number(hasCompanyPhone) > 1
-      const needsAssignedLeadConfirmation = Boolean(lead.assignedToUserId)
-      const contactNeedsPermission = Boolean(preferredContact && preferredContact.outreachDecision !== CONTACT_OUTREACH_DECISION.approved)
-      if (needsContactSelection || !preferredContact || contactNeedsPermission || needsAssignedLeadConfirmation || usableContacts.length === 0) {
-        setStartConversationLead(lead)
-        setStartConversationContacts(usableContacts)
-        setStartConversationContactId(preferredContact?.id ?? (usableContacts.length === 0 && hasCompanyPhone ? 'company-phone' : ''))
-        setStartConversationChannels(available)
-        setStartConversationProfiles(outboundProfiles)
-        setStartConversationCompanyName(preparedName)
-        setStartConversationVariantIndex(variantIndex)
-        setStartConversationChannelId(channel.id)
-        setStartConversationMessage(message)
-        setStartConversationMessageEdited(false)
-        setStartConversationIdempotencyKey(crypto.randomUUID())
-        setStartConversationCompanyPhone(hasCompanyPhone ? accountPhone : '')
-        setStartConversationCompanyContactName(t('leads.startConversationCompanyContactName'))
-        setStartConversationCompanyPermissionBasis('')
-        setStartConversationCompanyPermissionEvidence('')
-        setStartConversationError(approvedContacts.length === 0 || contactNeedsPermission ? t('leads.startConversationPermissionRequired') : needsContactSelection && !preferredContact ? t('leads.startConversationChooseContact') : '')
-        setConfirmAssignedLeadSend(needsAssignedLeadConfirmation && !needsContactSelection && Boolean(preferredContact) && !contactNeedsPermission)
-        return
-      }
-      setStartConversationCompanyPhone('')
-      if (!message.trim()) {
-        setStartConversationLead(lead)
-        setStartConversationContacts(usableContacts)
-        setStartConversationContactId(preferredContact.id)
-        setStartConversationChannels(available)
-        setStartConversationProfiles(outboundProfiles)
-        setStartConversationChannelId(channel.id)
-        setStartConversationCompanyName(preparedName)
-        setStartConversationVariantIndex(variantIndex)
-        setStartConversationMessage('')
-        setStartConversationMessageEdited(false)
-        setStartConversationIdempotencyKey(crypto.randomUUID())
-        return
-      }
-      await sendFirstMessage({ ...lead, accountName: preparedName }, preferredContact.id, channel.id, message, crypto.randomUUID(), false)
+      const message = renderFirstContactMessage(selectedTemplate, { ...lead, accountName: preparedName }, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', selectedContact.name ?? lead.contactName)
+      if (!message.trim()) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationNoTemplate')); return }
+      await sendFirstMessage({ ...lead, accountName: preparedName }, selectedContact.id, channel.id, message, crypto.randomUUID(), false)
     } catch {
       notifySystemAlert(SYSTEM_ALERT_KIND.error, t('leads.startConversationLoadFailed'))
     } finally {
@@ -716,7 +666,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
     { id: 'status', label: t('common.status'), render: (lead) => <span className={`lead-status-value status-${lead.status}`}>{t(`leadStatuses.${lead.status}`)}</span> },
     { id: 'assignedTo', label: t('leadAssignment.assignee'), render: (lead) => <span className="lead-assignee-value">{lead.assignedToName ?? t('leadAssignment.unassigned')}</span> },
     { id: 'nextActionAt', label: t('leads.nextAction'), className: 'lead-next-action-column', render: (lead) => { const overdue = Boolean(lead.nextActionAt && new Date(lead.nextActionAt).getTime() < Date.now()); return lead.nextActionAt ? <span className={`lead-next-action${overdue ? ' is-overdue' : ''}`}><strong>{lead.nextActionTitle ?? t('leads.scheduledAction')}</strong><small className={overdue ? 'is-overdue' : ''}>{overdue ? `${t('leads.overdueAction')} · ` : ''}{formatOperationDateTime(lead.nextActionAt, i18n.language, { dateStyle: 'medium' })}</small></span> : <span className="lead-next-action is-missing">{t('leads.noNextAction')}</span> } },
-    { id: 'createdAt', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'lead-actions-column', render: (lead) => { const phoneDigits = lead.phone?.replace(/\D/g, '') ?? ''; const hasUsablePhone = phoneDigits.length >= 8 && phoneDigits.length <= 15 && phoneDigits[0] !== '0'; const sending = sendingFirstMessageLeadId === lead.id; return <div className="lead-row-actions"><IconButton className="lead-start-conversation" disabled={sending} aria-busy={sending} label={t('leads.startConversationFor', { company: lead.accountName })} onClick={() => void openStartConversation(lead)}><WhatsAppMark /></IconButton>{hasUsablePhone && <IconButton label={t('leads.openInboxFor', { company: lead.accountName, phone: lead.phone ?? '' })} onClick={() => onSearchInbox(lead.phone ?? '')}><MessageSquareText size={15} /></IconButton>}<IconButton label={t('leadContacts.manage')} onClick={() => void openContacts(lead)}><Users size={15} /></IconButton><IconButton label={t('sdrReadiness.reviewFor', { company: lead.accountName })} onClick={() => void reviewSdrReadiness(lead)}><Bot size={15} /></IconButton><IconButton label={t('followUpSequences.enrollFor', { company: lead.accountName })} onClick={() => void openEnrollModal(lead)}><Repeat2 size={15} /></IconButton>{isPlatformAdmin && <IconButton label={t('leads.deleteAction', { company: lead.accountName })} onClick={() => setLeadToDelete(lead)}><Trash2 size={15} /></IconButton>}</div> } },
+    { id: 'createdAt', key: 'actions', label: t('accounts.columns.actions'), sortable: false, className: 'lead-actions-column', render: (lead) => { const phoneDigits = lead.phone?.replace(/\D/g, '') ?? ''; const hasUsablePhone = phoneDigits.length >= 8 && phoneDigits.length <= 15 && phoneDigits[0] !== '0'; const sending = sendingFirstMessageLeadId === lead.id; return <div className="lead-row-actions"><IconButton className="lead-start-conversation" disabled={sending} aria-busy={sending} label={t('leads.startConversationFor', { company: lead.accountName })} onClick={() => { const dp = ([lead.phone, lead.accountPhone] as Array<string | null | undefined>).filter((p): p is string => Boolean(p?.trim())).find((p) => { const d = p.replace(/\D/g, ''); return d.length >= 8 && d.length <= 15 && d[0] !== '0' }); void openStartConversation(lead, dp) }}><WhatsAppMark /></IconButton>{hasUsablePhone && <IconButton label={t('leads.openInboxFor', { company: lead.accountName, phone: lead.phone ?? '' })} onClick={() => onSearchInbox(lead.phone ?? '')}><MessageSquareText size={15} /></IconButton>}<IconButton label={t('leadContacts.manage')} onClick={() => void openContacts(lead)}><Users size={15} /></IconButton><IconButton label={t('sdrReadiness.reviewFor', { company: lead.accountName })} onClick={() => void reviewSdrReadiness(lead)}><Bot size={15} /></IconButton><IconButton label={t('followUpSequences.enrollFor', { company: lead.accountName })} onClick={() => void openEnrollModal(lead)}><Repeat2 size={15} /></IconButton>{isPlatformAdmin && <IconButton label={t('leads.deleteAction', { company: lead.accountName })} onClick={() => setLeadToDelete(lead)}><Trash2 size={15} /></IconButton>}</div> } },
   ]
 
   const filters = <>

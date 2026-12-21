@@ -289,7 +289,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       return true
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : ''
-      const message = code === 'LEAD_OUTREACH_PERMISSION_REQUIRED' ? t('leads.startConversationPermissionRequired') : code === 'LEAD_NOT_READY_FOR_OUTREACH' || code === 'LEAD_OUTREACH_RESERVED' ? t('leads.startConversationNotReady') : t('leads.startConversationFailed')
+      const message = code === 'LEAD_OUTREACH_PERMISSION_REQUIRED' ? t('leads.startConversationPermissionRequired') : code === 'LEAD_NOT_READY_FOR_OUTREACH' || code === 'LEAD_OUTREACH_RESERVED' ? t('leads.startConversationNotReady') : code === 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE' ? t('leads.startConversationChannelUnavailable') : t('leads.startConversationFailed')
       if (showInlineError) setStartConversationError(message)
       else notifySystemAlert(SYSTEM_ALERT_KIND.error, message)
       return false

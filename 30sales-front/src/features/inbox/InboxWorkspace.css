@@ -458,6 +458,8 @@
 .inbox-retry-message:hover:not(:disabled) { opacity:1; }
 .inbox-retry-message:disabled { cursor:default; opacity:0.5; }
 .inbox-retry-message.is-loading { opacity:0.6; }
+.inbox-spin { animation: spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .inbox-spin { animation: none; opacity: 0.6; } }
 .inbox-load-older { display:flex; justify-content:center; padding:2px 0 10px; }
 .inbox-load-older button { min-height:32px; font-size:var(--font-size-xs); }
 .inbox-message-search { display:flex; align-items:center; gap:8px; padding:4px 12px; border-bottom:1px solid var(--line,#e7e9ed); background:#fff; }

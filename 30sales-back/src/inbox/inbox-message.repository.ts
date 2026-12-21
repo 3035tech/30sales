@@ -11,7 +11,7 @@ import { CHANNEL_CONNECTION_ERROR, CHANNEL_MESSAGE_QUOTA_ERROR, CHANNEL_PROVIDER
 import { INBOX_MESSAGE_HIDDEN_AUDIT_ACTION } from './inbox.constants';
 import { channelProviderSchema } from '../channels/channels.dto';
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
-import { CONTACT_OUTREACH_DECISION, LEAD_STATUS } from '../leads/constants';
+import { LEAD_STATUS } from '../leads/constants';
 import { OUTBOUND_AUDIO_TRANSCRIPTION_EVENT, outboundAudioTranscriptionIdempotencyKey } from '../agents/outbound-audio-transcription.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { InboxConversationRepository } from './inbox-conversation.repository';
@@ -229,15 +229,13 @@ export class InboxMessageRepository {
         if (matchingLeads.length > 1) return 'lead_outreach_permission_required';
         const lead = matchingLeads[0];
         if (input.allowLeadQueueSend && (!lead || lead.id !== input.leadId || lead.leadContactId !== input.leadContactId)) return 'lead_outreach_reserved';
-        if (lead && lead.status !== LEAD_STATUS.ready && lead.status !== LEAD_STATUS.queued && lead.status !== LEAD_STATUS.contacting) return 'lead_outreach_reserved';
-        if ((lead?.status === LEAD_STATUS.queued || lead?.status === LEAD_STATUS.contacting) && lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
+        if (lead && lead.status !== LEAD_STATUS.new && lead.status !== LEAD_STATUS.ready && lead.status !== LEAD_STATUS.queued && lead.status !== LEAD_STATUS.contacting) return 'lead_outreach_reserved';
         if (lead?.status === LEAD_STATUS.queued || lead?.status === LEAD_STATUS.contacting) firstOutreachLeadId = lead.id;
-        if (lead?.status === LEAD_STATUS.ready) {
-          if (lead.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'lead_outreach_permission_required';
+        if (lead?.status === LEAD_STATUS.new || lead?.status === LEAD_STATUS.ready) {
           const [claimedLead] = await transaction.update(leads).set({ status: LEAD_STATUS.queued, updatedAt: new Date() })
-            .where(and(eq(leads.id, lead.id), eq(leads.organizationId, input.organizationId), eq(leads.status, LEAD_STATUS.ready))).returning({ id: leads.id });
+            .where(and(eq(leads.id, lead.id), eq(leads.organizationId, input.organizationId), inArray(leads.status, [LEAD_STATUS.new, LEAD_STATUS.ready]))).returning({ id: leads.id });
           if (!claimedLead) return 'lead_outreach_reserved';
-          await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: lead.id, fromStatus: LEAD_STATUS.ready, toStatus: LEAD_STATUS.queued, changedByUserId: input.actorUserId });
+          await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: lead.id, fromStatus: lead.status, toStatus: LEAD_STATUS.queued, changedByUserId: input.actorUserId });
           firstOutreachLeadId = lead.id;
         }
       }

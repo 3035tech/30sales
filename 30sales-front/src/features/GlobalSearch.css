@@ -183,6 +183,8 @@
 
 .gs-trigger {
   display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

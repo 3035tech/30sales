@@ -102,7 +102,7 @@ export class InboxConversationGroupRepository {
       if (!channel || channel.provider !== CHANNEL_PROVIDER.evolution || !channel.isActive || channel.lineStatus !== BUSINESS_LINE_STATUS.active || !['outbound', 'hybrid'].includes(channel.operationMode) || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return 'channel_unavailable';
       const phoneDigits = target.phone?.replace(/\D/g, '') ?? '';
       if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
-      if (target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.queued && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
+      if (target.leadStatus !== LEAD_STATUS.new && target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.queued && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
       if (target.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'outreach_permission_required';
       const externalConversationId = `${channel.id}:${phoneDigits}`;
       const [existing] = await transaction.select({ id: conversations.id }).from(conversations)

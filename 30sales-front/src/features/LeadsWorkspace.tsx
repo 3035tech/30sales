@@ -255,6 +255,11 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       let selectedContact: LeadContactDto | undefined
       if (displayPhone) { const displayDigits = displayPhone.replace(/\D/g, ''); selectedContact = usableContacts.find((c) => c.phone?.replace(/\D/g, '') === displayDigits) }
       if (!selectedContact) { selectedContact = usableContacts.find((c) => c.isPrimary) ?? usableContacts[0] }
+      if (!selectedContact && displayPhone) {
+        const rawName = (lead.contactName?.trim() || lead.accountName.trim())
+        const contactName = rawName.length >= 2 ? rawName : `${rawName} -`
+        selectedContact = await api.leads.addContact(lead.id, { name: contactName, phone: displayPhone, isInterested: true })
+      }
       if (!selectedContact) { await openContacts(lead); setContactsGuidance(t('leads.startConversationContactSetup')); return }
       const profile = outboundProfiles.find((item) => item.id === channel.outboundAssistantProfileId)
       const variants = profile?.firstContactMessageVariants ?? []

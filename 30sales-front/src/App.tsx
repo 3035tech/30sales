@@ -149,6 +149,22 @@ export default function App() {
   }, [activeBusinessLineId, businessLines, businessLinesLoaded, canViewAllBusinessLines, location.pathname, location.search, navigate])
 
   useEffect(() => {
+    if (!businessLinesLoaded || !canViewAllBusinessLines || activeBusinessLineId || businessLines.length === 0) return
+    const storageKey = `lastBusinessLineId_${businessLinesOrganizationId}`
+    const stored = localStorage.getItem(storageKey)
+    if (stored && businessLines.some((line) => line.id === stored)) {
+      const params = new URLSearchParams(location.search)
+      params.set('businessLineId', stored)
+      navigate({ pathname: location.pathname, search: `?${params}` }, { replace: true })
+    }
+  }, [activeBusinessLineId, businessLines, businessLinesLoaded, businessLinesOrganizationId, canViewAllBusinessLines, location.pathname, location.search, navigate])
+
+  useEffect(() => {
+    if (!activeBusinessLineId || !businessLinesOrganizationId) return
+    localStorage.setItem(`lastBusinessLineId_${businessLinesOrganizationId}`, activeBusinessLineId)
+  }, [activeBusinessLineId, businessLinesOrganizationId])
+
+  useEffect(() => {
     if (!current) return
     if (location.pathname === '/platform' && current.user.platformRole === PLATFORM_ROLE.superAdmin) return
     if (!pagesByPath[location.pathname] || !canViewCurrentPage) navigate(pagePaths[activeDefaultPage], { replace: true })

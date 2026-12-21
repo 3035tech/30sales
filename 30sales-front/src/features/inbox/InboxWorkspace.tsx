@@ -844,7 +844,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     if (!selected) return
     setOpportunityRequestKey(crypto.randomUUID())
     setLeadSearch(''); setLeadOptions([]); setReconcileLeadId(''); setReconcileLead(null)
-    setOpportunitySummary(''); setOpportunityFacts([]); setOpportunityUnknowns([]); setOpportunityNextAction(''); setOpportunityDueAt(''); setOpportunityDueAtMinimum(dateTimeInputInOperationTimeZone(new Date(Date.now() + 60_000).toISOString())); setOpportunityCompanyName(''); setOpportunityError(''); setOpportunityOpen(true)
+    setOpportunitySummary(''); setOpportunityFacts([]); setOpportunityUnknowns([]); setOpportunityNextAction(''); setOpportunityDueAt(''); setOpportunityDueAtMinimum(dateTimeInputInOperationTimeZone(new Date(Date.now() + 60_000).toISOString())); setOpportunityCompanyName(selected.accountName ?? ''); setOpportunityError(''); setOpportunityOpen(true)
   }
   const openFollowUp = () => {
     if (!selected) return

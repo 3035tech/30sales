@@ -552,6 +552,7 @@ export const assistantProfiles = pgTable('assistant_profiles', {
   outreachAllowSaturday: boolean('outreach_allow_saturday').default(false).notNull(),
   outreachAllowSunday: boolean('outreach_allow_sunday').default(false).notNull(),
   outreachRespectHolidayCalendar: boolean('outreach_respect_holiday_calendar').default(true).notNull(),
+  objectionPlaybook: jsonb('objection_playbook').$type<Array<{ trigger: string; handling: string }>>().default(sql`'[]'::jsonb`).notNull(),
   updatedByUserId: uuid('updated_by_user_id').references(() => authUser.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

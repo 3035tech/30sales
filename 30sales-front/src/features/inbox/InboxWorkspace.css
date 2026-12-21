@@ -319,7 +319,7 @@
 .inbox-context-collapsed .inbox-contact-panel{display:none}
 .inbox-group-participants ul{display:grid;gap:6px;max-height:260px;margin:0;padding:0;overflow:auto;list-style:none}.inbox-group-participants li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:7px;background:var(--surface-subtle,#f5f7fa)}.inbox-group-participant-copy{display:grid;min-width:0;gap:2px;overflow-wrap:anywhere}.inbox-group-participants li small{flex:none;color:var(--muted,#6f7785);font-size:var(--font-size-xs)}
 @media(max-width:1400px){
-  .inbox-layout{height:auto;grid-template-columns:minmax(230px,.8fr) minmax(360px,1.2fr);grid-template-rows:minmax(560px,auto) 360px;grid-template-areas:"conversations thread" "contact contact"}
+  .inbox-layout{height:auto;grid-template-columns:minmax(230px,320px) minmax(0,1fr);grid-template-rows:minmax(560px,auto) 360px;grid-template-areas:"conversations thread" "contact contact"}
   .inbox-thread{min-height:560px}
   .inbox-contact-panel{height:auto;max-height:560px;border-right:1px solid var(--line,#e7e9ed)}
   .inbox-conversations{height:auto;max-height:none;border-top:0;border-left:0}
@@ -502,7 +502,7 @@
 .inbox-page,.inbox-layout,.inbox-thread,.inbox-thread-heading { min-width:0; }
 .inbox-layout { max-width:100%; }
 @media(min-width:760px) {
-  .inbox-page:not(.inbox-context-collapsed) .inbox-layout { height:max(340px,calc(100dvh - 220px)); min-height:0; grid-template-columns:minmax(230px,.8fr) minmax(0,1.2fr); grid-template-rows:minmax(0,1fr); grid-template-areas:"conversations thread"; }
+  .inbox-page:not(.inbox-context-collapsed) .inbox-layout { height:max(340px,calc(100dvh - 220px)); min-height:0; grid-template-columns:minmax(230px,320px) minmax(0,1fr); grid-template-rows:minmax(0,1fr); grid-template-areas:"conversations thread"; }
   .inbox-page.inbox-context-collapsed .inbox-layout { height:max(340px,calc(100dvh - 220px)); min-height:0; }
   .inbox-page:not(.inbox-context-collapsed) .inbox-contact-panel { position:fixed; z-index:30; inset:76px 0 0 auto; grid-area:auto; width:min(440px,calc(100vw - 24px)); height:auto; max-height:none; overflow:auto; box-shadow:-12px 0 28px rgba(15,23,42,.12); border:0; border-left:1px solid var(--line,#e7e9ed); }
 }

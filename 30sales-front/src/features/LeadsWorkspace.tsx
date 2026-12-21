@@ -262,7 +262,6 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       const approvedContacts = usableContacts.filter((contact) => contact.outreachDecision === CONTACT_OUTREACH_DECISION.approved)
       const preferredContact = usableContacts.find((contact) => contact.isPrimary && contact.outreachDecision === CONTACT_OUTREACH_DECISION.approved) ?? (approvedContacts.length === 1 ? approvedContacts[0] : undefined) ?? (usableContacts.length === 1 ? usableContacts[0] : undefined)
       const outboundProfiles = profiles.filter((profile) => profile.direction === 'outbound' && profile.agentType === 'first_contact' && profile.enabled)
-      const prospectingReplyProfiles = profiles.filter((profile) => profile.direction === 'inbound' && profile.agentType === 'reply' && profile.replyContext === 'prospecting' && profile.enabled)
       const available = channels.filter((channel) => channel.businessLineId === lead.businessLineId && channel.provider === 'evolution' && channel.isActive && channel.isConfigured && ['outbound', 'hybrid'].includes(channel.operationMode) && channel.connectionStatus !== 'connecting' && channel.connectionStatus !== 'disconnected')
       const channel = available[0]
       if (!channel) {

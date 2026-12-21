@@ -1,4 +1,7 @@
 /* Shared visual finish for the commercial workspace. Page-specific layout stays in feature styles. */
+
+html { scrollbar-gutter: stable; }
+
 :is(.shell) {
   color: var(--app-text);
   background: var(--app-canvas);

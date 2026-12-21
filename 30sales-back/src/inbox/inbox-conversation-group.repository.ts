@@ -12,6 +12,7 @@ import { CHANNEL_PROVIDER, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../c
 import { INBOX_ACTIVE_CONVERSATION_STATUSES } from './inbox.constants';
 import { InboxConversationAccessRepository } from './inbox-conversation-access.repository';
 import { selectAssistantReplyProfileId } from '../agents/assistant-profile-routing';
+import { normalizeBrazilianMobile } from './phone-utils';
 import { isNull } from 'drizzle-orm';
 
 @Injectable()
@@ -45,7 +46,7 @@ export class InboxConversationGroupRepository {
       .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
       .where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, organizationId))).limit(1);
     if (!target || target.ownerUserId !== userId || target.automationMode !== 'human' || !INBOX_ACTIVE_CONVERSATION_STATUSES.some((status) => status === target.status) || !target.channelId || !target.channelActive || !target.providerChannelId || !target.credentialsCiphertext || !target.credentialsIv || !target.credentialsAuthTag) return null;
-    const recipient = target.conversationType === 'group' ? target.groupJid ?? '' : (target.recipientPhone ?? '').replace(/\D/g, '');
+    const recipient = target.conversationType === 'group' ? target.groupJid ?? '' : normalizeBrazilianMobile((target.recipientPhone ?? '').replace(/\D/g, ''));
     if (target.conversationType === 'group' ? !recipient.endsWith('@g.us') : recipient.length < 8 || recipient.length > 15 || recipient.startsWith('0')) return null;
     return { channelId: target.channelId, provider: target.provider, providerChannelId: target.providerChannelId, recipientPhone: recipient, credentials: { ciphertext: target.credentialsCiphertext, iv: target.credentialsIv, authTag: target.credentialsAuthTag } };
   }
@@ -100,7 +101,7 @@ export class InboxConversationGroupRepository {
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(messagingChannels.organizationId, input.organizationId), eq(messagingChannels.id, input.input.channelId), eq(messagingChannels.businessLineId, target.businessLineId))).limit(1);
       if (!channel || channel.provider !== CHANNEL_PROVIDER.evolution || !channel.isActive || channel.lineStatus !== BUSINESS_LINE_STATUS.active || !['outbound', 'hybrid'].includes(channel.operationMode) || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return 'channel_unavailable';
-      const phoneDigits = target.phone?.replace(/\D/g, '') ?? '';
+      const phoneDigits = normalizeBrazilianMobile(target.phone?.replace(/\D/g, '') ?? '');
       if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
       if (target.leadStatus !== LEAD_STATUS.new && target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.queued && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
       const externalConversationId = `${channel.id}:${phoneDigits}`;

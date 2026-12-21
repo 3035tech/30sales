@@ -12,6 +12,7 @@ import { INBOX_MESSAGE_HIDDEN_AUDIT_ACTION } from './inbox.constants';
 import { channelProviderSchema } from '../channels/channels.dto';
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
 import { LEAD_STATUS } from '../leads/constants';
+import { normalizeBrazilianMobile } from './phone-utils';
 import { OUTBOUND_AUDIO_TRANSCRIPTION_EVENT, outboundAudioTranscriptionIdempotencyKey } from '../agents/outbound-audio-transcription.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { InboxConversationRepository } from './inbox-conversation.repository';
@@ -202,10 +203,10 @@ export class InboxMessageRepository {
       const channelProvider = channelProviderSchema.safeParse(channel.provider);
       if (!channelProvider.success) return 'channel_unavailable';
       if (conversation.conversationType === 'group' && (channelProvider.data !== CHANNEL_PROVIDER.evolution || !conversation.providerRecipientId?.endsWith('@g.us'))) return 'channel_unavailable';
-      let recipientPhone = conversation.providerRecipientId ?? '';
+      let recipientPhone = normalizeBrazilianMobile(conversation.providerRecipientId ?? '');
       if (conversation.conversationType === 'direct' && conversation.personId) {
         const [person] = await transaction.select({ phone: people.phone }).from(people).where(and(eq(people.id, conversation.personId), eq(people.organizationId, input.organizationId))).limit(1);
-        recipientPhone = (person?.phone ?? '').replace(/\D/g, '');
+        recipientPhone = normalizeBrazilianMobile((person?.phone ?? '').replace(/\D/g, ''));
         if (recipientPhone.length < 8 || recipientPhone.length > 15 || recipientPhone[0] === '0') return 'recipient_missing';
       }
       if (channelProvider.data === CHANNEL_PROVIDER.evolution && CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return CHANNEL_CONNECTION_ERROR.unavailable;
@@ -284,10 +285,10 @@ export class InboxMessageRepository {
       if (!channelProvider.success) return 'channel_unavailable';
       if (CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return CHANNEL_CONNECTION_ERROR.unavailable;
 
-      let recipientPhone = conversation.providerRecipientId ?? '';
+      let recipientPhone = normalizeBrazilianMobile(conversation.providerRecipientId ?? '');
       if (conversation.conversationType === 'direct' && conversation.personId) {
         const [person] = await transaction.select({ phone: people.phone }).from(people).where(and(eq(people.id, conversation.personId), eq(people.organizationId, input.organizationId))).limit(1);
-        recipientPhone = (person?.phone ?? '').replace(/\D/g, '');
+        recipientPhone = normalizeBrazilianMobile((person?.phone ?? '').replace(/\D/g, ''));
         if (recipientPhone.length < 8 || recipientPhone.length > 15 || recipientPhone[0] === '0') return 'recipient_missing';
       }
 

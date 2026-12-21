@@ -12,7 +12,6 @@ import { CHANNEL_PROVIDER, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../c
 import { INBOX_ACTIVE_CONVERSATION_STATUSES } from './inbox.constants';
 import { InboxConversationAccessRepository } from './inbox-conversation-access.repository';
 import { selectAssistantReplyProfileId } from '../agents/assistant-profile-routing';
-import { ASSISTANT_AGENT_TYPE, ASSISTANT_REPLY_CONTEXT } from '../agents/agents.constants';
 import { isNull } from 'drizzle-orm';
 
 @Injectable()
@@ -101,12 +100,6 @@ export class InboxConversationGroupRepository {
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(messagingChannels.organizationId, input.organizationId), eq(messagingChannels.id, input.input.channelId), eq(messagingChannels.businessLineId, target.businessLineId))).limit(1);
       if (!channel || channel.provider !== CHANNEL_PROVIDER.evolution || !channel.isActive || channel.lineStatus !== BUSINESS_LINE_STATUS.active || !['outbound', 'hybrid'].includes(channel.operationMode) || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return 'channel_unavailable';
-      if (!channel.outboundAssistantProfileId || !channel.outboundReplyAssistantProfileId) return 'channel_unavailable';
-      const assignedProfiles = await transaction.select({ id: assistantProfiles.id, direction: assistantProfiles.direction, agentType: assistantProfiles.agentType, replyContext: assistantProfiles.replyContext, enabled: assistantProfiles.enabled }).from(assistantProfiles)
-        .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, target.businessLineId), inArray(assistantProfiles.id, [channel.outboundAssistantProfileId, channel.outboundReplyAssistantProfileId])));
-      const firstContactProfile = assignedProfiles.find((profile) => profile.id === channel.outboundAssistantProfileId);
-      const prospectingReplyProfile = assignedProfiles.find((profile) => profile.id === channel.outboundReplyAssistantProfileId);
-      if (!firstContactProfile?.enabled || firstContactProfile.direction !== 'outbound' || firstContactProfile.agentType !== ASSISTANT_AGENT_TYPE.firstContact || !prospectingReplyProfile?.enabled || prospectingReplyProfile.direction !== 'inbound' || prospectingReplyProfile.agentType !== ASSISTANT_AGENT_TYPE.reply || prospectingReplyProfile.replyContext !== ASSISTANT_REPLY_CONTEXT.prospecting) return 'channel_unavailable';
       const phoneDigits = target.phone?.replace(/\D/g, '') ?? '';
       if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
       if (target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.queued && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';

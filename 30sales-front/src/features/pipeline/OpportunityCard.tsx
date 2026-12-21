@@ -235,6 +235,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const [companyContextSaving, setCompanyContextSaving] = useState(false)
   const [companyContextError, setCompanyContextError] = useState(false)
   const [companyContextSaved, setCompanyContextSaved] = useState(false)
+  const [companyNameDraft, setCompanyNameDraft] = useState(opportunity.accountName)
   const [companyLegalNameDraft, setCompanyLegalNameDraft] = useState(opportunity.accountLegalName ?? '')
   const [companyTaxIdDraft, setCompanyTaxIdDraft] = useState(opportunity.accountTaxId ?? '')
   const [companyIndustryDraft, setCompanyIndustryDraft] = useState<(typeof ACCOUNT_INDUSTRIES)[number] | typeof ACCOUNT_PROFILE_EMPTY_VALUE>(opportunity.accountIndustry ?? ACCOUNT_PROFILE_EMPTY_VALUE)
@@ -282,6 +283,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const canEditDetails = opportunity.canEditDetails
   const canMove = (opportunity.stage === 'lost' ? canEditDetails : opportunity.canUpdate && !terminal(opportunity.stage)) && (targetPipelineId === opportunity.pipelineId || canManagePipeline && pipelines.length > 1)
   const toggleCompanyContextEdit = () => {
+    setCompanyNameDraft(opportunity.accountName)
     setCompanyLegalNameDraft(opportunity.accountLegalName ?? '')
     setCompanyTaxIdDraft(opportunity.accountTaxId ?? '')
     setCompanyIndustryDraft(opportunity.accountIndustry ?? ACCOUNT_PROFILE_EMPTY_VALUE)
@@ -302,6 +304,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
     setCompanyContextSaving(true); setCompanyContextError(false)
     try {
       await api.accounts.updateProfile(opportunity.accountId, {
+        ...(companyNameDraft.trim() && companyNameDraft.trim() !== opportunity.accountName ? { name: companyNameDraft.trim() } : {}),
         legalName: companyLegalNameDraft.trim() || null,
         taxId: companyTaxIdDraft.replace(/\D/g, '') || null,
         industry: companyIndustryDraft === ACCOUNT_PROFILE_EMPTY_VALUE ? null : companyIndustryDraft,
@@ -631,6 +634,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         <div><dt>{t('accountProfileFields.industry')}</dt><dd>{opportunity.accountIndustry ? t(`accountProfileFields.industries.${opportunity.accountIndustry}`) : t('accountProfileFields.notProvided')}</dd></div>
         <div><dt>{t('accountProfileFields.usedSystemBefore')}</dt><dd>{opportunity.accountUsedSystemBefore === null ? t('accountProfileFields.notProvided') : t(opportunity.accountUsedSystemBefore ? 'accountProfileFields.usedSystemYes' : 'accountProfileFields.usedSystemNo')}{opportunity.accountPreviousSystemName ? ` · ${opportunity.accountPreviousSystemName}` : ''}</dd></div>
       </dl> : <form className="opportunity-company-context-form" onSubmit={(event) => void saveCompanyContext(event)}>
+        <label>{t('accountProfileFields.name')}<TextField disabled={companyContextSaving} value={companyNameDraft} onChange={(event) => setCompanyNameDraft(event.target.value)} maxLength={240} required /></label>
         <label>{t('accountProfileFields.legalName')}<TextField disabled={companyContextSaving} value={companyLegalNameDraft} onChange={(event) => setCompanyLegalNameDraft(event.target.value)} maxLength={240} /></label>
         <label>{t('accountProfileFields.taxId')}<TextField inputMode="numeric" disabled={companyContextSaving} value={companyTaxIdDraft} onChange={(event) => setCompanyTaxIdDraft(event.target.value.replace(/\D/g, '').slice(0, 14))} onBlur={() => setCompanyTaxIdTouched(true)} maxLength={14} error={(companyTaxIdTouched || companyContextSubmitAttempted) && companyTaxIdDraft && !isValidCnpj(companyTaxIdDraft) ? t('formControls.invalidFormat') : undefined} /></label>
         <label>{t('accountProfileFields.studentCount')}<NumericField mode="integer" min={0} max={10000000} disabled={companyContextSaving} value={companyStudentCountDraft} onValueChange={setCompanyStudentCountDraft} /></label>

@@ -261,7 +261,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
         selectedContact = await api.leads.addContact(lead.id, { name: contactName, phone: displayPhone, isInterested: true })
       }
       if (!selectedContact) { await openContacts(lead); setContactsGuidance(t('leads.startConversationContactSetup')); return }
-      const profile = outboundProfiles.find((item) => item.id === channel.outboundAssistantProfileId)
+      const profile = outboundProfiles.find((item) => item.id === channel.outboundAssistantProfileId) ?? outboundProfiles[0]
       const variants = profile?.firstContactMessageVariants ?? []
       const variantDigest = variants.length > 1 ? new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${lead.businessLineId}:${lead.id}`))) : null
       const variantIndex = variantDigest ? variantDigest[0] % variants.length : 0

@@ -7,7 +7,7 @@ import { channelOperationModeSchema } from '../channels/channels.dto';
 import { ConversationFollowUpCreateDto, ConversationOpportunityCreateDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants';
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
-import { CONTACT_OUTREACH_DECISION, LEAD_STATUS } from '../leads/constants';
+import { LEAD_STATUS } from '../leads/constants';
 import { CHANNEL_PROVIDER, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../channels/channels.constants';
 import { INBOX_ACTIVE_CONVERSATION_STATUSES } from './inbox.constants';
 import { InboxConversationAccessRepository } from './inbox-conversation-access.repository';
@@ -103,7 +103,6 @@ export class InboxConversationGroupRepository {
       const phoneDigits = target.phone?.replace(/\D/g, '') ?? '';
       if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
       if (target.leadStatus !== LEAD_STATUS.new && target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.queued && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
-      if (target.outreachDecision !== CONTACT_OUTREACH_DECISION.approved) return 'outreach_permission_required';
       const externalConversationId = `${channel.id}:${phoneDigits}`;
       const [existing] = await transaction.select({ id: conversations.id }).from(conversations)
         .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, CHANNEL_PROVIDER.evolution), eq(conversations.externalConversationId, externalConversationId))).limit(1);

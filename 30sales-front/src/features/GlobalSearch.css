@@ -184,6 +184,7 @@
 .gs-trigger {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   padding: 7px 14px;
   border: 1px solid var(--app-border);
@@ -194,8 +195,13 @@
   font-family: var(--brand-ui-font, inherit);
   cursor: pointer;
   white-space: nowrap;
-  min-width: 200px;
+  width: 280px;
   transition: border-color 120ms, background 120ms;
+}
+
+.gs-trigger-label {
+  flex: 1;
+  text-align: left;
 }
 
 .gs-trigger:hover {
@@ -216,5 +222,5 @@
 
 @media(max-width:760px) {
   .gs-trigger-label { display: none }
-  .gs-trigger { padding: 6px }
+  .gs-trigger { padding: 6px; width: auto }
 }

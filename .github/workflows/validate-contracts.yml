@@ -1,0 +1,48 @@
+name: Validate contract enum sync
+
+on:
+  push:
+    branches:
+      - '**'
+    paths:
+      - '30sales-back/src/leads/constants.ts'
+      - '30sales-back/src/opportunities/opportunities.constants.ts'
+      - '30sales-back/src/campaigns/campaigns.constants.ts'
+      - '30sales-back/src/notifications/notifications.constants.ts'
+      - '30sales-front/src/lib/api/contracts.ts'
+      - '30sales-front/src/lib/api/notificationConstants.ts'
+      - '.github/workflows/validate-contracts.yml'
+  pull_request:
+    paths:
+      - '30sales-back/src/leads/constants.ts'
+      - '30sales-back/src/opportunities/opportunities.constants.ts'
+      - '30sales-back/src/campaigns/campaigns.constants.ts'
+      - '30sales-back/src/notifications/notifications.constants.ts'
+      - '30sales-front/src/lib/api/contracts.ts'
+      - '30sales-front/src/lib/api/notificationConstants.ts'
+      - '.github/workflows/validate-contracts.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 30sales-back/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: ./30sales-back
+
+      - name: Validate contract enum sync
+        run: npm run validate:contracts
+        working-directory: ./30sales-back

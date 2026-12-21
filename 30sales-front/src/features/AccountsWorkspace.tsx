@@ -223,6 +223,6 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
         <Button type="button" disabled={!accountContacts.pagination.hasNextPage || accountContactsLoading} onClick={() => contactsAccount && void loadAccountContacts(contactsAccount.id, accountContactsOffset + ACCOUNT_CONTACT_LIMITS.pageSize)}>{t('common.nextPage')}</Button>
       </div>}
     </Modal>
-    <ConfirmDialog open={contactToUnlink !== null} onOpenChange={(open) => { if (!open) setContactToUnlink(null) }} title={t('accountContacts.unlinkTitle')} description={contactToUnlink ? t('accountContacts.unlinkConfirm', { name: contactToUnlink.name }) : ''} confirmLabel={t('accountContacts.unlinkAction')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={unlinkAccountContact} />
+    <ConfirmDialog open={contactToUnlink !== null} onOpenChange={(open) => { if (!open) setContactToUnlink(null) }} title={t('accountContacts.unlinkTitle')} description={contactToUnlink ? t('accountContacts.unlinkConfirm', { name: contactToUnlink.name }) : ''} confirmLabel={t('accountContacts.unlinkAction')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={unlinkAccountContact} />
   </section>
 }

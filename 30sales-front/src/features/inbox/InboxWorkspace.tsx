@@ -6,7 +6,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Ban, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, Loader2, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Pencil, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
-import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type MessageAttachmentDto, type MessageDto, type QualificationFactDto } from '../../lib/api'
+import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type MessageAttachmentDto, type MessageDto, type PipelineStageDto, type QualificationFactDto } from '../../lib/api'
 import { LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_KEYS, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE } from '../../lib/leadQualificationConstants'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../../components/ui/SystemAlert'
@@ -305,6 +305,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [opportunityGenerating, setOpportunityGenerating] = useState(false)
   const [opportunitySaving, setOpportunitySaving] = useState(false)
   const [opportunityCompanyName, setOpportunityCompanyName] = useState('')
+  const [opportunityStages, setOpportunityStages] = useState<PipelineStageDto[]>([])
+  const [opportunityStageKey, setOpportunityStageKey] = useState('')
   const [opportunityError, setOpportunityError] = useState('')
   const [followUpOpen, setFollowUpOpen] = useState(false)
   const [followUpRequestKey, setFollowUpRequestKey] = useState('')
@@ -840,11 +842,17 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       setContactDetailsSaving(false)
     }
   }
-  const openOpportunityCreation = () => {
+  const openOpportunityCreation = async () => {
     if (!selected) return
     setOpportunityRequestKey(crypto.randomUUID())
     setLeadSearch(''); setLeadOptions([]); setReconcileLeadId(''); setReconcileLead(null)
-    setOpportunitySummary(''); setOpportunityFacts([]); setOpportunityUnknowns([]); setOpportunityNextAction(''); setOpportunityDueAt(''); setOpportunityDueAtMinimum(dateTimeInputInOperationTimeZone(new Date(Date.now() + 60_000).toISOString())); setOpportunityCompanyName(selected.accountName ?? ''); setOpportunityError(''); setOpportunityOpen(true)
+    setOpportunitySummary(''); setOpportunityFacts([]); setOpportunityUnknowns([]); setOpportunityNextAction(''); setOpportunityDueAt(''); setOpportunityDueAtMinimum(dateTimeInputInOperationTimeZone(new Date(Date.now() + 60_000).toISOString())); setOpportunityCompanyName(selected.accountName ?? ''); setOpportunityStages([]); setOpportunityStageKey(''); setOpportunityError(''); setOpportunityOpen(true)
+    try {
+      const result = await api.opportunities.pipelineStages.list()
+      const open = result.stages.filter((s) => s.isActive && s.stage !== 'won' && s.stage !== 'lost')
+      setOpportunityStages(open)
+      if (open.length) setOpportunityStageKey(open[0]!.key)
+    } catch { /* stage select stays hidden; backend falls back to first stage */ }
   }
   const openFollowUp = () => {
     if (!selected) return
@@ -885,7 +893,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     }
     setOpportunitySaving(true); setOpportunityError('')
     try {
-      await api.inbox.createOpportunity(selected.id, { requestKey: opportunityRequestKey || crypto.randomUUID(), ...(reconcileLeadId ? { leadId: reconcileLeadId } : {}), ...(opportunityCompanyName.trim() ? { companyName: opportunityCompanyName.trim() } : {}), createOpportunity: true, summary: opportunitySummary.trim(), confirmedFacts: opportunityFacts, unknowns: opportunityUnknowns, nextAction: opportunityNextAction.trim(), nextActionAt: instantFromOperationDateTimeInput(opportunityDueAt) })
+      await api.inbox.createOpportunity(selected.id, { requestKey: opportunityRequestKey || crypto.randomUUID(), ...(reconcileLeadId ? { leadId: reconcileLeadId } : {}), ...(opportunityCompanyName.trim() ? { companyName: opportunityCompanyName.trim() } : {}), createOpportunity: true, ...(opportunityStageKey ? { pipelineStageKey: opportunityStageKey } : {}), summary: opportunitySummary.trim(), confirmedFacts: opportunityFacts, unknowns: opportunityUnknowns, nextAction: opportunityNextAction.trim(), nextActionAt: instantFromOperationDateTimeInput(opportunityDueAt) })
       setOpportunityOpen(false); await refresh()
     } catch (error) { setOpportunityError(error instanceof ApiError && error.code === 'CONVERSATION_OPPORTUNITY_CONFLICT' ? t('inbox.opportunityCreation.conflict') : t('inbox.opportunityCreation.failed')) }
     finally { setOpportunitySaving(false) }
@@ -1168,6 +1176,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
         <FormField label={t('inbox.opportunityCreation.summary')}><TextareaField value={opportunitySummary} onChange={(event) => { setOpportunitySummary(event.target.value); setOpportunityError('') }} maxLength={8000} /></FormField>
         {opportunityFacts.length > 0 && <div><strong>{t('inbox.opportunityCreation.facts')}</strong><ul>{opportunityFacts.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
         {opportunityUnknowns.length > 0 && <div><strong>{t('inbox.opportunityCreation.unknowns')}</strong><p className="inbox-opportunity-unknowns-hint">{t('inbox.opportunityCreation.unknownsHint')}</p><ul>{opportunityUnknowns.map((fact, index) => <li key={`${index}-${fact}`}>{fact}</li>)}</ul></div>}
+        {opportunityStages.length > 0 && <label>{t('inbox.opportunityCreation.stage')}<SelectField value={opportunityStageKey} onChange={(event) => setOpportunityStageKey(event.target.value)}>{opportunityStages.map((stage) => <option key={stage.key} value={stage.key}>{stage.isSystem ? t(`opportunityStages.${stage.stage}`) : stage.name}</option>)}</SelectField></label>}
         <FormField label={t('inbox.opportunityCreation.nextAction')} required><TextField value={opportunityNextAction} onChange={(event) => { setOpportunityNextAction(event.target.value); setOpportunityError('') }} maxLength={500} required /></FormField>
         <FormField label={t('inbox.opportunityCreation.dueAt')} required><CalendarField mode="datetime-local" min={opportunityDueAtMinimum} value={opportunityDueAt} onValueChange={(value) => { setOpportunityDueAt(value); setOpportunityError('') }} required /></FormField>
         {opportunityError && <WorkspaceState kind="error" compact message={opportunityError} />}

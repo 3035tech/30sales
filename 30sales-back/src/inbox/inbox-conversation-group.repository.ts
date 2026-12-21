@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, exists, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, not, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { accountPeople, accounts, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversations, leadContacts, leadStatusHistory, leads, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, tasks } from '../db/schema';
+import { accountPeople, accounts, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversations, leadContacts, leadStatusHistory, leads, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, pipelineStages, tasks } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
 import { channelOperationModeSchema } from '../channels/channels.dto';
 import { ConversationFollowUpCreateDto, ConversationOpportunityCreateDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
@@ -176,6 +176,17 @@ export class InboxConversationGroupRepository {
       }
       const pipelineId = input.input.createOpportunity ? await findLineDefaultPipelineId(transaction, input.organizationId, conversation.businessLineId) : null;
       if (input.input.createOpportunity && !pipelineId) return 'business_line_pipeline_unavailable';
+      let resolvedStage: { stage: (typeof pipelineStages.stage._.data) | null; key: string } | undefined;
+      if (pipelineId && input.input.createOpportunity) {
+        if (input.input.pipelineStageKey) {
+          [resolvedStage] = await transaction.select({ stage: pipelineStages.stage, key: pipelineStages.key }).from(pipelineStages)
+            .where(and(eq(pipelineStages.organizationId, input.organizationId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.key, input.input.pipelineStageKey), eq(pipelineStages.isActive, true), not(inArray(pipelineStages.stage, ['won', 'lost'])))).limit(1);
+        }
+        if (!resolvedStage) {
+          [resolvedStage] = await transaction.select({ stage: pipelineStages.stage, key: pipelineStages.key }).from(pipelineStages)
+            .where(and(eq(pipelineStages.organizationId, input.organizationId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.isActive, true), not(inArray(pipelineStages.stage, ['won', 'lost'])))).orderBy(asc(pipelineStages.position)).limit(1);
+        }
+      }
       let lead: { id: string; accountId: string; personId: string | null; businessLineId: string | null; accountName: string; contactName: string | null; studentCount: number | null; employeeCount: number | null } | undefined;
       let leadCreated = false;
       if (input.input.leadId) {
@@ -226,9 +237,11 @@ export class InboxConversationGroupRepository {
       let opportunityId = conversation.opportunityId ?? existing?.id;
       const created = input.input.createOpportunity && !opportunityId;
       if (input.input.createOpportunity && !opportunityId) {
-        const [opportunity] = await transaction.insert(opportunities).values({ organizationId: input.organizationId, leadId: lead.id, accountId: lead.accountId, primaryPersonId: conversation.personId, pipelineId: pipelineId ?? undefined, createdByType: 'human', studentCountSnapshot: lead.studentCount, employeeCountSnapshot: lead.employeeCount, name: `${lead.accountName} — ${input.input.summary.slice(0, 120)}`, stage: 'qualification', nextAction: input.input.nextAction, nextActionAt: new Date(input.input.nextActionAt), createdByUserId: input.actorUserId }).returning({ id: opportunities.id });
+        const stageValue = (resolvedStage?.stage ?? 'qualification') as typeof pipelineStages.stage._.data;
+        const stageCustomKey = stageValue === 'custom' ? resolvedStage!.key : null;
+        const [opportunity] = await transaction.insert(opportunities).values({ organizationId: input.organizationId, leadId: lead.id, accountId: lead.accountId, primaryPersonId: conversation.personId, pipelineId: pipelineId ?? undefined, createdByType: 'human', studentCountSnapshot: lead.studentCount, employeeCountSnapshot: lead.employeeCount, name: `${lead.accountName} — ${input.input.summary.slice(0, 120)}`, stage: stageValue, pipelineStageKey: stageCustomKey, ownerUserId: input.actorUserId, nextAction: input.input.nextAction, nextActionAt: new Date(input.input.nextActionAt), createdByUserId: input.actorUserId }).returning({ id: opportunities.id });
         opportunityId = opportunity.id;
-        await transaction.insert(opportunityStageHistory).values({ organizationId: input.organizationId, opportunityId, fromStage: null, fromPipelineStageKey: null, toStage: 'qualification', toPipelineId: pipelineId, toPipelineStageKey: null, actorUserId: input.actorUserId, reason: 'Opportunity created from an Inbox conversation.' });
+        await transaction.insert(opportunityStageHistory).values({ organizationId: input.organizationId, opportunityId, fromStage: null, fromPipelineStageKey: null, toStage: stageValue, toPipelineId: pipelineId, toPipelineStageKey: stageCustomKey, actorUserId: input.actorUserId, reason: 'Opportunity created from an Inbox conversation.' });
         await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'opportunity.created', entityType: 'opportunity', entityId: opportunityId, correlationId: input.correlationId, afterState: { stage: 'qualification', pipelineId, businessLineId: lead.businessLineId, source: 'inbox_conversation', conversationId: conversation.id, leadId: lead.id } });
       }
       await transaction.update(leads).set({ nextActionAt: dueAt, updatedAt: now }).where(and(eq(leads.id, lead.id), eq(leads.organizationId, input.organizationId)));

@@ -12,7 +12,7 @@ import { CHANNEL_PROVIDER, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../c
 import { INBOX_ACTIVE_CONVERSATION_STATUSES } from './inbox.constants';
 import { InboxConversationAccessRepository } from './inbox-conversation-access.repository';
 import { selectAssistantReplyProfileId } from '../agents/assistant-profile-routing';
-import { normalizeBrazilianMobile } from './phone-utils';
+import { isBrazilianLandline, normalizeBrazilianMobile } from './phone-utils';
 import { isNull } from 'drizzle-orm';
 
 @Injectable()
@@ -82,7 +82,7 @@ export class InboxConversationGroupRepository {
       .orderBy(asc(conversationGroupParticipants.displayName), asc(conversationGroupParticipants.externalParticipantId));
   }
 
-  async startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'channel_unavailable' | 'forbidden'> {
+  async startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'channel_unavailable' | 'recipient_landline' | 'forbidden'> {
     return database.transaction(async (transaction) => {
       const [target] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, personId: people.id, personName: people.name, phone: people.phone, leadContactId: leadContacts.id, businessLineId: leads.businessLineId, leadStatus: leads.status, outreachDecision: leadContacts.outreachDecision })
         .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
@@ -102,6 +102,7 @@ export class InboxConversationGroupRepository {
         .where(and(eq(messagingChannels.organizationId, input.organizationId), eq(messagingChannels.id, input.input.channelId), eq(messagingChannels.businessLineId, target.businessLineId))).limit(1);
       if (!channel || channel.provider !== CHANNEL_PROVIDER.evolution || !channel.isActive || channel.lineStatus !== BUSINESS_LINE_STATUS.active || !['outbound', 'hybrid'].includes(channel.operationMode) || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return 'channel_unavailable';
       const phoneDigits = normalizeBrazilianMobile(target.phone?.replace(/\D/g, '') ?? '');
+      if (isBrazilianLandline(phoneDigits)) return 'recipient_landline';
       if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
       if (target.leadStatus !== LEAD_STATUS.new && target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.queued && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
       const externalConversationId = `${channel.id}:${phoneDigits}`;

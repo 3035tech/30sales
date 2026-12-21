@@ -22,3 +22,13 @@ export function normalizeBrazilianMobile(digits: string): string {
   }
   return digits;
 }
+
+/**
+ * Returns true when the digit string looks like a Brazilian landline.
+ * Landlines have an 8-digit subscriber starting with 2–5 (not a mobile prefix).
+ */
+export function isBrazilianLandline(digits: string): boolean {
+  if (digits.length === 12 && digits.startsWith('55')) return /^[2-5]/.test(digits.slice(4));
+  if (digits.length === 10) return /^[2-5]/.test(digits.slice(2));
+  return false;
+}

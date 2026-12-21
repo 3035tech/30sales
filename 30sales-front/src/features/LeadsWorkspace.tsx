@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import { formatOperationDateTime } from '../lib/dateTime'
 import { ACCOUNT_SEGMENT_FILTER, api, ApiError, CONTACT_OUTREACH_BASIS, CONTACT_OUTREACH_BASIS_VALUES, CONTACT_OUTREACH_DECISION, CONTACT_OUTREACH_DECISION_VALUES, LEAD_SOURCE_VALUES, SDR_READINESS_BLOCKER, SDR_PREVIEW_PAGE_SIZE, parseLeadStatus, type AccountSegmentDto, type BrazilianCityDto, type BrazilianStateDto, type BusinessLineDto, type ChannelDto, type CreateLeadContactInput, type CreateLeadInput, type CreateQualificationFactInput, type FollowUpSequenceDto, type LeadAssigneeDto, type LeadContactDto, type LeadDto, type LeadDuplicateCandidateDto, type LeadSortBy, type LeadStatus, type QualificationFactDto, type QualificationFactPageDto, type QualificationSuggestionDto, type SdrPreviewChannelDto, type SdrPreviewDto, type SdrReadinessDto } from '../lib/api'
+import { isBrazilianLandline } from '../lib/brazilianDocuments'
 import { ACCOUNT_MARKET_FILTER, ACCOUNT_MARKET_SEGMENTS } from '../lib/accountConstants'
 import { LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_KEYS, LEAD_QUALIFICATION_FACT_LIMITS, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE, LEAD_QUALIFICATION_FACT_STATES, LEAD_QUALIFICATION_SUGGESTION_ERROR_CODE } from '../lib/leadQualificationConstants'
 import { PAGINATION_MINIMUM_PAGE_COUNT, PAGINATION_OFFSET_START } from '../lib/paginationConstants'
@@ -251,11 +252,12 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       const available = channels.filter((channel) => channel.businessLineId === lead.businessLineId && channel.provider === 'evolution' && channel.isActive && channel.isConfigured && ['outbound', 'hybrid'].includes(channel.operationMode) && channel.connectionStatus !== 'connecting' && channel.connectionStatus !== 'disconnected')
       if (!available.length) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationNoChannels')); return }
       const channel = available[0]
-      const usableContacts = contacts.filter((contact) => { const digits = contact.phone?.replace(/\D/g, '') ?? ''; return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' })
+      const usableContacts = contacts.filter((contact) => { const digits = contact.phone?.replace(/\D/g, '') ?? ''; return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' && !isBrazilianLandline(digits) })
       let selectedContact: LeadContactDto | undefined
       if (displayPhone) { const displayDigits = displayPhone.replace(/\D/g, ''); selectedContact = usableContacts.find((c) => c.phone?.replace(/\D/g, '') === displayDigits) }
       if (!selectedContact) { selectedContact = usableContacts.find((c) => c.isPrimary) ?? usableContacts[0] }
       if (!selectedContact && displayPhone) {
+        if (isBrazilianLandline(displayPhone.replace(/\D/g, ''))) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationPhoneLandline')); return }
         const rawName = (lead.contactName?.trim() || lead.accountName.trim())
         const contactName = rawName.length >= 2 ? rawName : `${rawName} -`
         selectedContact = await api.leads.addContact(lead.id, { name: contactName, phone: displayPhone, isInterested: true })
@@ -289,7 +291,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       return true
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : ''
-      const message = code === 'LEAD_OUTREACH_PERMISSION_REQUIRED' ? t('leads.startConversationPermissionRequired') : code === 'LEAD_NOT_READY_FOR_OUTREACH' || code === 'LEAD_OUTREACH_RESERVED' ? t('leads.startConversationNotReady') : code === 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE' ? t('leads.startConversationChannelUnavailable') : t('leads.startConversationFailed')
+      const message = code === 'LEAD_OUTREACH_PERMISSION_REQUIRED' ? t('leads.startConversationPermissionRequired') : code === 'LEAD_NOT_READY_FOR_OUTREACH' || code === 'LEAD_OUTREACH_RESERVED' ? t('leads.startConversationNotReady') : code === 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE' ? t('leads.startConversationChannelUnavailable') : code === 'RECIPIENT_PHONE_LANDLINE' ? t('leads.startConversationPhoneLandline') : t('leads.startConversationFailed')
       if (showInlineError) setStartConversationError(message)
       else notifySystemAlert(SYSTEM_ALERT_KIND.error, message)
       return false

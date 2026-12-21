@@ -192,6 +192,7 @@ export class InboxService {
     if (result === 'not_ready') throw new ConflictException({ code: 'LEAD_NOT_READY_FOR_OUTREACH', message: 'This lead is not ready for a new outbound conversation.' });
     if (result === 'outreach_permission_required') throw new ConflictException({ code: 'LEAD_OUTREACH_PERMISSION_REQUIRED', message: 'Review and approve contact permission before starting a new conversation.' });
     if (result === 'channel_unavailable') throw new ConflictException({ code: 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE', message: 'Choose an active, configured WhatsApp channel with outbound access.' });
+    if (result === 'recipient_landline') throw new BadRequestException({ code: 'RECIPIENT_PHONE_LANDLINE', message: 'The contact phone number is a landline and cannot receive WhatsApp messages.' });
     if (result === 'forbidden') throw new ForbiddenException({ code: 'LEAD_CONVERSATION_ACCESS_DENIED', message: 'The current user cannot access this lead or business line.' });
     return result;
   }
@@ -270,6 +271,7 @@ export class InboxService {
     if (prepared === 'channel_unavailable') throw new ConflictException({ code: 'CHANNEL_UNAVAILABLE', message: 'The conversation has no active WhatsApp channel.' });
     if (prepared === 'credentials_missing') throw new ConflictException({ code: 'CHANNEL_CREDENTIALS_MISSING', message: 'Configure credentials for the WhatsApp channel before replying.' });
     if (prepared === 'recipient_missing') throw new BadRequestException({ code: 'RECIPIENT_PHONE_MISSING', message: 'The contact needs a valid phone number before sending.' });
+    if (prepared === 'recipient_landline') throw new BadRequestException({ code: 'RECIPIENT_PHONE_LANDLINE', message: 'The contact phone number is a landline and cannot receive WhatsApp messages.' });
     if (prepared === CHANNEL_CONNECTION_ERROR.unavailable) throw new ConflictException({ code: CHANNEL_CONNECTION_ERROR.unavailable, message: 'The Evolution API instance is not connected. Restore its connection before sending.' });
     const credentials = await this.credentialResolver.resolve(organizationId, prepared.channelId, prepared.credentials);
     const destination = { providerChannelId: prepared.providerChannelId, recipientPhone: prepared.recipientPhone, credentials, organizationId, channelId: prepared.channelId, messageId: prepared.messageId, correlationId };
@@ -440,6 +442,7 @@ export class InboxService {
     if (prepared === 'channel_unavailable') throw new ConflictException({ code: 'CHANNEL_UNAVAILABLE', message: 'The conversation has no active WhatsApp channel.' });
     if (prepared === 'credentials_missing') throw new ConflictException({ code: 'CHANNEL_CREDENTIALS_MISSING', message: 'Configure credentials for the WhatsApp channel before replying.' });
     if (prepared === 'recipient_missing') throw new BadRequestException({ code: 'RECIPIENT_PHONE_MISSING', message: 'The contact needs a valid phone number before sending.' });
+    if (prepared === 'recipient_landline') throw new BadRequestException({ code: 'RECIPIENT_PHONE_LANDLINE', message: 'The contact phone number is a landline and cannot receive WhatsApp messages.' });
     if (prepared === 'target_message_unavailable') throw new BadRequestException({ code: 'TARGET_MESSAGE_UNAVAILABLE', message: 'The selected message cannot be used as a reply or reaction.' });
     if (prepared === 'lead_outreach_reserved') throw new ConflictException({ code: 'LEAD_OUTREACH_RESERVED', message: 'This lead is not eligible for another initial contact.' });
     if (prepared === 'lead_outreach_permission_required') throw new ConflictException({ code: 'LEAD_OUTREACH_PERMISSION_REQUIRED', message: 'Review the lead contact permission before sending an initial message.' });

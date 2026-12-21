@@ -12,13 +12,13 @@ import { INBOX_MESSAGE_HIDDEN_AUDIT_ACTION } from './inbox.constants';
 import { channelProviderSchema } from '../channels/channels.dto';
 import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-message-statuses';
 import { LEAD_STATUS } from '../leads/constants';
-import { normalizeBrazilianMobile } from './phone-utils';
+import { isBrazilianLandline, normalizeBrazilianMobile } from './phone-utils';
 import { OUTBOUND_AUDIO_TRANSCRIPTION_EVENT, outboundAudioTranscriptionIdempotencyKey } from '../agents/outbound-audio-transcription.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { InboxConversationRepository } from './inbox-conversation.repository';
 
 type PreparedMessageSend = { kind: 'prepared'; message: MessageRecordDto; channelId: string; recipientPhone: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; targetMessage: { externalMessageId: string; remoteJid: string | null; fromMe: boolean; participant: string | null; bodyText: string | null } | null; credentials: { ciphertext: string; iv: string; authTag: string }; firstOutreachLeadId: string | null };
-type MessageSendResult = PreparedMessageSend | { kind: 'duplicate'; message: MessageRecordDto } | 'not_found' | 'not_owner' | 'whatsapp_blocked' | 'automation_not_human' | 'channel_unavailable' | 'credentials_missing' | 'recipient_missing' | 'target_message_unavailable' | 'lead_outreach_reserved' | 'lead_outreach_permission_required' | typeof CHANNEL_MESSAGE_QUOTA_ERROR.dailyLimitReached | typeof CHANNEL_CONNECTION_ERROR.unavailable;
+type MessageSendResult = PreparedMessageSend | { kind: 'duplicate'; message: MessageRecordDto } | 'not_found' | 'not_owner' | 'whatsapp_blocked' | 'automation_not_human' | 'channel_unavailable' | 'credentials_missing' | 'recipient_missing' | 'recipient_landline' | 'target_message_unavailable' | 'lead_outreach_reserved' | 'lead_outreach_permission_required' | typeof CHANNEL_MESSAGE_QUOTA_ERROR.dailyLimitReached | typeof CHANNEL_CONNECTION_ERROR.unavailable;
 
 @Injectable()
 export class InboxMessageRepository {
@@ -207,6 +207,7 @@ export class InboxMessageRepository {
       if (conversation.conversationType === 'direct' && conversation.personId) {
         const [person] = await transaction.select({ phone: people.phone }).from(people).where(and(eq(people.id, conversation.personId), eq(people.organizationId, input.organizationId))).limit(1);
         recipientPhone = normalizeBrazilianMobile((person?.phone ?? '').replace(/\D/g, ''));
+        if (isBrazilianLandline(recipientPhone)) return 'recipient_landline';
         if (recipientPhone.length < 8 || recipientPhone.length > 15 || recipientPhone[0] === '0') return 'recipient_missing';
       }
       if (channelProvider.data === CHANNEL_PROVIDER.evolution && CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES.some((status) => status === channel.connectionStatus)) return CHANNEL_CONNECTION_ERROR.unavailable;
@@ -258,7 +259,7 @@ export class InboxMessageRepository {
 
   async prepareMessageRetry(input: { organizationId: string; conversationId: string; messageId: string; userId: string; isPlatformOrganizationContext: boolean }): Promise<
     { kind: 'prepared'; messageId: string; bodyText: string; channelId: string; recipientPhone: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; credentials: { ciphertext: string; iv: string; authTag: string } } |
-    'not_found' | 'not_failed' | 'no_body' | typeof CHANNEL_CONNECTION_ERROR.unavailable | 'channel_unavailable' | 'credentials_missing' | 'recipient_missing'
+    'not_found' | 'not_failed' | 'no_body' | typeof CHANNEL_CONNECTION_ERROR.unavailable | 'channel_unavailable' | 'credentials_missing' | 'recipient_missing' | 'recipient_landline'
   > {
     return database.transaction(async (transaction) => {
       const canAccess = input.isPlatformOrganizationContext
@@ -289,6 +290,7 @@ export class InboxMessageRepository {
       if (conversation.conversationType === 'direct' && conversation.personId) {
         const [person] = await transaction.select({ phone: people.phone }).from(people).where(and(eq(people.id, conversation.personId), eq(people.organizationId, input.organizationId))).limit(1);
         recipientPhone = normalizeBrazilianMobile((person?.phone ?? '').replace(/\D/g, ''));
+        if (isBrazilianLandline(recipientPhone)) return 'recipient_landline';
         if (recipientPhone.length < 8 || recipientPhone.length > 15 || recipientPhone[0] === '0') return 'recipient_missing';
       }
 

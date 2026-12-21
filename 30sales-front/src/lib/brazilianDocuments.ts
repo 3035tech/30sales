@@ -1,3 +1,9 @@
+export function isBrazilianLandline(digits: string): boolean {
+  if (digits.length === 12 && digits.startsWith('55')) return /^[2-5]/.test(digits.slice(4))
+  if (digits.length === 10) return /^[2-5]/.test(digits.slice(2))
+  return false
+}
+
 export function isValidCpf(value: string): boolean {
   const digits = value.replace(/\D/g, '')
   if (!/^\d{11}$/.test(digits) || /^([0-9])\1{10}$/.test(digits)) return false

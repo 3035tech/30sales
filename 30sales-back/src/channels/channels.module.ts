@@ -10,5 +10,5 @@ import { EvolutionConnectionProvider } from './evolution-connection.provider';
 import { EvolutionWhatsappNumberCheckProvider } from './evolution-whatsapp-number-check.provider';
 import { ChannelCredentialResolverService } from './channel-credential-resolver.service';
 
-@Module({ controllers: [ChannelsController], providers: [ChannelsService, ChannelsRepository, ChannelCredentialCryptoService, ChannelCredentialResolverService, ChannelConnectionHealthProvider, EvolutionInstanceDiscoveryProvider, EvolutionWebhookConfigurationProvider, EvolutionConnectionProvider, EvolutionWhatsappNumberCheckProvider], exports: [ChannelsService, ChannelCredentialCryptoService, ChannelCredentialResolverService, EvolutionInstanceDiscoveryProvider] })
+@Module({ controllers: [ChannelsController], providers: [ChannelsService, ChannelsRepository, ChannelCredentialCryptoService, ChannelCredentialResolverService, ChannelConnectionHealthProvider, EvolutionInstanceDiscoveryProvider, EvolutionWebhookConfigurationProvider, EvolutionConnectionProvider, EvolutionWhatsappNumberCheckProvider], exports: [ChannelsService, ChannelCredentialCryptoService, ChannelCredentialResolverService, EvolutionInstanceDiscoveryProvider, EvolutionWhatsappNumberCheckProvider] })
 export class ChannelsModule {}

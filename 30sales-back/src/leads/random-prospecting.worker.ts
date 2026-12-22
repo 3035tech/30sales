@@ -6,6 +6,7 @@ import { ChannelMessagingAdapterRegistry } from '../inbox/channel-messaging-adap
 import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 import { RandomOutreachEnqueueResult, RandomProspectingRepository } from './random-prospecting.repository';
 import { normalizeBrazilianPhone } from '../inbox/phone-utils';
+import { EvolutionWhatsappNumberCheckProvider } from '../channels/evolution-whatsapp-number-check.provider';
 
 @Injectable()
 export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
@@ -15,7 +16,7 @@ export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
   private readonly lastStatusLogAt = new Map<string, number>();
   private readonly lastErrorLogAt = new Map<string, number>();
 
-  constructor(private readonly repository: RandomProspectingRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly channelsService: ChannelsService) {}
+  constructor(private readonly repository: RandomProspectingRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly channelsService: ChannelsService, private readonly whatsappNumberCheck: EvolutionWhatsappNumberCheckProvider) {}
 
   onModuleInit(): void {
     this.logger.log(JSON.stringify({ event: 'sdr_random_outreach', outcome: 'worker_started', pollIntervalMs: 5000 }));
@@ -93,6 +94,17 @@ export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
         this.logThrottledStatus('preflight_revalidation_blocked', { organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, channelId: item.channelId });
         await this.repository.finish({ ...item, deliveryState: 'failed', externalMessageId: null });
         return;
+      }
+      if (item.provider === 'evolution') {
+        stage = 'whatsapp_number_check';
+        const recipientPhone = normalizeBrazilianPhone(item.recipientPhone.replace(/\D/g, ''));
+        if (credentials.provider !== 'evolution') throw new Error('CHANNEL_PROVIDER_CREDENTIALS_MISMATCH');
+        const numberExists = await this.whatsappNumberCheck.check(item.providerChannelId, recipientPhone, credentials);
+        if (!numberExists) {
+          this.logger.warn(JSON.stringify({ event: 'sdr_random_outreach', outcome: 'recipient_not_on_whatsapp', organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, leadId: item.leadId, channelId: item.channelId, conversationId: item.conversationId, messageId: item.messageId }));
+          await this.repository.finish({ ...item, deliveryState: 'failed', externalMessageId: null, providerRejected: true });
+          return;
+        }
       }
       stage = 'provider_send';
       this.logger.log(JSON.stringify({ event: 'sdr_random_outreach', outcome: 'provider_send_started', organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, leadId: item.leadId, channelId: item.channelId, conversationId: item.conversationId, messageId: item.messageId }));

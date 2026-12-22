@@ -24,6 +24,7 @@ type RandomOutreachPayload = {
   leadId: string;
   leadContactId: string | null;
   bodyText: string;
+  companyName: string;
   recipientPhone: string;
   localDate: string;
 };
@@ -183,7 +184,7 @@ export class RandomProspectingRepository {
       if (!bodyText) return { outcome: 'empty_message_template', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, leadId: candidate.leadId, localDate: sendDate, timeZone: profile.timeZone };
       const recipientPhone = candidate.phone;
       const idempotencyKey = `${EVENT_PREFIX}${profile.id}:${candidate.leadId}`;
-      const payload: RandomOutreachPayload = { organizationId: profile.organizationId, assistantProfileId: profile.id, actorUserId: profile.updatedByUserId, channelId: channel.id, leadId: candidate.leadId, leadContactId: candidate.leadContactId, bodyText, recipientPhone, localDate: sendDate };
+      const payload: RandomOutreachPayload = { organizationId: profile.organizationId, assistantProfileId: profile.id, actorUserId: profile.updatedByUserId, channelId: channel.id, leadId: candidate.leadId, leadContactId: candidate.leadContactId, bodyText, companyName: candidate.accountName, recipientPhone, localDate: sendDate };
       const [event] = await transaction.insert(outboxEvents).values({ organizationId: profile.organizationId, eventType: RANDOM_PROSPECTING_EVENT, aggregateType: 'assistant_profile', aggregateId: profile.id, idempotencyKey, payload, availableAt: targetAt }).onConflictDoNothing().returning({ id: outboxEvents.id });
       if (!event) return { outcome: 'reservation_conflict', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, leadId: candidate.leadId, localDate: sendDate, timeZone: profile.timeZone };
       await transaction.update(leads).set({ status: LEAD_STATUS.queued, updatedAt: now }).where(and(eq(leads.id, candidate.leadId), eq(leads.organizationId, profile.organizationId), inArray(leads.status, [LEAD_STATUS.new, LEAD_STATUS.ready])));
@@ -192,7 +193,7 @@ export class RandomProspectingRepository {
     });
   }
 
-  async prepareNext(): Promise<{ organizationId: string; actorUserId: string; actorCanManageAllLines: boolean; channelId: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; credentials: { ciphertext: string; iv: string; authTag: string }; recipientPhone: string; bodyText: string; messageId: string; conversationId: string; leadId: string; leadContactId: string | null; assistantProfileId: string } | null> {
+  async prepareNext(): Promise<{ organizationId: string; actorUserId: string; actorCanManageAllLines: boolean; channelId: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; credentials: { ciphertext: string; iv: string; authTag: string }; recipientPhone: string; bodyText: string; companyName: string; messageId: string; conversationId: string; leadId: string; leadContactId: string | null; assistantProfileId: string } | null> {
     return database.transaction(async (transaction) => {
       const [event] = await transaction.select({ id: outboxEvents.id, organizationId: outboxEvents.organizationId, payload: outboxEvents.payload }).from(outboxEvents).where(and(eq(outboxEvents.eventType, RANDOM_PROSPECTING_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending), sql`${outboxEvents.availableAt} <= now()`)).orderBy(outboxEvents.availableAt).for('update', { skipLocked: true }).limit(1);
       if (!event) return null;
@@ -245,8 +246,13 @@ export class RandomProspectingRepository {
       if (!message) return null;
       await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.processing, availableAt: new Date(now.getTime() + LEASE_MS), attempts: sql`${outboxEvents.attempts}::int + 1`, payload: sql`jsonb_set(${outboxEvents.payload}, '{sendStartedAt}', to_jsonb(${now.toISOString()}::text), true)` }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending)));
       await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: event.organizationId, conversationId: conversation.id, occurredAt: now.toISOString() })})`);
-      return { organizationId: event.organizationId, actorUserId: payload.actorUserId, actorCanManageAllLines: hasOrganizationRole(actor[0].role, ORGANIZATION_MANAGEMENT_ROLES), channelId: channel.id, provider: channel.provider as 'evolution' | 'whatsapp_cloud_api', providerChannelId: channel.providerChannelId, credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag }, recipientPhone: payload.recipientPhone, bodyText: payload.bodyText, messageId: message.id, conversationId: conversation.id, leadId: lead.id, leadContactId: payload.leadContactId, assistantProfileId: payload.assistantProfileId };
+      return { organizationId: event.organizationId, actorUserId: payload.actorUserId, actorCanManageAllLines: hasOrganizationRole(actor[0].role, ORGANIZATION_MANAGEMENT_ROLES), channelId: channel.id, provider: channel.provider as 'evolution' | 'whatsapp_cloud_api', providerChannelId: channel.providerChannelId, credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag }, recipientPhone: payload.recipientPhone, bodyText: payload.bodyText, companyName: lead.accountName, messageId: message.id, conversationId: conversation.id, leadId: lead.id, leadContactId: payload.leadContactId, assistantProfileId: payload.assistantProfileId };
     });
+  }
+
+  async updatePendingMessageBody(input: { organizationId: string; conversationId: string; messageId: string; bodyText: string }): Promise<boolean> {
+    const [message] = await database.update(messages).set({ bodyText: input.bodyText }).where(and(eq(messages.id, input.messageId), eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId), eq(messages.deliveryState, 'requested'))).returning({ id: messages.id });
+    return Boolean(message);
   }
 
   async finish(input: { organizationId: string; actorUserId: string; channelId: string; messageId: string; conversationId: string; leadId: string; assistantProfileId: string; deliveryState: 'accepted' | 'failed' | 'unknown'; externalMessageId: string | null; providerRejected?: boolean }): Promise<void> {

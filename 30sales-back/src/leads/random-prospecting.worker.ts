@@ -7,6 +7,7 @@ import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 import { RandomOutreachEnqueueResult, RandomProspectingRepository } from './random-prospecting.repository';
 import { normalizeBrazilianPhone } from '../inbox/phone-utils';
 import { EvolutionWhatsappNumberCheckProvider } from '../channels/evolution-whatsapp-number-check.provider';
+import { CompanyNamePreparationService } from './company-name-preparation.service';
 
 @Injectable()
 export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
@@ -16,7 +17,7 @@ export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
   private readonly lastStatusLogAt = new Map<string, number>();
   private readonly lastErrorLogAt = new Map<string, number>();
 
-  constructor(private readonly repository: RandomProspectingRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly channelsService: ChannelsService, private readonly whatsappNumberCheck: EvolutionWhatsappNumberCheckProvider) {}
+  constructor(private readonly repository: RandomProspectingRepository, private readonly credentialResolver: ChannelCredentialResolverService, private readonly messagingAdapters: ChannelMessagingAdapterRegistry, private readonly channelsService: ChannelsService, private readonly whatsappNumberCheck: EvolutionWhatsappNumberCheckProvider, private readonly companyNamePreparation: CompanyNamePreparationService) {}
 
   onModuleInit(): void {
     this.logger.log(JSON.stringify({ event: 'sdr_random_outreach', outcome: 'worker_started', pollIntervalMs: 5000 }));
@@ -94,6 +95,20 @@ export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
         this.logThrottledStatus('preflight_revalidation_blocked', { organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, channelId: item.channelId });
         await this.repository.finish({ ...item, deliveryState: 'failed', externalMessageId: null });
         return;
+      }
+      stage = 'company_name_preparation';
+      let finalCompanyName = item.companyName;
+      try {
+        const names = await this.companyNamePreparation.prepare([item.companyName]);
+        finalCompanyName = names.get(item.companyName)?.trim() || item.companyName;
+      } catch (error) {
+        this.logger.warn(JSON.stringify({ event: 'sdr_random_outreach', outcome: 'company_name_preparation_failed', organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, leadId: item.leadId, channelId: item.channelId, conversationId: item.conversationId, messageId: item.messageId, ...safeErrorDiagnostics(error) }));
+      }
+      const preparedBodyText = finalCompanyName && finalCompanyName !== item.companyName ? item.bodyText.replaceAll(item.companyName, finalCompanyName) : item.bodyText;
+      if (preparedBodyText !== item.bodyText) {
+        const updated = await this.repository.updatePendingMessageBody({ organizationId: item.organizationId, conversationId: item.conversationId, messageId: item.messageId, bodyText: preparedBodyText });
+        if (!updated) throw new Error('SDR_RANDOM_MESSAGE_PREPARATION_CONFLICT');
+        item = { ...item, bodyText: preparedBodyText };
       }
       if (item.provider === 'evolution') {
         stage = 'whatsapp_number_check';

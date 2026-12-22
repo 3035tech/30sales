@@ -12,6 +12,7 @@ const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
 const MAX_GROUP_PARTICIPANTS_RESPONSE_BYTES = 256 * 1024;
 const EVOLUTION_AUDIO_MESSAGE_ENDPOINT = 'sendWhatsAppAudio';
 const EVOLUTION_AUDIO_FORM_FIELD = { number: 'number', audio: 'audio', file: 'file' } as const;
+function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 const groupParticipantSchema = z.object({ id: z.string().max(250).optional(), jid: z.string().max(250).optional(), phoneNumber: z.string().max(80).optional(), name: z.string().max(160).nullish(), pushName: z.string().max(160).nullish(), notify: z.string().max(160).nullish(), admin: z.union([z.string(), z.boolean()]).nullish(), isAdmin: z.boolean().nullish() }).passthrough();
 const groupParticipantsSchema = z.union([
   z.array(groupParticipantSchema).max(1000),
@@ -175,13 +176,14 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
 
   private async logProviderRejection(response: Response, url: string, context?: MessagingAdapterContext): Promise<void> {
     const result = await readLimitedJsonResponse(response, MAX_PROVIDER_RESPONSE_BYTES);
-    const code = result.ok ? this.readProviderErrorCode(result.payload) : null;
+    const summary = result.ok ? this.readProviderErrorSummary(result.payload) : { code: null, category: 'unparsed_response' };
     this.logger.warn(JSON.stringify({
       event: 'whatsapp_provider_rejection',
       provider: this.provider,
       endpoint: this.endpointName(url),
       status: response.status,
-      providerErrorCode: code,
+      providerErrorCode: summary.code,
+      providerErrorCategory: summary.category,
       responseParsed: result.ok,
       organizationId: context?.organizationId,
       channelId: context?.channelId,
@@ -212,10 +214,25 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
     return /^[A-Z0-9_]{1,40}$/.test(error.code) ? error.code : 'REQUEST_FAILED';
   }
 
-  private readProviderErrorCode(payload: unknown): string | number | null {
-    if (typeof payload !== 'object' || payload === null || !('error' in payload) || typeof payload.error !== 'object' || payload.error === null || !('code' in payload.error)) return null;
-    const code = payload.error.code;
-    if (typeof code === 'number' && Number.isSafeInteger(code)) return code;
-    return typeof code === 'string' && /^[a-zA-Z0-9_.-]{1,80}$/.test(code) ? code : null;
+  private readProviderErrorSummary(payload: unknown): { code: string | number | null; category: string } {
+    if (!isRecord(payload)) return { code: null, category: 'provider_rejected' };
+    const record = payload;
+    const error = isRecord(record.error) ? record.error : null;
+    const codeValue = error?.code ?? record.code;
+    const code = typeof codeValue === 'number' && Number.isSafeInteger(codeValue) ? codeValue : typeof codeValue === 'string' && /^[a-zA-Z0-9_.-]{1,80}$/.test(codeValue) ? codeValue : null;
+    const text = [error?.message, record.message, record.error, record.response]
+      .flatMap((value) => Array.isArray(value) ? value : [value])
+      .filter((value): value is string => typeof value === 'string')
+      .join(' ')
+      .toLowerCase()
+      .slice(0, 2_000);
+    const category = /not.{0,20}(whatsapp|registered|found)|(?:whatsapp|recipient|number|phone|jid).{0,30}(invalid|not found|not registered|does not exist)/.test(text)
+      ? 'recipient_invalid'
+      : /instance.{0,30}(offline|not connected|not found|disconnected)/.test(text)
+        ? 'instance_unavailable'
+        : /(?:text|message|payload|body).{0,30}(required|invalid|empty|missing)/.test(text)
+          ? 'payload_invalid'
+          : 'provider_rejected';
+    return { code, category };
   }
 }

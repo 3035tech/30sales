@@ -99,7 +99,7 @@ export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
         stage = 'whatsapp_number_check';
         const recipientPhone = normalizeBrazilianPhone(item.recipientPhone.replace(/\D/g, ''));
         if (credentials.provider !== 'evolution') throw new Error('CHANNEL_PROVIDER_CREDENTIALS_MISMATCH');
-        const numberExists = await this.whatsappNumberCheck.check(item.providerChannelId, recipientPhone, credentials);
+        const numberExists = await this.whatsappNumberCheck.check(item.providerChannelId, recipientPhone, credentials, { organizationId: item.organizationId, channelId: item.channelId, leadId: item.leadId, conversationId: item.conversationId, messageId: item.messageId });
         if (!numberExists) {
           this.logger.warn(JSON.stringify({ event: 'sdr_random_outreach', outcome: 'recipient_not_on_whatsapp', organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, leadId: item.leadId, channelId: item.channelId, conversationId: item.conversationId, messageId: item.messageId }));
           await this.repository.finish({ ...item, deliveryState: 'failed', externalMessageId: null, providerRejected: true });

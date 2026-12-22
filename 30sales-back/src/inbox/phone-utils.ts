@@ -31,6 +31,20 @@ export function normalizeBrazilianPhone(digits: string): string {
   return digits;
 }
 
+/** Returns canonical and legacy Brazilian spellings for matching stored phones. */
+export function brazilianPhoneMatchCandidates(digits: string): string[] {
+  const normalized = normalizeBrazilianPhone(digits.replace(/\D/g, ''));
+  const candidates = new Set([normalized]);
+  if (normalized.startsWith('55') && (normalized.length === 12 || normalized.length === 13)) {
+    candidates.add(normalized.slice(2));
+    if (normalized.length === 13 && normalized[4] === '9') {
+      candidates.add(normalized.slice(0, 4) + normalized.slice(5));
+      candidates.add(normalized.slice(2, 4) + normalized.slice(5));
+    }
+  }
+  return [...candidates];
+}
+
 /**
  * Returns true when the digit string looks like a Brazilian landline.
  * Landlines have an 8-digit subscriber starting with 2–5 (not a mobile prefix).

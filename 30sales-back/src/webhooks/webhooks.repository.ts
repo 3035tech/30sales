@@ -14,6 +14,7 @@ import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import { applyPendingEvolutionMessageStatuses } from './pending-message-statuses';
 import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
+import { brazilianPhoneMatchCandidates } from '../inbox/phone-utils';
 
 type WebhooksTransaction = Parameters<Parameters<typeof database.transaction>[0]>[0];
 type OutboundMessageStatusTarget = { id: string; conversationId: string; deliveryState: string; ownerUserId: string | null; businessLineId: string | null };
@@ -660,11 +661,12 @@ export class WebhooksRepository {
       const lockKey = `${input.organizationId}:${input.channelId}:${externalRecordId ?? input.senderPhone ?? input.externalMessageId}`;
       await transaction.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}), 0)`);
       const normalizedStoredPhone = sql`regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g')`;
+      const phoneCandidates = input.senderPhone ? brazilianPhoneMatchCandidates(input.senderPhone) : [];
       let [person] = externalRecordId ? await transaction.select({ id: people.id, phone: people.phone }).from(externalRecords)
         .innerJoin(people, and(eq(people.id, externalRecords.personId), eq(people.organizationId, externalRecords.organizationId)))
         .where(and(eq(externalRecords.organizationId, input.organizationId), eq(externalRecords.provider, input.provider), eq(externalRecords.recordType, META_EXTERNAL_RECORD_TYPE.businessScopedUserId), eq(externalRecords.externalId, externalRecordId))).limit(1) : [];
-      if (!person && input.senderPhone) [person] = await transaction.select({ id: people.id, phone: people.phone }).from(people)
-        .where(and(eq(people.organizationId, input.organizationId), sql`${normalizedStoredPhone} = ${input.senderPhone}`)).orderBy(people.createdAt, people.id).limit(1);
+      if (!person && phoneCandidates.length) [person] = await transaction.select({ id: people.id, phone: people.phone }).from(people)
+        .where(and(eq(people.organizationId, input.organizationId), inArray(normalizedStoredPhone, phoneCandidates))).orderBy(people.createdAt, people.id).limit(1);
       if (!person) {
         const [createdPerson] = await transaction.insert(people).values({ organizationId: input.organizationId, name: input.senderName?.trim().slice(0, 160) || input.senderPhone || input.senderExternalId || input.externalMessageId, phone: input.senderPhone ? `+${input.senderPhone}` : null }).returning({ id: people.id, phone: people.phone });
         person = createdPerson;
@@ -686,8 +688,10 @@ export class WebhooksRepository {
       let [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, personId: conversations.personId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
         .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.externalConversationId, input.externalConversationId))).for('update').limit(1);
       if (!conversation) {
+        const phoneCandidates = input.senderPhone ? brazilianPhoneMatchCandidates(input.senderPhone) : [];
+        const recipientPhoneMatches = phoneCandidates.length ? inArray(sql`regexp_replace(coalesce(${conversations.providerRecipientId}, ''), '[^0-9]', '', 'g')`, phoneCandidates) : sql`false`;
         [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, personId: conversations.personId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
-          .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId), or(eq(conversations.personId, person.id), sql`regexp_replace(coalesce(${conversations.providerRecipientId}, ''), '[^0-9]', '', 'g') = regexp_replace(${input.providerRecipientId}, '[^0-9]', '', 'g')`), inArray(conversations.status, INBOX_ACTIVE_CONVERSATION_STATUSES)))
+          .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId), or(eq(conversations.personId, person.id), recipientPhoneMatches), inArray(conversations.status, INBOX_ACTIVE_CONVERSATION_STATUSES)))
           .orderBy(desc(conversations.lastMessageAt), desc(conversations.createdAt)).for('update').limit(1);
       }
       let conversationId = conversation?.id;

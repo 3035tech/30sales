@@ -80,7 +80,7 @@ export function CreatePipelineOpportunityModal({ open, onOpenChange, pipeline, s
       if (mode === 'existing') {
         setError(code === 'OPPORTUNITY_ALREADY_EXISTS' ? t('opportunityCreate.duplicate') : code === 'LEAD_PIPELINE_MISMATCH' ? t('opportunityCreate.leadPipelineMismatch') : t('opportunityCreate.saveFailed'))
       } else {
-        setError(code === 'PIPELINE_NOT_FOUND' ? t('opportunityCreate.pipelineNotFound') : code === 'BUSINESS_LINE_FORBIDDEN' || cause instanceof ApiError && cause.status === 403 ? t('opportunityCreate.businessLineForbidden') : t('opportunityCreate.saveFailed'))
+        setError(code === 'PIPELINE_NOT_FOUND' ? t('opportunityCreate.pipelineNotFound') : code === 'BUSINESS_LINE_FORBIDDEN' ? t('opportunityCreate.businessLineForbidden') : code === 'PERMISSION_DENIED' || code === 'MEMBERSHIP_REQUIRED' ? t('opportunityCreate.permissionDenied') : t('opportunityCreate.saveFailed'))
       }
     } finally { setSaving(false) }
   }

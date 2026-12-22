@@ -187,8 +187,8 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 14px;
+  gap: 16px;
+  padding: 0 28px;
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius-sm);
   background: var(--app-subtle);
@@ -197,7 +197,8 @@
   font-family: var(--brand-ui-font, inherit);
   cursor: pointer;
   white-space: nowrap;
-  width: 280px;
+  width: clamp(280px, 32vw, 504px);
+  min-height: 62px;
   transition: border-color 120ms, background 120ms;
 }
 
@@ -224,5 +225,5 @@
 
 @media(max-width:760px) {
   .gs-trigger-label { display: none }
-  .gs-trigger { padding: 6px; width: auto }
+  .gs-trigger { min-height: 40px; padding: 6px 10px; width: auto }
 }

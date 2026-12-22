@@ -30,8 +30,10 @@ export function GlobalSearch({ open, onOpenChange, onNavigate }: GlobalSearchPro
   const [results, setResults] = useState<SearchResult[]>([])
   const [loading, setLoading] = useState(false)
   const [searched, setSearched] = useState(false)
+  const [searchFailed, setSearchFailed] = useState(false)
   const [activeIndex, setActiveIndex] = useState(-1)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const requestIdRef = useRef(0)
 
   useEffect(() => {
     if (!open) {
@@ -39,14 +41,18 @@ export function GlobalSearch({ open, onOpenChange, onNavigate }: GlobalSearchPro
       setResults([])
       setLoading(false)
       setSearched(false)
+      setSearchFailed(false)
       setActiveIndex(-1)
+      requestIdRef.current += 1
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   }, [open])
 
   const runSearch = useCallback(async (q: string) => {
+    const requestId = ++requestIdRef.current
     setLoading(true)
     setSearched(false)
+    setSearchFailed(false)
     try {
       const [oppsResult, convsResult, acctsResult, leadsResult] = await Promise.allSettled([
         api.opportunities.list({ search: q, limit: GROUP_LIMIT }),
@@ -54,6 +60,7 @@ export function GlobalSearch({ open, onOpenChange, onNavigate }: GlobalSearchPro
         api.accounts.listPage({ search: q, limit: GROUP_LIMIT }),
         api.leads.listPage({ search: q, limit: GROUP_LIMIT }),
       ])
+      if (requestId !== requestIdRef.current) return
       const all: SearchResult[] = []
       if (oppsResult.status === 'fulfilled') {
         for (const opp of oppsResult.value) {
@@ -77,9 +84,12 @@ export function GlobalSearch({ open, onOpenChange, onNavigate }: GlobalSearchPro
         }
       }
       setResults(all)
+      setSearchFailed([oppsResult, convsResult, acctsResult, leadsResult].every((result) => result.status === 'rejected'))
     } finally {
-      setLoading(false)
-      setSearched(true)
+      if (requestId === requestIdRef.current) {
+        setLoading(false)
+        setSearched(true)
+      }
     }
   }, [])
 
@@ -87,6 +97,8 @@ export function GlobalSearch({ open, onOpenChange, onNavigate }: GlobalSearchPro
     const value = e.target.value
     setQuery(value)
     setActiveIndex(-1)
+    requestIdRef.current += 1
+    setSearchFailed(false)
     if (debounceRef.current) clearTimeout(debounceRef.current)
     if (!value.trim()) {
       setResults([])
@@ -169,7 +181,7 @@ export function GlobalSearch({ open, onOpenChange, onNavigate }: GlobalSearchPro
           {hasQuery && (
             <div className="gs-body" id="gs-results" role="listbox">
               {!loading && searched && results.length === 0 && (
-                <p className="gs-empty">{t('globalSearch.empty', { query: query.trim() })}</p>
+                <p className="gs-empty">{searchFailed ? t('globalSearch.failed') : t('globalSearch.empty', { query: query.trim() })}</p>
               )}
               {indexedGroups.map((group) => (
                 <div key={group.kind} className="gs-group">

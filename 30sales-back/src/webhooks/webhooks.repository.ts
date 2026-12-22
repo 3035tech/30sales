@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { requestContext } from '../common/request-context';
-import { agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, closerEventSlaPolicies, closerEvents, conversationGroupParticipants, conversations, evolutionGroupMetadata, evolutionHistoryBatches, externalRecords, handoffs, inboxEvents, inboxReplyAssessments, jobs, leadContacts, leads, messageAttachments, messages, messagingChannels, opportunities, outboxEvents, people, userNotifications, type JsonValue } from '../db/schema';
+import { auditEvents, businessLineMembers, businessLines, closerEventSlaPolicies, closerEvents, conversationGroupParticipants, conversations, evolutionGroupMetadata, evolutionHistoryBatches, externalRecords, handoffs, inboxEvents, inboxReplyAssessments, jobs, leadContacts, leads, messageAttachments, messages, messagingChannels, opportunities, outboxEvents, people, userNotifications, type JsonValue } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
 import type { WebhookChannelDto } from './webhooks.dto';
 import { EvolutionChatStateDto, EvolutionContactUpdateDto, EvolutionGroupMetadataDto, EvolutionGroupParticipantsUpdateDto, EvolutionHistoryBatchDto, EvolutionMessageMutationDto, EvolutionMessageStatusReviewEventDto, IncomingWhatsappMessageDto, InterpretationFailureSignalDto, ProviderWebhookEventDto, WhatsappMessageStatusDto, type EvolutionMessageStatusMatchOutcome, type EvolutionPollResults } from './webhooks.dto';
@@ -12,8 +12,6 @@ import { INBOX_ACTIVE_CONVERSATION_STATUSES } from '../inbox/inbox.constants';
 import { EVOLUTION_STATUS_RECONCILIATION, META_EXTERNAL_RECORD_TYPE, PROVIDER_EVENT_FAMILY, PROVIDER_MESSAGE_DELIVERY_STATES, PROVIDER_MESSAGE_STATUS_EVENT, WEBHOOK_EVENT_PROCESSING_STATE } from './provider-webhook-events.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
-import { channelOperationModeSchema } from '../channels/channels.dto';
-import { selectAssistantReplyProfileId } from '../agents/assistant-profile-routing';
 import { applyPendingEvolutionMessageStatuses } from './pending-message-statuses';
 import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OUTCOME, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
@@ -689,29 +687,20 @@ export class WebhooksRepository {
         .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.externalConversationId, input.externalConversationId))).for('update').limit(1);
       if (!conversation) {
         [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
-          .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId), eq(conversations.personId, person.id), inArray(conversations.status, INBOX_ACTIVE_CONVERSATION_STATUSES)))
+          .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId), or(eq(conversations.personId, person.id), sql`regexp_replace(coalesce(${conversations.providerRecipientId}, ''), '[^0-9]', '', 'g') = regexp_replace(${input.providerRecipientId}, '[^0-9]', '', 'g')`), inArray(conversations.status, INBOX_ACTIVE_CONVERSATION_STATUSES)))
           .orderBy(desc(conversations.lastMessageAt), desc(conversations.createdAt)).for('update').limit(1);
       }
       let conversationId = conversation?.id;
       let opportunityId = conversation?.opportunityId ?? lead?.opportunityId ?? null;
       if (!conversationId) {
-        const outboundMode = channel.operationMode === 'outbound';
-        const selectedProfileId = selectAssistantReplyProfileId({
-          origin: 'inbox',
-          operationMode: channelOperationModeSchema.parse(channel.operationMode),
-          inboundAssistantProfileId: channel.inboundAssistantProfileId,
-          campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId,
-          outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId,
-          outboundAssistantProfileId: channel.outboundAssistantProfileId,
-        });
-        const [profile] = selectedProfileId ? await transaction.select({ enabled: assistantProfiles.enabled }).from(assistantProfiles)
-          .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId ?? ''))).limit(1) : [];
-        const [lineAgent] = !selectedProfileId && !outboundMode && channel.businessLineId ? await transaction.select({ enabled: agentSettings.enabled }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.businessLineId, channel.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
-        const [globalAgent] = selectedProfileId || lineAgent || outboundMode ? [] : await transaction.select({ enabled: agentSettings.enabled }).from(agentSettings).where(and(eq(agentSettings.organizationId, input.organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
-        const automated = selectedProfileId ? profile?.enabled === true : (lineAgent ?? globalAgent)?.enabled === true;
-        const [createdConversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: input.provider, externalConversationId: input.externalConversationId, channelId: input.channelId, accountId: lead?.accountId ?? null, personId: person.id, opportunityId: lead?.opportunityId ?? null, status: 'open', ownerUserId: null, automationMode: automated ? 'assistant' : 'paused', lastMessageAt: input.occurredAt }).returning({ id: conversations.id, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode });
+        const [createdConversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: input.provider, externalConversationId: input.externalConversationId, channelId: input.channelId, accountId: lead?.accountId ?? null, personId: person.id, opportunityId: lead?.opportunityId ?? null, status: 'open', ownerUserId: null, automationMode: 'paused', lastMessageAt: input.occurredAt }).returning({ id: conversations.id, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode });
         conversationId = createdConversation.id;
         opportunityId = lead?.opportunityId ?? null;
+      }
+      if (conversation?.automationMode === 'assistant' && !conversation.ownerUserId) {
+        await transaction.update(conversations).set({ automationMode: 'paused', updatedAt: input.occurredAt })
+          .where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, input.organizationId)));
+        conversation = { ...conversation, automationMode: 'paused' };
       }
 
       const [message] = await transaction.insert(messages).values({ organizationId: input.organizationId, conversationId, externalMessageId: input.externalMessageId, direction: 'inbound', actorType: 'contact', bodyText: input.bodyText, providerMetadata: input.evolutionMetadata ? { [input.provider]: input.evolutionMetadata } : undefined, deliveryState: 'received', occurredAt: input.occurredAt })

@@ -5,7 +5,7 @@ import { CHANNEL_HEALTH_STATUS } from '../channels/channels.dto';
 import { ChannelMessagingAdapterRegistry } from '../inbox/channel-messaging-adapter.registry';
 import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 import { RandomOutreachEnqueueResult, RandomProspectingRepository } from './random-prospecting.repository';
-import { normalizeBrazilianMobile } from '../inbox/phone-utils';
+import { normalizeBrazilianPhone } from '../inbox/phone-utils';
 
 @Injectable()
 export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
@@ -97,7 +97,7 @@ export class RandomProspectingWorker implements OnModuleInit, OnModuleDestroy {
       stage = 'provider_send';
       this.logger.log(JSON.stringify({ event: 'sdr_random_outreach', outcome: 'provider_send_started', organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, leadId: item.leadId, channelId: item.channelId, conversationId: item.conversationId, messageId: item.messageId }));
       providerCallStarted = true;
-      const result = await this.messagingAdapters.sendText({ providerChannelId: item.providerChannelId, recipientPhone: normalizeBrazilianMobile(item.recipientPhone.replace(/\D/g, '')), bodyText: item.bodyText, credentials, targetMessage: null, mode: 'reply' });
+      const result = await this.messagingAdapters.sendText({ providerChannelId: item.providerChannelId, recipientPhone: normalizeBrazilianPhone(item.recipientPhone.replace(/\D/g, '')), bodyText: item.bodyText, credentials, targetMessage: null, mode: 'reply' });
       stage = 'persist_delivery';
       await this.repository.finish({ ...item, deliveryState: result.deliveryState, externalMessageId: result.externalMessageId, providerRejected: result.providerRejected ?? false });
       this.logger.log(JSON.stringify({ event: 'sdr_random_outreach', outcome: 'provider_send_completed', deliveryState: result.deliveryState, organizationId: item.organizationId, assistantProfileId: item.assistantProfileId, leadId: item.leadId, channelId: item.channelId, conversationId: item.conversationId, messageId: item.messageId }));

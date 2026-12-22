@@ -9,7 +9,7 @@ import { CAMPAIGN_DRAFT_STATUS, CAMPAIGN_OUTBOX_STATUS } from '../campaigns/camp
 import { CHANNEL_QUOTA_COUNTED_DIRECTION, CHANNEL_QUOTA_EXCLUDED_DELIVERY_STATE } from '../channels/channels.constants';
 import { isWithinBusinessHours } from '../channels/channel-assistant-schedule';
 import { renderAssistantMessageTemplate } from '../agents/assistant-message-template';
-import { normalizeBrazilianMobile } from '../inbox/phone-utils';
+import { normalizeBrazilianPhone } from '../inbox/phone-utils';
 
 export const RANDOM_PROSPECTING_EVENT = 'sdr.random_first_contact_requested';
 const EVENT_PREFIX = 'sdr-random-first-contact:';
@@ -86,7 +86,7 @@ function validPhone(phone: string | null): phone is string {
 }
 
 function normalizedRecipientPhone(phone: string): string {
-  return normalizeBrazilianMobile(phone.replace(/\D/g, ''));
+  return normalizeBrazilianPhone(phone.replace(/\D/g, ''));
 }
 
 @Injectable()

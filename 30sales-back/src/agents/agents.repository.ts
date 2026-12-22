@@ -4,7 +4,7 @@ import { database } from '../db';
 import { accounts, activities, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversations, messages, messagingChannels, opportunities, opportunityConversationContexts, people, pipelines } from '../db/schema';
 import { member } from '../db/auth-schema';
 import { AssistantProfileDto, assistantProfileDirectionSchema, assistantProfileTypeSchema, assistantOutreachModeSchema, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsRepositoryDto } from './agents.dto';
-import { ASSISTANT_AGENT_TYPE, ASSISTANT_CONTEXT_MAX_MESSAGES, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_MANUAL_ACTION } from './agents.constants';
+import { ASSISTANT_AGENT_TYPE, ASSISTANT_CONTEXT_MAX_MESSAGES, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_MANUAL_ACTION, ASSISTANT_REPLY_CONTEXT } from './agents.constants';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from './assistant-runtime.constants';
 
 const DEFAULT_MANUAL_ASSIST_MODEL = 'claude-haiku-5-5';
@@ -71,7 +71,7 @@ export class AgentsRepository {
     const campaignIds = new Set(assignments.flatMap((assignment) => assignment.campaignId ? [assignment.campaignId] : []));
     const inboundIds = new Set(assignments.flatMap((assignment) => assignment.inboundId ? [assignment.inboundId] : []));
     return rows.map((row) => {
-      const storedContext = row.replyContext as 'inbound' | 'prospecting' | 'campaign';
+      const storedContext = row.replyContext as 'inbound' | 'prospecting' | 'campaign' | 'inbox_sales';
       const replyContext = storedContext === 'inbound' && !inboundIds.has(row.id)
         ? campaignIds.has(row.id) ? 'campaign' : prospectingIds.has(row.id) ? 'prospecting' : storedContext
         : storedContext;
@@ -79,12 +79,18 @@ export class AgentsRepository {
     });
   }
 
-  async saveAssistantProfile(input: AssistantProfileRepositoryDto): Promise<AssistantProfileDto | null | 'not_found' | 'context_in_use'> {
+  async saveAssistantProfile(input: AssistantProfileRepositoryDto): Promise<AssistantProfileDto | null | 'not_found' | 'context_in_use' | 'inbox_sales_profile_exists'> {
     return database.transaction(async (transaction) => {
       const [line] = await transaction.select({ id: businessLines.id }).from(businessLines)
         .where(and(eq(businessLines.organizationId, input.organizationId), eq(businessLines.id, input.input.businessLineId), eq(businessLines.status, 'active'))).for('update').limit(1);
       if (!line) return null;
       const agentType = input.input.agentType ?? (input.input.direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply);
+      if (agentType === ASSISTANT_AGENT_TYPE.reply && input.input.replyContext === ASSISTANT_REPLY_CONTEXT.inboxSales) {
+        const [existingProfile] = await transaction.select({ id: assistantProfiles.id }).from(assistantProfiles)
+          .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, input.input.businessLineId), eq(assistantProfiles.direction, 'inbound'), eq(assistantProfiles.agentType, ASSISTANT_AGENT_TYPE.reply), eq(assistantProfiles.replyContext, ASSISTANT_REPLY_CONTEXT.inboxSales)))
+          .limit(1);
+        if (existingProfile && existingProfile.id !== input.profileId) return 'inbox_sales_profile_exists';
+      }
       const assignedChannels = input.profileId ? await transaction.select({ inboundId: messagingChannels.inboundAssistantProfileId, prospectingId: messagingChannels.outboundReplyAssistantProfileId, campaignId: messagingChannels.campaignReplyAssistantProfileId, outboundId: messagingChannels.outboundAssistantProfileId }).from(messagingChannels)
         .where(and(eq(messagingChannels.organizationId, input.organizationId), eq(messagingChannels.businessLineId, input.input.businessLineId), or(eq(messagingChannels.inboundAssistantProfileId, input.profileId), eq(messagingChannels.outboundReplyAssistantProfileId, input.profileId), eq(messagingChannels.campaignReplyAssistantProfileId, input.profileId), eq(messagingChannels.outboundAssistantProfileId, input.profileId))))
         .orderBy(messagingChannels.id).for('update') : [];
@@ -107,7 +113,7 @@ export class AgentsRepository {
         [row] = await transaction.insert(assistantProfiles).values({ organizationId: input.organizationId, businessLineId: input.input.businessLineId, direction: input.input.direction, agentType, replyContext: input.input.replyContext, name: input.input.name, enabled: input.input.enabled, model: input.input.model, transcribeAudio: input.input.transcribeAudio, systemPrompt: input.input.systemPrompt, objectionPlaybook: input.input.objectionPlaybook, firstContactMessageVariants: input.input.firstContactMessageVariants, outreachMode: input.input.outreachMode, outreachWindowStart: input.input.outreachWindowStart, outreachWindowEnd: input.input.outreachWindowEnd, outreachTimeZone: input.input.outreachTimeZone, outreachDailyFirstContactLimit: input.input.outreachDailyFirstContactLimit, outreachAllowSaturday: input.input.outreachAllowSaturday, outreachAllowSunday: input.input.outreachAllowSunday, outreachRespectHolidayCalendar: input.input.outreachRespectHolidayCalendar, updatedByUserId: input.userId, updatedAt }).returning();
       }
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: input.profileId ? 'assistant.profile_updated' : 'assistant.profile_created', entityType: 'assistant_profile', entityId: row.id, correlationId: input.correlationId, afterState: { businessLineId: row.businessLineId, direction: row.direction, name: row.name, enabled: row.enabled, model: row.model, transcribeAudio: row.transcribeAudio, systemPromptLength: row.systemPrompt.length, firstContactMessageVariantCount: row.firstContactMessageVariants.length, outreachMode: row.outreachMode } });
-      return new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString(), row.outreachWindowStart, row.outreachWindowEnd, row.outreachTimeZone, row.outreachDailyFirstContactLimit, row.outreachAllowSaturday, row.outreachAllowSunday, row.outreachRespectHolidayCalendar, assistantProfileTypeSchema.parse(row.agentType ?? (row.direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply)), row.firstContactMessageVariants, row.replyContext as 'inbound' | 'prospecting' | 'campaign', assistantOutreachModeSchema.parse(row.outreachMode), (row.objectionPlaybook ?? []) as Array<{ trigger: string; handling: string }>);
+      return new AssistantProfileDto(row.id, row.businessLineId, assistantProfileDirectionSchema.parse(row.direction), row.name, row.enabled, row.model, row.transcribeAudio, row.systemPrompt, row.updatedAt.toISOString(), row.outreachWindowStart, row.outreachWindowEnd, row.outreachTimeZone, row.outreachDailyFirstContactLimit, row.outreachAllowSaturday, row.outreachAllowSunday, row.outreachRespectHolidayCalendar, assistantProfileTypeSchema.parse(row.agentType ?? (row.direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply)), row.firstContactMessageVariants, row.replyContext as 'inbound' | 'prospecting' | 'campaign' | 'inbox_sales', assistantOutreachModeSchema.parse(row.outreachMode), (row.objectionPlaybook ?? []) as Array<{ trigger: string; handling: string }>);
     });
   }
 

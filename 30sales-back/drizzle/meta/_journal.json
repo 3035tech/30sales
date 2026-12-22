@@ -1086,6 +1086,13 @@
       "when": 1797800000000,
       "tag": "0154_follow_up_ai_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0155_inbox_sales_agent_context",
+      "breakpoints": true
     }
   ]
 }

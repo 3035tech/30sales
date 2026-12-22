@@ -14,6 +14,7 @@ import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-messag
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
 import { isAssistantProfileAllowedAt, type AssistantProfileSchedule } from './assistant-profile-schedule';
 import { selectAssistantReplyProfileId } from './assistant-profile-routing';
+import { ASSISTANT_REPLY_CONTEXT } from './agents.constants';
 import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_ERROR, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 
 type AgentSendChannel = { channelId: string; provider: AssistantInboundEventDto['provider']; providerChannelId: string; recipientPhone: string; credentials: { ciphertext: string; iv: string; authTag: string } };
@@ -92,7 +93,7 @@ export class AssistantRuntimeRepository {
     const event = payload.data;
     const [context] = await database.select({
       conversationId: conversations.id, origin: conversations.origin, personId: conversations.personId, channelId: conversations.channelId, automationMode: conversations.automationMode, whatsappBlocked: conversations.whatsappBlocked, ownerUserId: conversations.ownerUserId, followUpTitle: conversations.assistantFollowUpTitle, followUpDueAt: conversations.assistantFollowUpDueAt,
-      provider: conversations.provider, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, campaignReplyAssistantProfileId: messagingChannels.campaignReplyAssistantProfileId, outboundReplyAssistantProfileId: messagingChannels.outboundReplyAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, activityOwnerUserId: messagingChannels.activityOwnerUserId, assistantScheduleMode: messagingChannels.assistantScheduleMode, timeZone: messagingChannels.dailyLimitTimeZone, personPhone: people.phone,
+      provider: conversations.provider, businessLineId: messagingChannels.businessLineId, businessLineName: businessLines.name, businessLineDescription: businessLines.description, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, inboundAssistantProfileId: messagingChannels.inboundAssistantProfileId, campaignReplyAssistantProfileId: messagingChannels.campaignReplyAssistantProfileId, outboundReplyAssistantProfileId: messagingChannels.outboundReplyAssistantProfileId, outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, activityOwnerUserId: messagingChannels.activityOwnerUserId, assistantScheduleMode: messagingChannels.assistantScheduleMode, timeZone: messagingChannels.dailyLimitTimeZone, personPhone: people.phone,
     }).from(conversations)
       .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
       .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
@@ -100,7 +101,9 @@ export class AssistantRuntimeRepository {
       .where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.channelId, event.channelId))).limit(1);
     if (!context || context.whatsappBlocked || context.provider !== event.provider || !context.channelActive || (context.businessLineId && context.businessLineStatus !== 'active')) return null;
     const operationMode = channelOperationModeSchema.parse(context.operationMode);
-    const selectedProfileId = selectAssistantReplyProfileId({
+    const [inboxSalesProfile] = context.origin === 'inbox' && context.businessLineId ? await database.select({ id: assistantProfiles.id }).from(assistantProfiles)
+      .where(and(eq(assistantProfiles.organizationId, event.organizationId), eq(assistantProfiles.businessLineId, context.businessLineId), eq(assistantProfiles.direction, 'inbound'), eq(assistantProfiles.agentType, 'reply'), eq(assistantProfiles.replyContext, ASSISTANT_REPLY_CONTEXT.inboxSales))).limit(1) : [];
+    const selectedProfileId = context.origin === 'inbox' ? inboxSalesProfile?.id ?? null : selectAssistantReplyProfileId({
       origin: context.origin,
       operationMode,
       inboundAssistantProfileId: context.inboundAssistantProfileId,
@@ -108,14 +111,14 @@ export class AssistantRuntimeRepository {
       outboundReplyAssistantProfileId: context.outboundReplyAssistantProfileId,
       outboundAssistantProfileId: context.outboundAssistantProfileId,
     });
-    const [profileAgent] = selectedProfileId ? await database.select({ enabled: assistantProfiles.enabled, model: assistantProfiles.model, transcribeAudio: assistantProfiles.transcribeAudio, systemPrompt: assistantProfiles.systemPrompt, updatedByUserId: assistantProfiles.updatedByUserId, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday, outreachRespectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
+    const [profileAgent] = selectedProfileId ? await database.select({ enabled: assistantProfiles.enabled, model: assistantProfiles.model, transcribeAudio: assistantProfiles.transcribeAudio, systemPrompt: assistantProfiles.systemPrompt, updatedByUserId: assistantProfiles.updatedByUserId, replyContext: assistantProfiles.replyContext, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday, outreachRespectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
       .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, event.organizationId), eq(assistantProfiles.businessLineId, context.businessLineId ?? ''))).limit(1) : [];
     const [lineAgent] = !selectedProfileId && context.businessLineId ? await database.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)
       .where(and(eq(agentSettings.organizationId, event.organizationId), eq(agentSettings.businessLineId, context.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
     const [globalAgent] = selectedProfileId || lineAgent ? [] : await database.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)
       .where(and(eq(agentSettings.organizationId, event.organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
-    const agent = context.origin === 'campaign' || operationMode === 'outbound' ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
-    const profileSchedule: AssistantProfileSchedule | null = profileAgent ? { outreachWindowStart: profileAgent.outreachWindowStart, outreachWindowEnd: profileAgent.outreachWindowEnd, outreachTimeZone: profileAgent.outreachTimeZone, outreachAllowSaturday: profileAgent.outreachAllowSaturday, outreachAllowSunday: profileAgent.outreachAllowSunday, outreachRespectHolidayCalendar: profileAgent.outreachRespectHolidayCalendar } : null;
+    const agent = context.origin === 'inbox' ? profileAgent : context.origin === 'campaign' || operationMode === 'outbound' ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
+    const profileSchedule: AssistantProfileSchedule | null = profileAgent && profileAgent.replyContext !== ASSISTANT_REPLY_CONTEXT.inboxSales ? { outreachWindowStart: profileAgent.outreachWindowStart, outreachWindowEnd: profileAgent.outreachWindowEnd, outreachTimeZone: profileAgent.outreachTimeZone, outreachAllowSaturday: profileAgent.outreachAllowSaturday, outreachAllowSunday: profileAgent.outreachAllowSunday, outreachRespectHolidayCalendar: profileAgent.outreachRespectHolidayCalendar } : null;
     let assistantEligible = true;
     if (profileSchedule) {
       const scheduleAt = new Date();
@@ -149,7 +152,7 @@ export class AssistantRuntimeRepository {
     const eventLocalDate = localDateAt(context.timeZone, eventAt);
     const scheduleExceptions = eventLocalDate ? await database.select({ localDate: channelAssistantScheduleExceptions.localDate, assistantEnabled: channelAssistantScheduleExceptions.assistantEnabled, startTime: channelAssistantScheduleExceptions.startTime, endTime: channelAssistantScheduleExceptions.endTime, endDayOffset: channelAssistantScheduleExceptions.endDayOffset }).from(channelAssistantScheduleExceptions)
       .where(and(eq(channelAssistantScheduleExceptions.organizationId, event.organizationId), eq(channelAssistantScheduleExceptions.channelId, event.channelId), gte(channelAssistantScheduleExceptions.localDate, shiftLocalDate(eventLocalDate, -6)), lte(channelAssistantScheduleExceptions.localDate, eventLocalDate))) : [];
-    assistantEligible = assistantEligible && isAssistantAllowedAt({ mode: assistantScheduleMode, timeZone: context.timeZone, businessHours, scheduleExceptions, at: eventAt });
+    if (context.origin !== 'inbox') assistantEligible = assistantEligible && isAssistantAllowedAt({ mode: assistantScheduleMode, timeZone: context.timeZone, businessHours, scheduleExceptions, at: eventAt });
 
     const [latestInbound] = await database.select({ id: messages.id }).from(messages)
       .where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, event.conversationId), eq(messages.direction, 'inbound')))
@@ -182,8 +185,11 @@ export class AssistantRuntimeRepository {
       .where(and(eq(messageAttachments.organizationId, event.organizationId), eq(messageAttachments.messageId, event.messageId), eq(messageAttachments.mediaType, 'audio'))).limit(1) : [];
     const audioTranscript = event.messageType.toLowerCase() === 'audio' ? (await database.select({ transcriptText: messages.transcriptText }).from(messages)
       .where(and(eq(messages.organizationId, event.organizationId), eq(messages.id, event.messageId))).limit(1))[0]?.transcriptText ?? null : null;
+    const inboxSalesContext = context.origin === 'inbox'
+      ? `\n\nInbox sales context\nBusiness line: ${context.businessLineName ?? 'Unknown'}\nBusiness line description: ${context.businessLineDescription?.trim() || 'No description configured.'}\nHelp the SDR explain and sell this business line using only the configured profile, this description, and confirmed conversation facts. Do not invent features, prices, integrations, guarantees, or policies. When information is missing, say it needs confirmation and ask a useful follow-up question.`
+      : '';
     return {
-      event, enabled: agent?.enabled ?? false, model: agent?.model ?? 'claude-haiku-5-5', transcribeAudio: agent?.transcribeAudio ?? false, assistantEligible, systemPrompt: agent?.systemPrompt ?? '', operationMode, assistantScheduleMode, businessHours, hasScheduleException: scheduleExceptions.some((exception) => exception.localDate === eventLocalDate), profileSchedule, timeZone: context.timeZone, automationMode: context.automationMode, ownerUserId: context.ownerUserId,
+      event, enabled: agent?.enabled ?? false, model: agent?.model ?? 'claude-haiku-5-5', transcribeAudio: agent?.transcribeAudio ?? false, assistantEligible, systemPrompt: `${agent?.systemPrompt ?? ''}${inboxSalesContext}`, operationMode, assistantScheduleMode, businessHours, hasScheduleException: scheduleExceptions.some((exception) => exception.localDate === eventLocalDate), profileSchedule, timeZone: context.timeZone, automationMode: context.automationMode, ownerUserId: context.ownerUserId,
       followUpProposal: context.followUpTitle && context.followUpDueAt ? { title: context.followUpTitle, dueAt: context.followUpDueAt.toISOString() } : null, followUpAvailable: Boolean(followUpAssignee),
       recipientPhone: (context.personPhone ?? '').replace(/\D/g, ''), messages: conversationHistory,
       audioAttachment: audioAttachment ?? null,
@@ -303,7 +309,9 @@ export class AssistantRuntimeRepository {
         .limit(1);
       if (!channel?.isActive || (channel.businessLineId && channel.lineStatus !== 'active') || !channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag || channel.provider !== input.context.event.provider) return { skipped: true };
       const outboundMode = channelOperationModeSchema.parse(channel.operationMode) === 'outbound';
-      const selectedProfileId = selectAssistantReplyProfileId({
+      const [inboxSalesProfile] = conversation.origin === 'inbox' && channel.businessLineId ? await transaction.select({ id: assistantProfiles.id }).from(assistantProfiles)
+        .where(and(eq(assistantProfiles.organizationId, conversation.organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId), eq(assistantProfiles.direction, 'inbound'), eq(assistantProfiles.agentType, 'reply'), eq(assistantProfiles.replyContext, ASSISTANT_REPLY_CONTEXT.inboxSales))).limit(1) : [];
+      const selectedProfileId = conversation.origin === 'inbox' ? inboxSalesProfile?.id ?? null : selectAssistantReplyProfileId({
         origin: conversation.origin,
         operationMode: channelOperationModeSchema.parse(channel.operationMode),
         inboundAssistantProfileId: channel.inboundAssistantProfileId,
@@ -311,15 +319,15 @@ export class AssistantRuntimeRepository {
         outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId,
         outboundAssistantProfileId: channel.outboundAssistantProfileId,
       });
-      const [profileAgent] = selectedProfileId ? await transaction.select({ enabled: assistantProfiles.enabled, model: assistantProfiles.model, transcribeAudio: assistantProfiles.transcribeAudio, systemPrompt: assistantProfiles.systemPrompt, updatedByUserId: assistantProfiles.updatedByUserId, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday, outreachRespectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
+      const [profileAgent] = selectedProfileId ? await transaction.select({ enabled: assistantProfiles.enabled, model: assistantProfiles.model, transcribeAudio: assistantProfiles.transcribeAudio, systemPrompt: assistantProfiles.systemPrompt, updatedByUserId: assistantProfiles.updatedByUserId, replyContext: assistantProfiles.replyContext, outreachWindowStart: assistantProfiles.outreachWindowStart, outreachWindowEnd: assistantProfiles.outreachWindowEnd, outreachTimeZone: assistantProfiles.outreachTimeZone, outreachAllowSaturday: assistantProfiles.outreachAllowSaturday, outreachAllowSunday: assistantProfiles.outreachAllowSunday, outreachRespectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
         .where(and(eq(assistantProfiles.id, selectedProfileId), eq(assistantProfiles.organizationId, conversation.organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId ?? ''))).limit(1) : [];
       const [lineAgent] = !selectedProfileId && channel.businessLineId ? await transaction.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)
         .where(and(eq(agentSettings.organizationId, conversation.organizationId), eq(agentSettings.businessLineId, channel.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
       const [globalAgent] = selectedProfileId || lineAgent ? [] : await transaction.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)
         .where(and(eq(agentSettings.organizationId, conversation.organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
-      const agent = conversation.origin === 'campaign' || outboundMode ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
+      const agent = conversation.origin === 'inbox' ? profileAgent : conversation.origin === 'campaign' || outboundMode ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
       if (!agent?.enabled || agent.model !== input.context.model || agent.systemPrompt !== input.context.systemPrompt) return { skipped: true };
-      if (profileAgent) {
+      if (profileAgent && profileAgent.replyContext !== ASSISTANT_REPLY_CONTEXT.inboxSales) {
         const profileSchedule: AssistantProfileSchedule = { outreachWindowStart: profileAgent.outreachWindowStart, outreachWindowEnd: profileAgent.outreachWindowEnd, outreachTimeZone: profileAgent.outreachTimeZone, outreachAllowSaturday: profileAgent.outreachAllowSaturday, outreachAllowSunday: profileAgent.outreachAllowSunday, outreachRespectHolidayCalendar: profileAgent.outreachRespectHolidayCalendar };
         const profileLocalDate = localDateAt(profileSchedule.outreachTimeZone, new Date());
         const profileHoliday = Boolean(profileSchedule.outreachRespectHolidayCalendar && (!profileLocalDate || Boolean((await transaction.select({ id: campaignNationalHolidays.id }).from(campaignNationalHolidays).where(and(eq(campaignNationalHolidays.countryCode, 'BR'), eq(campaignNationalHolidays.date, profileLocalDate))).limit(1))[0] || (await transaction.select({ id: campaignNoSendDates.id }).from(campaignNoSendDates).where(and(eq(campaignNoSendDates.organizationId, conversation.organizationId), eq(campaignNoSendDates.date, profileLocalDate))).limit(1))[0])));

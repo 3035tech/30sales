@@ -12,6 +12,7 @@ import { CHANNEL_PROVIDER, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../c
 import { INBOX_ACTIVE_CONVERSATION_STATUSES } from './inbox.constants';
 import { InboxConversationAccessRepository } from './inbox-conversation-access.repository';
 import { selectAssistantReplyProfileId } from '../agents/assistant-profile-routing';
+import { ASSISTANT_REPLY_CONTEXT } from '../agents/agents.constants';
 import { isBrazilianLandline, normalizeBrazilianMobile } from './phone-utils';
 import { isNull } from 'drizzle-orm';
 
@@ -264,6 +265,12 @@ export class InboxConversationGroupRepository {
       .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
       .where(and(eq(conversations.organizationId, organizationId), eq(conversations.id, conversationId))).limit(1);
     if (!channel || (channel.businessLineId && channel.lineStatus !== 'active')) return false;
+    if (channel.origin === 'inbox') {
+      if (!channel.businessLineId) return false;
+      const [profile] = await database.select({ enabled: assistantProfiles.enabled }).from(assistantProfiles)
+        .where(and(eq(assistantProfiles.organizationId, organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId), eq(assistantProfiles.direction, 'inbound'), eq(assistantProfiles.agentType, 'reply'), eq(assistantProfiles.replyContext, ASSISTANT_REPLY_CONTEXT.inboxSales))).limit(1);
+      return profile?.enabled === true;
+    }
     const selectedProfileId = selectAssistantReplyProfileId({ origin: channel.origin, operationMode: channelOperationModeSchema.parse(channel.operationMode), inboundAssistantProfileId: channel.inboundAssistantProfileId, campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId, outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId, outboundAssistantProfileId: channel.outboundAssistantProfileId });
     if (selectedProfileId) {
       const [profile] = await database.select({ enabled: assistantProfiles.enabled }).from(assistantProfiles)

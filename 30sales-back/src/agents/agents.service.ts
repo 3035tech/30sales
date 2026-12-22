@@ -283,6 +283,7 @@ export class AgentsService {
     if (!profile) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'The active business line was not found in this organization.' });
     if (profile === 'not_found') throw new NotFoundException({ code: 'ASSISTANT_PROFILE_NOT_FOUND', message: 'The assistant profile was not found in this business line.' });
     if (profile === 'context_in_use') throw new ConflictException({ code: 'ASSISTANT_PROFILE_CONTEXT_IN_USE', message: 'Unassign this profile before changing its function or reply context.' });
+    if (profile === 'inbox_sales_profile_exists') throw new ConflictException({ code: 'INBOX_SALES_PROFILE_EXISTS', message: 'This business line already has an Inbox sales profile.' });
     return profile;
   }
 

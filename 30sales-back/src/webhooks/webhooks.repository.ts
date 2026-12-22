@@ -683,10 +683,10 @@ export class WebhooksRepository {
         .leftJoin(leadContacts, and(eq(leadContacts.leadId, leads.id), eq(leadContacts.organizationId, leads.organizationId)))
         .where(and(eq(leads.organizationId, input.organizationId), or(eq(leads.personId, person.id), eq(leadContacts.personId, person.id)))).orderBy(desc(leads.createdAt), desc(leads.id)).limit(1);
 
-      let [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
+      let [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, personId: conversations.personId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
         .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.externalConversationId, input.externalConversationId))).for('update').limit(1);
       if (!conversation) {
-        [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
+        [conversation] = await transaction.select({ id: conversations.id, origin: conversations.origin, opportunityId: conversations.opportunityId, personId: conversations.personId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode }).from(conversations)
           .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, input.provider), eq(conversations.channelId, input.channelId), or(eq(conversations.personId, person.id), sql`regexp_replace(coalesce(${conversations.providerRecipientId}, ''), '[^0-9]', '', 'g') = regexp_replace(${input.providerRecipientId}, '[^0-9]', '', 'g')`), inArray(conversations.status, INBOX_ACTIVE_CONVERSATION_STATUSES)))
           .orderBy(desc(conversations.lastMessageAt), desc(conversations.createdAt)).for('update').limit(1);
       }
@@ -696,6 +696,11 @@ export class WebhooksRepository {
         const [createdConversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: input.provider, externalConversationId: input.externalConversationId, channelId: input.channelId, accountId: lead?.accountId ?? null, personId: person.id, opportunityId: lead?.opportunityId ?? null, status: 'open', ownerUserId: null, automationMode: 'paused', lastMessageAt: input.occurredAt }).returning({ id: conversations.id, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode });
         conversationId = createdConversation.id;
         opportunityId = lead?.opportunityId ?? null;
+      }
+      if (conversation && !conversation.personId) {
+        await transaction.update(conversations).set({ personId: person.id, updatedAt: input.occurredAt })
+          .where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, input.organizationId), isNull(conversations.personId)));
+        conversation = { ...conversation, personId: person.id };
       }
       if (conversation?.automationMode === 'assistant' && !conversation.ownerUserId) {
         await transaction.update(conversations).set({ automationMode: 'paused', updatedAt: input.occurredAt })

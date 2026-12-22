@@ -560,7 +560,7 @@ export const assistantProfiles = pgTable('assistant_profiles', {
   check('assistant_profiles_direction_check', sql`${table.direction} in ('inbound', 'outbound')`),
   check('assistant_profiles_agent_type_check', sql`${table.agentType} is null or ${table.agentType} in ('first_contact', 'follow_up', 'reply')`),
   check('assistant_profiles_outreach_mode_check', sql`${table.outreachMode} in ('campaign', 'random')`),
-  check('assistant_profiles_reply_context_check', sql`${table.replyContext} in ('inbound', 'prospecting', 'campaign')`),
+  check('assistant_profiles_reply_context_check', sql`${table.replyContext} in ('inbound', 'prospecting', 'campaign', 'inbox_sales')`),
   check('assistant_profiles_name_check', sql`length(trim(${table.name})) between 2 and 120`),
   check('assistant_profiles_model_check', sql`${table.model} in ('claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5')`),
   check('assistant_profiles_prompt_length_check', sql`length(${table.systemPrompt}) <= 100000`),
@@ -570,6 +570,7 @@ export const assistantProfiles = pgTable('assistant_profiles', {
   unique('assistant_profiles_id_tenant_line_unique').on(table.id, table.organizationId, table.businessLineId),
   foreignKey({ name: 'assistant_profiles_business_line_tenant_fk', columns: [table.organizationId, table.businessLineId], foreignColumns: [businessLines.organizationId, businessLines.id] }).onDelete('cascade'),
   uniqueIndex('assistant_profiles_line_direction_name_unique').on(table.organizationId, table.businessLineId, table.direction, sql`lower(${table.name})`),
+  uniqueIndex('assistant_profiles_inbox_sales_line_unique').on(table.organizationId, table.businessLineId).where(sql`${table.direction} = 'inbound' and ${table.replyContext} = 'inbox_sales'`),
   index('assistant_profiles_line_direction_enabled_idx').on(table.organizationId, table.businessLineId, table.direction, table.enabled),
 ]);
 

@@ -96,9 +96,9 @@ export class AgentsRepository {
         .orderBy(messagingChannels.id).for('update') : [];
       if (input.profileId) {
         for (const channel of assignedChannels) {
-          const replyContextMatches = (channel.inboundId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.reply && input.input.replyContext === 'inbound')
-            && (channel.prospectingId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.reply && input.input.replyContext === 'prospecting')
-            && (channel.campaignId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.reply && input.input.replyContext === 'campaign')
+          const replyContextMatches = (channel.inboundId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.reply)
+            && (channel.prospectingId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.reply)
+            && (channel.campaignId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.reply)
             && (channel.outboundId !== input.profileId || agentType === ASSISTANT_AGENT_TYPE.firstContact && input.input.direction === 'outbound');
           if (!replyContextMatches) return 'context_in_use';
         }

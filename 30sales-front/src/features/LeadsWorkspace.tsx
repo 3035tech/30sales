@@ -252,7 +252,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
       const outboundProfiles = profileResult.filter((profile) => profile.direction === 'outbound' && profile.agentType === 'first_contact' && profile.enabled)
       const available = channels.filter((channel) => channel.businessLineId === lead.businessLineId && channel.provider === 'evolution' && channel.isActive && channel.isConfigured && ['outbound', 'hybrid'].includes(channel.operationMode) && channel.connectionStatus !== 'connecting' && channel.connectionStatus !== 'disconnected')
       if (!available.length) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationNoChannels')); return }
-      const channel = available[0]
+      const channel = available.find((c) => c.activityOwnerUserId === currentUserId) ?? available[0]
       const usableContacts = contacts.filter((contact) => { const digits = contact.phone?.replace(/\D/g, '') ?? ''; return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' && !isBrazilianLandline(digits) })
       let selectedContact: LeadContactDto | undefined
       if (displayPhone) { const displayDigits = displayPhone.replace(/\D/g, ''); selectedContact = usableContacts.find((c) => c.phone?.replace(/\D/g, '') === displayDigits) }

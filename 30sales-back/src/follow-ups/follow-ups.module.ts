@@ -11,5 +11,6 @@ import { InboxModule } from '../inbox/inbox.module';
   imports: [ChannelsModule, InboxModule],
   controllers: [FollowUpsController],
   providers: [FollowUpsService, FollowUpsRepository, FollowUpWorker, FollowUpMessageGeneratorService],
+  exports: [FollowUpMessageGeneratorService],
 })
 export class FollowUpsModule {}

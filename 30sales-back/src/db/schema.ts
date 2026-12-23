@@ -306,6 +306,7 @@ export const tasks = pgTable('tasks', {
   completedAt: timestamp('completed_at', { withTimezone: true }),
   completionResult: text('completion_result'),
   completionNote: text('completion_note'),
+  autoDispatch: boolean('auto_dispatch').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [

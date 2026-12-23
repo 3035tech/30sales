@@ -8,6 +8,7 @@ type GenerateInput = {
   contactName: string | null;
   accountName: string | null;
   recentMessages: Message[];
+  followUpReason?: string | null;
 };
 
 @Injectable()
@@ -61,14 +62,16 @@ export class FollowUpMessageGeneratorService {
   private buildSystemPrompt(input: GenerateInput): string {
     const name = input.contactName ?? input.contactFirstName;
     const company = input.accountName ?? 'a empresa';
+    const reasonLine = input.followUpReason ? `\n- Motivo deste contato (combinado anteriormente): ${input.followUpReason}` : '';
     return `Você é um assistente de vendas especializado em follow-up. Sua tarefa é redigir uma mensagem de follow-up personalizada e natural para o WhatsApp.
 
 Contexto do contato:
 - Nome: ${name}
-- Empresa: ${company}
+- Empresa: ${company}${reasonLine}
 
 Diretrizes:
 - Escreva em primeira pessoa, de forma natural e conversacional para WhatsApp
+- Se houver um motivo combinado, faça referência a ele de forma natural (ex: "conforme combinado", "como você mencionou")
 - Use o histórico da conversa para personalizar a mensagem — referencie pontos específicos discutidos
 - Não seja genérico; a mensagem deve soar como um acompanhamento genuíno
 - Seja conciso (2–4 frases no máximo)

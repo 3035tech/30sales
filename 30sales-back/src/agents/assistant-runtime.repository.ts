@@ -189,7 +189,7 @@ export class AssistantRuntimeRepository {
       ? `\n\nInbox sales context\nBusiness line: ${context.businessLineName ?? 'Unknown'}\nBusiness line description: ${context.businessLineDescription?.trim() || 'No description configured.'}\nHelp the SDR explain and sell this business line using only the configured profile, this description, and confirmed conversation facts. Do not invent features, prices, integrations, guarantees, or policies. When information is missing, say it needs confirmation and ask a useful follow-up question.`
       : '';
     return {
-      event, enabled: agent?.enabled ?? false, model: agent?.model ?? 'claude-haiku-5-5', transcribeAudio: agent?.transcribeAudio ?? false, assistantEligible, systemPrompt: `${agent?.systemPrompt ?? ''}${inboxSalesContext}`, operationMode, assistantScheduleMode, businessHours, hasScheduleException: scheduleExceptions.some((exception) => exception.localDate === eventLocalDate), profileSchedule, timeZone: context.timeZone, automationMode: context.automationMode, ownerUserId: context.ownerUserId,
+      event, enabled: agent?.enabled ?? false, model: agent?.model ?? 'claude-haiku-5-5', transcribeAudio: agent?.transcribeAudio ?? false, assistantEligible, systemPrompt: `${agent?.systemPrompt ?? ''}${inboxSalesContext}${eventLocalDate ? `\n\nCurrent date: ${eventLocalDate}.` : ''}`, operationMode, assistantScheduleMode, businessHours, hasScheduleException: scheduleExceptions.some((exception) => exception.localDate === eventLocalDate), profileSchedule, timeZone: context.timeZone, automationMode: context.automationMode, ownerUserId: context.ownerUserId,
       followUpProposal: context.followUpTitle && context.followUpDueAt ? { title: context.followUpTitle, dueAt: context.followUpDueAt.toISOString() } : null, followUpAvailable: Boolean(followUpAssignee),
       recipientPhone: (context.personPhone ?? '').replace(/\D/g, ''), messages: conversationHistory,
       audioAttachment: audioAttachment ?? null,
@@ -206,7 +206,10 @@ export class AssistantRuntimeRepository {
       if (conversation.automationMode === 'paused') {
         const [channel] = await transaction.select({ operationMode: messagingChannels.operationMode }).from(messagingChannels)
           .where(and(eq(messagingChannels.id, event.channelId), eq(messagingChannels.organizationId, event.organizationId))).limit(1);
-        if (conversation.origin !== 'campaign' && channel?.operationMode !== 'outbound') return false;
+        const outboundConversation = conversation.origin === 'campaign'
+          || conversation.origin === 'prospecting' && channel?.operationMode !== 'inbound'
+          || channel?.operationMode === 'outbound';
+        if (!outboundConversation) return false;
         const [manualPause] = await transaction.select({ id: auditEvents.id }).from(auditEvents)
           .where(and(
             eq(auditEvents.organizationId, event.organizationId),
@@ -279,7 +282,8 @@ export class AssistantRuntimeRepository {
         .where(and(eq(authMember.organizationId, event.organizationId), eq(authMember.userId, assigneeUserId), eq(businessLineMembers.businessLineId, conversation.businessLineId), eq(businessLines.status, 'active'))).limit(1);
       if (!lineMember) return false;
       const now = new Date();
-      const [task] = await transaction.insert(tasks).values({ organizationId: event.organizationId, leadId: lead.id, sourceConversationId: conversation.id, conversationSummary: input.result.summary, type: 'follow_up', createdByUserId: assigneeUserId, assignedToUserId: assigneeUserId, title: conversation.pendingTitle, dueAt }).returning({ id: tasks.id });
+      const [task] = await transaction.insert(tasks).values({ organizationId: event.organizationId, leadId: lead.id, sourceConversationId: conversation.id, conversationSummary: input.result.summary, type: 'follow_up', autoDispatch: true, createdByUserId: assigneeUserId, assignedToUserId: assigneeUserId, title: conversation.pendingTitle, dueAt }).returning({ id: tasks.id });
+      await transaction.insert(outboxEvents).values({ organizationId: event.organizationId, eventType: 'agent.follow_up_dispatch', aggregateType: 'task', aggregateId: task.id, idempotencyKey: `agent-follow-up-dispatch:${task.id}`, payload: { taskId: task.id, conversationId: conversation.id, taskTitle: conversation.pendingTitle }, availableAt: dueAt }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
       await transaction.update(leads).set({ nextActionAt: sql`least(coalesce(${leads.nextActionAt}, ${dueAt}), ${dueAt})`, updatedAt: now }).where(and(eq(leads.id, lead.id), eq(leads.organizationId, event.organizationId)));
       await transaction.update(conversations).set({ assistantFollowUpTitle: null, assistantFollowUpDueAt: null, updatedAt: now }).where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, event.organizationId)));
       await transaction.insert(auditEvents).values({ organizationId: event.organizationId, actorType: 'system', action: 'task.created', entityType: 'task', entityId: task.id, afterState: { leadId: lead.id, conversationId: conversation.id, source: 'assistant_confirmed_follow_up', confirmedByMessageId: event.messageId, dueAt: dueAt.toISOString() } });

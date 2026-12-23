@@ -1,9 +1,10 @@
-export const ASSISTANT_MESSAGE_TEMPLATE_VARIABLES = ['first_name', 'company_name', 'business_line'] as const;
+export const ASSISTANT_MESSAGE_TEMPLATE_VARIABLES = ['first_name', 'company_name', 'business_line', 'sender_name'] as const;
 
 export type AssistantMessageTemplateContext = {
   firstName: string | null;
   companyName: string;
   businessLine: string;
+  senderName: string | null;
 };
 
 export function invalidAssistantMessageTemplateVariables(template: string): string[] {
@@ -21,12 +22,14 @@ export function renderAssistantMessageTemplate(template: string, context: Assist
     first_name: context.firstName?.trim().split(/\s+/)[0] ?? '',
     company_name: context.companyName.trim(),
     business_line: context.businessLine.trim(),
+    sender_name: context.senderName?.trim().split(/\s+/)[0] ?? '',
   };
   const rendered = template.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_token, variable: string) => {
     switch (variable) {
       case 'first_name': return values.first_name;
       case 'company_name': return values.company_name;
       case 'business_line': return values.business_line;
+      case 'sender_name': return values.sender_name;
       default: return '';
     }
   });

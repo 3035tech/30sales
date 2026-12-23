@@ -35,10 +35,11 @@ function WhatsAppMark({ size = 17 }: { size?: number }) {
 const statusOrder: LeadStatus[] = ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']
 const sourceOrder: NonNullable<CreateLeadInput['source']>[] = [...LEAD_SOURCE_VALUES]
 const qualificationSuggestionKey = (suggestion: QualificationSuggestionDto) => `${suggestion.factKey}:${suggestion.sourceMessageId}:${suggestion.evidence}`
-const renderFirstContactMessage = (template: string, lead: LeadDto, businessLine: string, contactName = lead.contactName) => template
+const renderFirstContactMessage = (template: string, lead: LeadDto, businessLine: string, contactName = lead.contactName, senderName = '') => template
   .replace(/\{\{\s*first_name\s*\}\}/g, contactName?.trim().split(/\s+/)[0] ?? '')
   .replace(/\{\{\s*company_name\s*\}\}/g, lead.accountName.trim())
   .replace(/\{\{\s*business_line\s*\}\}/g, businessLine.trim())
+  .replace(/\{\{\s*sender_name\s*\}\}/g, senderName.trim().split(/\s+/)[0] ?? '')
   .replace(/\s+/g, ' ').replace(/\s+([,.!?;:])/g, '$1').trim()
 type SortDirection = 'asc' | 'desc'
 type OutreachDecision = (typeof CONTACT_OUTREACH_DECISION)[keyof typeof CONTACT_OUTREACH_DECISION]
@@ -53,7 +54,7 @@ const readinessActionForBlocker = (blocker: SdrReadinessDto['blockers'][number])
   return null
 }
 
-export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbox, onOpenInbox, isPlatformAdmin = false, businessLines: businessLinesProp }: { initialSearch?: string; currentUserId?: string; onSearchInbox: (search: string) => void; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean; businessLines?: BusinessLineDto[] }) {
+export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserName = '', onSearchInbox, onOpenInbox, isPlatformAdmin = false, businessLines: businessLinesProp }: { initialSearch?: string; currentUserId?: string; currentUserName?: string; onSearchInbox: (search: string) => void; onOpenInbox: (conversationId: string) => void; isPlatformAdmin?: boolean; businessLines?: BusinessLineDto[] }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const contactsRequestId = useRef(0)
@@ -270,7 +271,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       const selectedTemplate = variants[variantIndex] ?? ''
       const needsPreparedCompanyName = lead.accountName.length > 50 && outboundProfiles.some((item) => item.firstContactMessageVariants.some((template) => template.includes('{{company_name}}')))
       const preparedName = needsPreparedCompanyName ? await api.leads.prepareOutreachCompanyName(lead.id).then((result) => result.shortName) : lead.accountName
-      const message = renderFirstContactMessage(selectedTemplate, { ...lead, accountName: preparedName }, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', selectedContact.name ?? lead.contactName)
+      const message = renderFirstContactMessage(selectedTemplate, { ...lead, accountName: preparedName }, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', selectedContact.name ?? lead.contactName, currentUserName)
       if (!message.trim()) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationNoTemplate')); return }
       await sendFirstMessage({ ...lead, accountName: preparedName }, selectedContact.id, channel.id, message, crypto.randomUUID(), false)
     } catch {
@@ -364,7 +365,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       const template = variants.length ? variants[startConversationVariantIndex % variants.length] ?? '' : ''
       setStartConversationHasTemplate(Boolean(template.trim()))
       const selectedContact = startConversationContacts.find((contact) => contact.id === startConversationContactId)
-      setStartConversationMessage(renderFirstContactMessage(template, { ...startConversationLead, accountName: startConversationCompanyName || startConversationLead.accountName }, channel?.businessLineName ?? businessLines.find((line) => line.id === startConversationLead.businessLineId)?.name ?? '', selectedContact?.name ?? (startConversationContactId === 'company-phone' ? startConversationCompanyContactName : startConversationLead.contactName)))
+      setStartConversationMessage(renderFirstContactMessage(template, { ...startConversationLead, accountName: startConversationCompanyName || startConversationLead.accountName }, channel?.businessLineName ?? businessLines.find((line) => line.id === startConversationLead.businessLineId)?.name ?? '', selectedContact?.name ?? (startConversationContactId === 'company-phone' ? startConversationCompanyContactName : startConversationLead.contactName), currentUserName))
     }
   }
   const changeStartConversationContact = (leadContactId: string) => {
@@ -377,7 +378,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, onSearchInbo
       const variants = profile?.firstContactMessageVariants ?? []
       const template = variants.length ? variants[startConversationVariantIndex % variants.length] ?? '' : ''
       setStartConversationHasTemplate(Boolean(template.trim()))
-      setStartConversationMessage(renderFirstContactMessage(template, { ...startConversationLead, accountName: startConversationCompanyName || startConversationLead.accountName }, channel?.businessLineName ?? businessLines.find((line) => line.id === startConversationLead.businessLineId)?.name ?? '', contact?.name ?? (leadContactId === 'company-phone' ? startConversationCompanyContactName : startConversationLead.contactName)))
+      setStartConversationMessage(renderFirstContactMessage(template, { ...startConversationLead, accountName: startConversationCompanyName || startConversationLead.accountName }, channel?.businessLineName ?? businessLines.find((line) => line.id === startConversationLead.businessLineId)?.name ?? '', contact?.name ?? (leadContactId === 'company-phone' ? startConversationCompanyContactName : startConversationLead.contactName), currentUserName))
     }
   }
   const selectedStartConversationPhone = startConversationContactId === 'company-phone' ? startConversationCompanyPhone : startConversationContacts.find((contact) => contact.id === startConversationContactId)?.phone ?? ''

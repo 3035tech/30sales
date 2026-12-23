@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, count, desc, eq, exists, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { accounts, assistantProfiles, auditEvents, businessLineMembers, businessLines, campaignDraftAudiences, campaignDrafts, campaignNationalHolidays, campaignNoSendDates, channelBusinessHours, conversations, leadContacts, leadStatusHistory, leads, messages, messagingChannels, outboxEvents, people } from '../db/schema';
-import { member as authMember } from '../db/auth-schema';
+import { member as authMember, user as authUser } from '../db/auth-schema';
 import { AUDIT_ACTOR_TYPE, hasOrganizationRole, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 import { CONTACT_OUTREACH_DECISION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES } from './constants';
 import { CAMPAIGN_DRAFT_STATUS, CAMPAIGN_OUTBOX_STATUS } from '../campaigns/campaigns.constants';
@@ -119,8 +119,8 @@ export class RandomProspectingRepository {
 
   async enqueueNext(): Promise<RandomOutreachEnqueueResult> {
     return database.transaction(async (transaction): Promise<RandomOutreachEnqueueResult> => {
-      const [profile] = await transaction.select({ id: assistantProfiles.id, organizationId: assistantProfiles.organizationId, businessLineId: assistantProfiles.businessLineId, updatedByUserId: assistantProfiles.updatedByUserId, variants: assistantProfiles.firstContactMessageVariants, windowStart: assistantProfiles.outreachWindowStart, windowEnd: assistantProfiles.outreachWindowEnd, timeZone: assistantProfiles.outreachTimeZone, dailyLimit: assistantProfiles.outreachDailyFirstContactLimit, allowSaturday: assistantProfiles.outreachAllowSaturday, allowSunday: assistantProfiles.outreachAllowSunday, respectHolidays: assistantProfiles.outreachRespectHolidayCalendar })
-        .from(assistantProfiles).where(and(eq(assistantProfiles.enabled, true), eq(assistantProfiles.direction, 'outbound'), or(eq(assistantProfiles.agentType, 'first_contact'), isNull(assistantProfiles.agentType)), eq(assistantProfiles.outreachMode, 'random'), sql`cardinality(${assistantProfiles.firstContactMessageVariants}) > 0`)).orderBy(assistantProfiles.updatedAt).for('update', { skipLocked: true }).limit(1);
+      const [profile] = await transaction.select({ id: assistantProfiles.id, organizationId: assistantProfiles.organizationId, businessLineId: assistantProfiles.businessLineId, updatedByUserId: assistantProfiles.updatedByUserId, senderName: authUser.name, variants: assistantProfiles.firstContactMessageVariants, windowStart: assistantProfiles.outreachWindowStart, windowEnd: assistantProfiles.outreachWindowEnd, timeZone: assistantProfiles.outreachTimeZone, dailyLimit: assistantProfiles.outreachDailyFirstContactLimit, allowSaturday: assistantProfiles.outreachAllowSaturday, allowSunday: assistantProfiles.outreachAllowSunday, respectHolidays: assistantProfiles.outreachRespectHolidayCalendar })
+        .from(assistantProfiles).leftJoin(authUser, eq(authUser.id, assistantProfiles.updatedByUserId)).where(and(eq(assistantProfiles.enabled, true), eq(assistantProfiles.direction, 'outbound'), or(eq(assistantProfiles.agentType, 'first_contact'), isNull(assistantProfiles.agentType)), eq(assistantProfiles.outreachMode, 'random'), sql`cardinality(${assistantProfiles.firstContactMessageVariants}) > 0`)).orderBy(assistantProfiles.updatedAt).for('update', { skipLocked: true }).limit(1);
       if (!profile) return { outcome: 'profile_unavailable' };
       if (!profile.updatedByUserId) return { outcome: 'profile_owner_missing', organizationId: profile.organizationId, assistantProfileId: profile.id };
       const [channel] = await transaction.select({ id: messagingChannels.id, phoneNumber: messagingChannels.phoneNumber, displayName: messagingChannels.displayName, provider: messagingChannels.provider, businessLineId: messagingChannels.businessLineId, isActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, dailyMessageLimit: messagingChannels.dailyMessageLimit, dailyLimitTimeZone: messagingChannels.dailyLimitTimeZone })
@@ -180,7 +180,7 @@ export class RandomProspectingRepository {
       if (!candidate) return { outcome: 'no_eligible_lead', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, localDate: sendDate, localTime: local.time, timeZone: profile.timeZone };
       if (!validPhone(candidate.phone)) return { outcome: 'invalid_phone', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, leadId: candidate.leadId, localDate: sendDate, timeZone: profile.timeZone };
       const template = profile.variants[Math.floor(Math.random() * profile.variants.length)];
-      const bodyText = renderAssistantMessageTemplate(template, { firstName: candidate.personName ?? candidate.accountName, companyName: candidate.accountName, businessLine: candidate.businessLineName }).trim();
+      const bodyText = renderAssistantMessageTemplate(template, { firstName: candidate.personName ?? candidate.accountName, companyName: candidate.accountName, businessLine: candidate.businessLineName, senderName: profile.senderName }).trim();
       if (!bodyText) return { outcome: 'empty_message_template', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, leadId: candidate.leadId, localDate: sendDate, timeZone: profile.timeZone };
       const recipientPhone = candidate.phone;
       const idempotencyKey = `${EVENT_PREFIX}${profile.id}:${candidate.leadId}`;

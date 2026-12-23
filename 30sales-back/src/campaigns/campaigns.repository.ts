@@ -415,7 +415,6 @@ export class CampaignsRepository {
         .where(and(eq(agentSettings.organizationId, input.organizationId), eq(agentSettings.agentKey, SDR_AGENT_KEY), draft.businessLineId ? or(eq(agentSettings.businessLineId, draft.businessLineId), isNull(agentSettings.businessLineId)) : isNull(agentSettings.businessLineId)))
         .orderBy(desc(sql`(${agentSettings.businessLineId} is not null)`)).limit(1);
       const profileIds = channels.flatMap((channel) => channel.outboundAssistantProfileId ? [channel.outboundAssistantProfileId] : []);
-      const [actorUser] = await transaction.select({ name: authUser.name }).from(authUser).where(eq(authUser.id, input.actorUserId)).limit(1);
       const readyProfiles = profileIds.length ? await transaction.select({ id: assistantProfiles.id, variants: assistantProfiles.firstContactMessageVariants, updatedAt: assistantProfiles.updatedAt, windowStart: assistantProfiles.outreachWindowStart, windowEnd: assistantProfiles.outreachWindowEnd, timeZone: assistantProfiles.outreachTimeZone, dailyLimit: assistantProfiles.outreachDailyFirstContactLimit, allowSaturday: assistantProfiles.outreachAllowSaturday, allowSunday: assistantProfiles.outreachAllowSunday, respectHolidayCalendar: assistantProfiles.outreachRespectHolidayCalendar }).from(assistantProfiles)
         .where(and(eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, draft.businessLineId), eq(assistantProfiles.direction, 'outbound'), or(eq(assistantProfiles.agentType, CAMPAIGN_REQUIRED_AGENT_TYPE), isNull(assistantProfiles.agentType)), eq(assistantProfiles.enabled, true), inArray(assistantProfiles.id, profileIds))).orderBy(assistantProfiles.id).for('update') : [];
       const readyProfileIds = new Set(readyProfiles.map((profile) => profile.id));
@@ -508,7 +507,7 @@ export class CampaignsRepository {
           && candidate.accountName.includes(preparedCompanyName.shortName)
           ? preparedCompanyName.shortName
           : candidate.accountName;
-        const context = { firstName: candidate.personName, companyName, businessLine: draft.businessLineName ?? '', senderName: actorUser?.name ?? null };
+        const context = { firstName: candidate.personName, companyName, businessLine: draft.businessLineName ?? '', senderName: null };
         const selectedTemplate = variantIndex !== null && variants[variantIndex] ? variants[variantIndex] : draft.openingMessage;
         const bodyText = renderAssistantMessageTemplate(selectedTemplate, context) || renderAssistantMessageTemplate(draft.openingMessage, context);
         if (!bodyText || bodyText.length > CAMPAIGN_DRAFT_LIMITS.openingMessage) return 'ineligible';

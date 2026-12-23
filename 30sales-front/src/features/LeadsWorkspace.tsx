@@ -42,8 +42,8 @@ const renderFirstContactMessage = (template: string, lead: LeadDto, businessLine
   .replace(/\{\{\s*sender_name\s*\}\}/g, senderName.trim().split(/\s+/)[0] ?? '')
   .replace(/\s+/g, ' ').replace(/\s+([,.!?;:])/g, '$1').trim()
 const MANUAL_FIRST_CONTACT_TEMPLATES = [
-  'Olá {{first_name}}! Tudo bem? Sou {{sender_name}} da {{business_line}} e gostaria de entender se faz sentido conversarmos sobre como podemos ajudar a {{company_name}}. Podemos falar alguns minutinhos?',
-  'Oi {{first_name}}, tudo bom? Me chamo {{sender_name}} e trabalho com {{business_line}}. Vi que você está em {{company_name}} e queria trocar uma ideia rápida. Faz sentido?',
+  'Olá! Sou {{sender_name}}, do {{business_line}}. Queria conversar sobre cobrança de mensalidades pelo WhatsApp na {{company_name}}. Com quem posso falar sobre isso?',
+  'Olá! Sou {{sender_name}}, do {{business_line}}. Quem cuida das cobranças de mensalidades na {{company_name}}, por gentileza?',
 ]
 type SortDirection = 'asc' | 'desc'
 type OutreachDecision = (typeof CONTACT_OUTREACH_DECISION)[keyof typeof CONTACT_OUTREACH_DECISION]

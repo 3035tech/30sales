@@ -15,7 +15,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import { formatOperationDateTime } from '../lib/dateTime'
 import { CHANNEL_PROVIDER, CHANNEL_WEBHOOK_EVENT, CHANNEL_WEBHOOK_EVENT_RETRY_ERROR, EVOLUTION_WEBHOOK_CONFIGURATION_STATUS } from '../lib/channelConstants'
-import { ApiError, api, CHANNEL_CONNECTION_STATUS, CHANNEL_WEBHOOK_EVENT_FAMILIES, CHANNEL_WEBHOOK_EVENT_STATUS, type ChannelDto, type ChannelHealthCheckDto, type ChannelMonitoringCheckDto, type ChannelWebhookEventFamily, type ChannelWebhookEventStatus, type ChannelWebhookEventsPageDto, type CreateChannelInput, type EvolutionInstanceListDto } from '../lib/api'
+import { ApiError, api, CHANNEL_CONNECTION_STATUS, CHANNEL_WEBHOOK_EVENT_FAMILIES, CHANNEL_WEBHOOK_EVENT_STATUS, type ChannelDto, type ChannelHealthCheckDto, type ChannelMonitoringCheckDto, type ChannelWebhookEventFamily, type ChannelWebhookEventStatus, type ChannelWebhookEventsPageDto, type CreateChannelInput, type EvolutionInstanceListDto, type TeamMemberDto } from '../lib/api'
 import './ChannelsWorkspace.css'
 
 type SortKey = 'displayName' | 'businessLine' | 'provider' | 'phoneNumber' | 'status' | 'dailyMessageCount'
@@ -58,7 +58,7 @@ function toMonitoringConnectionStatus(liveStatus: ChannelMonitoringCheckDto['dat
     : CHANNEL_CONNECTION_STATUS.unknown
 }
 
-export function ChannelsWorkspace() {
+export function ChannelsWorkspace({ organizationId }: { organizationId: string }) {
   const { t, i18n } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const businessLineId = searchParams.get('businessLineId') ?? undefined
@@ -90,6 +90,8 @@ export function ChannelsWorkspace() {
   const [responseSlaOverdueMinutes, setResponseSlaOverdueMinutes] = useState(30)
   const [policyHours, setPolicyHours] = useState<EditableBusinessHour[]>([])
   const [policyAllDay, setPolicyAllDay] = useState(true)
+  const [policyOwnerUserId, setPolicyOwnerUserId] = useState<string | null>(null)
+  const [policyMembers, setPolicyMembers] = useState<TeamMemberDto[]>([])
   const [savingPolicy, setSavingPolicy] = useState(false)
   const [scheduleExceptionChannel, setScheduleExceptionChannel] = useState<ChannelDto | null>(null)
   const [exceptionFromDate, setExceptionFromDate] = useState('')
@@ -309,6 +311,10 @@ export function ChannelsWorkspace() {
     setResponseSlaAttentionMinutes(channel.responseSlaAttentionMinutes); setResponseSlaOverdueMinutes(channel.responseSlaOverdueMinutes)
     setPolicyAllDay(channel.businessHours.length === 0)
     setPolicyHours(WEEKDAYS.map((dayOfWeek) => { const saved = channel.businessHours.find((window) => window.dayOfWeek === dayOfWeek); return { dayOfWeek, enabled: Boolean(saved), startTime: saved?.startTime ?? '09:00', endTime: saved?.endTime ?? '18:00' } }))
+    setPolicyOwnerUserId(channel.activityOwnerUserId)
+    if (organizationId) {
+      api.team.listMembers(organizationId).then((result) => { if (result.data) setPolicyMembers(result.data) }).catch(() => {})
+    }
   }
   const openScheduleExceptions = (channel: ChannelDto) => {
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: channel.dailyLimitTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
@@ -351,7 +357,7 @@ export function ChannelsWorkspace() {
       const businessHours = policyAllDay ? [] : policyHours.filter((window) => window.enabled).map(({ dayOfWeek, startTime, endTime }) => ({ dayOfWeek, startTime, endTime }))
       if (!policyAllDay && businessHours.length === 0) { setError(t('channels.businessHoursRequired')); return }
       if (!Number.isInteger(responseSlaAttentionMinutes) || !Number.isInteger(responseSlaOverdueMinutes) || responseSlaAttentionMinutes < 1 || responseSlaAttentionMinutes > 1440 || responseSlaOverdueMinutes < 2 || responseSlaOverdueMinutes > 2880 || responseSlaOverdueMinutes <= responseSlaAttentionMinutes) { setError(t('channels.responseSlaInvalid')); return }
-      await api.channels.update(policyChannel.id, { operationMode: policyMode, assistantScheduleMode, dailyLimitTimeZone: policyTimeZone, businessHours, responseSlaAttentionMinutes, responseSlaOverdueMinutes })
+      await api.channels.update(policyChannel.id, { operationMode: policyMode, assistantScheduleMode, dailyLimitTimeZone: policyTimeZone, businessHours, responseSlaAttentionMinutes, responseSlaOverdueMinutes, activityOwnerUserId: policyOwnerUserId ?? null })
       setPolicyChannel(null); setRefresh((version) => version + 1)
     } catch { setError(t('channels.policySaveFailed')) }
     finally { setSavingPolicy(false) }
@@ -636,6 +642,7 @@ export function ChannelsWorkspace() {
         <fieldset className="channel-response-sla-fields"><legend>{t('channels.responseSlaTitle')}</legend><p className="channel-policy-hint">{t('channels.responseSlaHint')}</p><label>{t('channels.responseSlaAttention')}<TextField inputMode="numeric" pattern="[0-9]*" maxLength={4} value={responseSlaAttentionMinutes} onChange={(event) => setResponseSlaAttentionMinutes(Number(event.target.value))} required /></label><label>{t('channels.responseSlaOverdue')}<TextField inputMode="numeric" pattern="[0-9]*" maxLength={4} value={responseSlaOverdueMinutes} onChange={(event) => setResponseSlaOverdueMinutes(Number(event.target.value))} required /></label></fieldset>
         <label><CheckboxField checked={policyAllDay} onChange={(event) => { const allDay = event.target.checked; setPolicyAllDay(allDay); if (!allDay && policyHours.every((window) => !window.enabled)) setPolicyHours((hours) => hours.map((window) => ({ ...window, enabled: window.dayOfWeek >= 1 && window.dayOfWeek <= 5 }))) }} />{t(policyMode === 'outbound' ? 'channels.outboundAllDay' : 'channels.businessHoursAllDay')}</label>
         {!policyAllDay && <fieldset><legend>{t(policyMode === 'outbound' ? 'channels.outboundWindow' : 'channels.businessHours')}</legend>{policyHours.map((window) => <div className="channel-hours-row" key={window.dayOfWeek}><label><CheckboxField checked={window.enabled} onChange={(event) => setPolicyHours((hours) => hours.map((item) => item.dayOfWeek === window.dayOfWeek ? { ...item, enabled: event.target.checked } : item))} />{t(`channels.weekdays.${window.dayOfWeek}`)}</label><TextField type="time" aria-label={t('channels.businessHoursStart', { day: t(`channels.weekdays.${window.dayOfWeek}`) })} value={window.startTime} disabled={!window.enabled} onChange={(event) => setPolicyHours((hours) => hours.map((item) => item.dayOfWeek === window.dayOfWeek ? { ...item, startTime: event.target.value } : item))} /><TextField type="time" aria-label={t('channels.businessHoursEnd', { day: t(`channels.weekdays.${window.dayOfWeek}`) })} value={window.endTime} disabled={!window.enabled} onChange={(event) => setPolicyHours((hours) => hours.map((item) => item.dayOfWeek === window.dayOfWeek ? { ...item, endTime: event.target.value } : item))} /></div>)}</fieldset>}
+        <label>{t('channels.policyOwner')}<SelectField value={policyOwnerUserId ?? ''} onChange={(event) => setPolicyOwnerUserId(event.target.value || null)}><option value="">{t('channels.policyOwnerNone')}</option>{policyMembers.map((member) => <option key={member.user.id} value={member.user.id}>{member.user.name}</option>)}</SelectField></label>
         <Button type="submit" variant="primary" disabled={savingPolicy}>{savingPolicy ? t('common.saving') : t('channels.savePolicy')}</Button>
       </form>
     </Modal>

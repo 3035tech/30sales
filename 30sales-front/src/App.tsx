@@ -411,7 +411,7 @@ export default function App() {
           : page === 'businessLines' && current?.activeOrganizationId ? <BusinessLinesWorkspace organizationId={current.activeOrganizationId} />
           : page === 'followUpSequences' ? <FollowUpSequencesWorkspace />
           : page === 'closerQueue' ? <CloserQueueWorkspace userId={current.user.id} onOpenPipeline={() => navigateToPage('pipeline')} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} onOpenTask={(taskId) => navigateToPage('tasks', { taskId })} />
-          : page === 'channels' ? <ChannelsWorkspace />
+          : page === 'channels' ? <ChannelsWorkspace organizationId={current?.activeOrganizationId ?? ''} />
           : page === 'assistant' ? <AssistantSettingsWorkspace />
           : page === 'inbox' ? <InboxWorkspace initialSearch={inboxSearchSeed} initialConversationId={inboxConversationSeed} onConversationRead={stableOnConversationRead} onRealtimeUpdate={stableOnRealtimeUpdate} isPlatformOrganizationContext={current?.platformOrganizationContext ?? false} isOrgAdmin={activeRoles.some((role) => role === ORGANIZATION_ROLE.owner || role === ORGANIZATION_ROLE.admin)} businessLines={businessLines} currentUserId={current?.user.id ?? ''} />
           : page === 'leads' ? <LeadsWorkspace initialSearch={leadSearchSeed} currentUserId={current?.user.id} currentUserName={current?.user.name ?? ''} isPlatformAdmin={current?.user.platformRole === PLATFORM_ROLE.superAdmin && current.platformOrganizationContext} onSearchInbox={(search) => navigateToPage('inbox', { businessLineId: null, search })} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} businessLines={businessLines} />

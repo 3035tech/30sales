@@ -41,6 +41,10 @@ const renderFirstContactMessage = (template: string, lead: LeadDto, businessLine
   .replace(/\{\{\s*business_line\s*\}\}/g, businessLine.trim())
   .replace(/\{\{\s*sender_name\s*\}\}/g, senderName.trim().split(/\s+/)[0] ?? '')
   .replace(/\s+/g, ' ').replace(/\s+([,.!?;:])/g, '$1').trim()
+const MANUAL_FIRST_CONTACT_TEMPLATES = [
+  'Olá {{first_name}}! Tudo bem? Sou {{sender_name}} da {{business_line}} e gostaria de entender se faz sentido conversarmos sobre como podemos ajudar a {{company_name}}. Podemos falar alguns minutinhos?',
+  'Oi {{first_name}}, tudo bom? Me chamo {{sender_name}} e trabalho com {{business_line}}. Vi que você está em {{company_name}} e queria trocar uma ideia rápida. Faz sentido?',
+]
 type SortDirection = 'asc' | 'desc'
 type OutreachDecision = (typeof CONTACT_OUTREACH_DECISION)[keyof typeof CONTACT_OUTREACH_DECISION]
 type OutreachBasis = (typeof CONTACT_OUTREACH_BASIS)[keyof typeof CONTACT_OUTREACH_BASIS]
@@ -102,7 +106,6 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
   const [startConversationContactId, setStartConversationContactId] = useState('')
   const [startConversationChannels, _setStartConversationChannels] = useState<ChannelDto[]>([])
   const [startConversationChannelId, setStartConversationChannelId] = useState('')
-  const [startConversationProfiles, _setStartConversationProfiles] = useState<Awaited<ReturnType<typeof api.agents.listAssistantProfiles>>>([])
   const [startConversationMessage, setStartConversationMessage] = useState('')
   const [startConversationMessageEdited, setStartConversationMessageEdited] = useState(false)
   const [startConversationHasTemplate, setStartConversationHasTemplate] = useState(false)
@@ -248,8 +251,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
     setSendingFirstMessageLeadId(lead.id)
     setStartConversationLoading(true)
     try {
-      const [channels, contacts, profileResult] = await Promise.all([api.inbox.channels(), api.leads.contacts(lead.id), lead.businessLineId ? api.agents.listAssistantProfiles(lead.businessLineId).catch(() => []) : Promise.resolve([])])
-      const outboundProfiles = profileResult.filter((profile) => profile.direction === 'outbound' && profile.agentType === 'first_contact' && profile.enabled)
+      const [channels, contacts] = await Promise.all([api.inbox.channels(), api.leads.contacts(lead.id)])
       const available = channels.filter((channel) => channel.businessLineId === lead.businessLineId && channel.provider === 'evolution' && channel.isActive && channel.isConfigured && ['outbound', 'hybrid'].includes(channel.operationMode) && channel.connectionStatus !== 'connecting' && channel.connectionStatus !== 'disconnected')
       if (!available.length) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationNoChannels')); return }
       const channel = available.find((c) => c.activityOwnerUserId === currentUserId) ?? available[0]
@@ -264,15 +266,10 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
         selectedContact = await api.leads.addContact(lead.id, { name: contactName, phone: displayPhone, isInterested: true })
       }
       if (!selectedContact) { await openContacts(lead); setContactsGuidance(t('leads.startConversationContactSetup')); return }
-      const profile = outboundProfiles.find((item) => item.id === channel.outboundAssistantProfileId) ?? outboundProfiles[0]
-      const variants = profile?.firstContactMessageVariants ?? []
-      const variantDigest = variants.length > 1 ? new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${lead.businessLineId}:${lead.id}`))) : null
-      const variantIndex = variantDigest ? variantDigest[0] % variants.length : 0
-      const selectedTemplate = variants[variantIndex] ?? ''
-      const needsPreparedCompanyName = lead.accountName.length > 50 && outboundProfiles.some((item) => item.firstContactMessageVariants.some((template) => template.includes('{{company_name}}')))
+      const selectedTemplate = MANUAL_FIRST_CONTACT_TEMPLATES[Math.round(Math.random())]
+      const needsPreparedCompanyName = lead.accountName.length > 50
       const preparedName = needsPreparedCompanyName ? await api.leads.prepareOutreachCompanyName(lead.id).then((result) => result.shortName) : lead.accountName
       const message = renderFirstContactMessage(selectedTemplate, { ...lead, accountName: preparedName }, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', selectedContact.name ?? lead.contactName, currentUserName)
-      if (!message.trim()) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationNoTemplate')); return }
       await sendFirstMessage({ ...lead, accountName: preparedName }, selectedContact.id, channel.id, message, crypto.randomUUID(), false)
     } catch {
       notifySystemAlert(SYSTEM_ALERT_KIND.error, t('leads.startConversationLoadFailed'))
@@ -359,11 +356,9 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
     setStartConversationChannelId(channelId)
     setStartConversationError('')
     const channel = startConversationChannels.find((item) => item.id === channelId)
-    const profile = startConversationProfiles.find((item) => item.id === channel?.outboundAssistantProfileId)
     if (startConversationLead && !startConversationMessageEdited) {
-      const variants = profile?.firstContactMessageVariants ?? []
-      const template = variants.length ? variants[startConversationVariantIndex % variants.length] ?? '' : ''
-      setStartConversationHasTemplate(Boolean(template.trim()))
+      const template = MANUAL_FIRST_CONTACT_TEMPLATES[startConversationVariantIndex % MANUAL_FIRST_CONTACT_TEMPLATES.length]
+      setStartConversationHasTemplate(true)
       const selectedContact = startConversationContacts.find((contact) => contact.id === startConversationContactId)
       setStartConversationMessage(renderFirstContactMessage(template, { ...startConversationLead, accountName: startConversationCompanyName || startConversationLead.accountName }, channel?.businessLineName ?? businessLines.find((line) => line.id === startConversationLead.businessLineId)?.name ?? '', selectedContact?.name ?? (startConversationContactId === 'company-phone' ? startConversationCompanyContactName : startConversationLead.contactName), currentUserName))
     }
@@ -373,11 +368,9 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
     setStartConversationError('')
     const contact = startConversationContacts.find((item) => item.id === leadContactId)
     const channel = startConversationChannels.find((item) => item.id === startConversationChannelId)
-    const profile = startConversationProfiles.find((item) => item.id === channel?.outboundAssistantProfileId)
     if (startConversationLead && !startConversationMessageEdited) {
-      const variants = profile?.firstContactMessageVariants ?? []
-      const template = variants.length ? variants[startConversationVariantIndex % variants.length] ?? '' : ''
-      setStartConversationHasTemplate(Boolean(template.trim()))
+      const template = MANUAL_FIRST_CONTACT_TEMPLATES[startConversationVariantIndex % MANUAL_FIRST_CONTACT_TEMPLATES.length]
+      setStartConversationHasTemplate(true)
       setStartConversationMessage(renderFirstContactMessage(template, { ...startConversationLead, accountName: startConversationCompanyName || startConversationLead.accountName }, channel?.businessLineName ?? businessLines.find((line) => line.id === startConversationLead.businessLineId)?.name ?? '', contact?.name ?? (leadContactId === 'company-phone' ? startConversationCompanyContactName : startConversationLead.contactName), currentUserName))
     }
   }

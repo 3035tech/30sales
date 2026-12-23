@@ -545,7 +545,7 @@ export const assistantProfiles = pgTable('assistant_profiles', {
   transcribeAudio: boolean('transcribe_audio').default(false).notNull(),
   systemPrompt: text('system_prompt').default('').notNull(),
   firstContactMessageVariants: text('first_contact_message_variants').array().default(sql`ARRAY[]::text[]`).notNull(),
-  outreachMode: text('outreach_mode').default('campaign').notNull(),
+  outreachMode: text('outreach_mode').default('random').notNull(),
   outreachWindowStart: text('outreach_window_start').default('09:00').notNull(),
   outreachWindowEnd: text('outreach_window_end').default('17:00').notNull(),
   outreachTimeZone: text('outreach_time_zone').default('America/Sao_Paulo').notNull(),

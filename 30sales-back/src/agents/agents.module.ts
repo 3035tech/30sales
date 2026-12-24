@@ -17,6 +17,8 @@ import { OutboundAudioTranscriptionWorker } from './outbound-audio-transcription
 import { InboxReplyAssessmentWorker } from './inbox-reply-assessment.worker';
 import { AssistantFollowUpDispatchRepository } from './assistant-follow-up-dispatch.repository';
 import { AssistantFollowUpDispatchWorker } from './assistant-follow-up-dispatch.worker';
+import { CloserWhatsAppAlertRepository } from './closer-whatsapp-alert.repository';
+import { CloserWhatsAppAlertWorker } from './closer-whatsapp-alert.worker';
 
-@Module({ imports: [ChannelsModule, AttachmentsModule, InboxModule, WebhooksModule, NotificationsModule, FollowUpsModule], controllers: [AgentsController, AssistantProfilesController], providers: [AgentsService, AgentsRepository, AssistantLanguageModelService, AssistantAudioTranscriptionService, AssistantRuntimeRepository, AssistantRuntimeWorker, OutboundAudioTranscriptionRepository, OutboundAudioTranscriptionWorker, InboxReplyAssessmentWorker, AssistantFollowUpDispatchRepository, AssistantFollowUpDispatchWorker] })
+@Module({ imports: [ChannelsModule, AttachmentsModule, InboxModule, WebhooksModule, NotificationsModule, FollowUpsModule], controllers: [AgentsController, AssistantProfilesController], providers: [AgentsService, AgentsRepository, AssistantLanguageModelService, AssistantAudioTranscriptionService, AssistantRuntimeRepository, AssistantRuntimeWorker, OutboundAudioTranscriptionRepository, OutboundAudioTranscriptionWorker, InboxReplyAssessmentWorker, AssistantFollowUpDispatchRepository, AssistantFollowUpDispatchWorker, CloserWhatsAppAlertRepository, CloserWhatsAppAlertWorker] })
 export class AgentsModule {}

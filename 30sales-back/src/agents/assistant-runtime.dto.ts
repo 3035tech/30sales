@@ -15,6 +15,9 @@ export const assistantInboundEventSchema = z.object({
 export type AssistantInboundEventDto = z.infer<typeof assistantInboundEventSchema>;
 
 export type AssistantRuntimeMessageDto = { role: 'user' | 'assistant'; content: string };
+export const assistantCloserMonitorSchema = z.object({ notify: z.boolean(), reason: z.string().trim().min(1).max(300).nullable() }).strict().superRefine((signal, context) => {
+  if (signal.notify && !signal.reason) context.addIssue({ code: 'custom', path: ['reason'], message: 'A monitor reason is required when notify is true.' });
+});
 export const assistantAgentResponseSchema = z.object({
   replyText: z.string().trim().min(1).max(4096),
   intent: z.enum(['qualification', 'information_request', 'explicit_human_request', 'meeting_request', 'proposal_request', 'not_interested', 'unclear']),
@@ -22,6 +25,7 @@ export const assistantAgentResponseSchema = z.object({
   confirmedFacts: z.array(z.string().trim().min(1).max(300)).max(12),
   unknowns: z.array(z.string().trim().min(1).max(300)).max(12),
   nextStep: z.string().trim().min(1).max(500),
+  closerMonitor: assistantCloserMonitorSchema.optional(),
 }).strict();
 export const assistantFollowUpDecisionSchema = z.object({ action: z.enum(['none', 'clarify', 'propose', 'confirm', 'cancel']), dueAt: z.string().datetime({ offset: true }).nullable(), title: z.string().trim().min(2).max(240).nullable(), evidenceQuote: z.string().trim().min(2).max(500).nullable() }).strict();
 export const assistantRuntimeResponseSchema = assistantAgentResponseSchema.extend({ replyText: z.string().trim().max(4096), shouldReply: z.boolean(), followUp: assistantFollowUpDecisionSchema }).superRefine((response, context) => {

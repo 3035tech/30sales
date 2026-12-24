@@ -3,6 +3,8 @@ import { and, asc, count, desc, eq, exists, gte, inArray, isNull, lte, or, sql }
 import { database } from '../db';
 import { accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, campaignNationalHolidays, campaignNoSendDates, channelAssistantScheduleExceptions, channelBusinessHours, closerEventSlaPolicies, closerEvents, conversations, handoffHistory, handoffs, inboxReplyAssessments, leadContacts, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
+import { env } from '../config/env';
+import { CLOSER_WHATSAPP_ALERT_EVENT, CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX, CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID } from './closer-whatsapp-alert.constants';
 import type { ProviderSendResult } from '../inbox/channel-messaging-adapter';
 import { assistantInboundEventSchema, type AssistantAgentResponseDto, type AssistantInboundEventDto, type AssistantQueueEventDto, type AssistantRuntimeContextDto, type AssistantRuntimeResponseDto } from './assistant-runtime.dto';
 import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
@@ -485,8 +487,12 @@ export class AssistantRuntimeRepository {
               const [slaPolicy] = await transaction.select({ targetMinutes: closerEventSlaPolicies.targetMinutes, escalateToManagers: closerEventSlaPolicies.escalateToManagers }).from(closerEventSlaPolicies)
                 .where(and(eq(closerEventSlaPolicies.organizationId, conversation.organizationId), eq(closerEventSlaPolicies.eventType, eventType))).limit(1);
               const dueAt = slaPolicy ? new Date(occurredAt.getTime() + slaPolicy.targetMinutes * 60_000) : null;
-              await transaction.insert(closerEvents).values({ organizationId: conversation.organizationId, eventType, priority: requestsHuman ? 'urgent' : 'high', idempotencyKey: `assistant-${requestsHuman ? 'human-request' : 'qualified-handoff'}:${input.context.event.messageId}`, conversationId: conversation.id, opportunityId, sourceMessageId: input.context.event.messageId, assignedToUserId: closer.userId, summary: input.result.summary.slice(0, 1000), evidence: input.context.messages.at(-1)?.content.slice(0, 1500) ?? null, occurredAt, dueAt, slaEscalateToManagers: slaPolicy?.escalateToManagers ?? false })
-                .onConflictDoNothing({ target: [closerEvents.organizationId, closerEvents.idempotencyKey] });
+              const [createdCloserEvent] = await transaction.insert(closerEvents).values({ organizationId: conversation.organizationId, eventType, priority: requestsHuman ? 'urgent' : 'high', idempotencyKey: `assistant-${requestsHuman ? 'human-request' : 'qualified-handoff'}:${input.context.event.messageId}`, conversationId: conversation.id, opportunityId, sourceMessageId: input.context.event.messageId, assignedToUserId: closer.userId, summary: input.result.summary.slice(0, 1000), evidence: input.context.messages.at(-1)?.content.slice(0, 1500) ?? null, occurredAt, dueAt, slaEscalateToManagers: slaPolicy?.escalateToManagers ?? false })
+                .onConflictDoNothing({ target: [closerEvents.organizationId, closerEvents.idempotencyKey] }).returning({ id: closerEvents.id });
+              if (createdCloserEvent && conversation.organizationId === CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID) {
+                await transaction.insert(outboxEvents).values({ organizationId: conversation.organizationId, eventType: CLOSER_WHATSAPP_ALERT_EVENT, aggregateType: 'conversation', aggregateId: conversation.id, idempotencyKey: `${CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX}handoff:${input.context.event.messageId}`, payload: { kind: 'handoff', organizationId: conversation.organizationId, conversationId: conversation.id, closerEventId: createdCloserEvent.id }, availableAt: occurredAt })
+                  .onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
+              }
             }
             const noticeText = requestsHuman ? 'The lead asked to speak with a person. Assistant paused automation and prepared the conversation for a closer. Review the open qualification questions before replying.' : 'Assistant prepared a qualified handoff for the closer. Review the handoff summary and take ownership of this conversation.';
             const [notice] = await transaction.insert(messages).values({ organizationId: conversation.organizationId, conversationId: conversation.id, direction: 'internal', actorType: 'system', bodyText: noticeText, deliveryState: 'unknown', idempotencyKey: `assistant-handoff:${input.context.event.messageId}`, occurredAt })
@@ -500,6 +506,29 @@ export class AssistantRuntimeRepository {
         const [notice] = await transaction.insert(messages).values({ organizationId: conversation.organizationId, direction: 'internal', actorType: 'system', bodyText: 'The lead asked to speak with a person. Assistant paused automated replies so the team can take over.', deliveryState: 'unknown', idempotencyKey: `assistant-human-request:${input.context.event.messageId}`, conversationId: conversation.id, occurredAt })
           .onConflictDoNothing({ target: [messages.organizationId, messages.conversationId, messages.idempotencyKey] }).returning({ id: messages.id });
         if (notice) await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: conversation.organizationId, conversationId: conversation.id, occurredAt: occurredAt.toISOString() })})`);
+      }
+      const closerMonitor = input.result.closerMonitor;
+      if (closerMonitor?.notify && closerMonitor.reason && input.result.shouldReply && !requestsHuman && !requestsCloser
+        && conversation.organizationId === CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID && conversation.personId && conversation.automationMode === 'assistant'
+        && !conversation.ownerUserId && channel.businessLineId) {
+        const activeCloserLoad = transaction.select({ userId: closerEvents.assignedToUserId, workload: count() }).from(closerEvents)
+          .where(and(eq(closerEvents.organizationId, conversation.organizationId), inArray(closerEvents.status, ['new', 'acknowledged', 'snoozed'])))
+          .groupBy(closerEvents.assignedToUserId).as('active_closer_load');
+        const [closer] = await transaction.select({ userId: authMember.userId }).from(authMember).leftJoin(activeCloserLoad, eq(activeCloserLoad.userId, authMember.userId))
+          .where(and(eq(authMember.organizationId, conversation.organizationId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`))
+          .orderBy(asc(sql`coalesce(${activeCloserLoad.workload}, 0)`), asc(authMember.createdAt), asc(authMember.userId)).limit(1);
+        if (closer) {
+          await transaction.insert(outboxEvents).values({
+            organizationId: conversation.organizationId,
+            eventType: CLOSER_WHATSAPP_ALERT_EVENT,
+            aggregateType: 'conversation',
+            aggregateId: conversation.id,
+            idempotencyKey: `${CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX}monitor:${conversation.id}`,
+            payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, closerUserId: closer.userId, summary: input.result.summary, reason: closerMonitor.reason, nextStep: input.result.nextStep },
+            availableAt: occurredAt,
+          }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
+          await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.closer_monitor_alert_queued', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: input.context.event.messageId, recipientUserId: closer.userId } });
+        }
       }
       input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyNotificationProcessing);
       const needsAfterHoursAttention = requestsHuman || requestsCloser;

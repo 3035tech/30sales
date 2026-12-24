@@ -117,7 +117,7 @@ export class AssistantRuntimeRepository {
       .where(and(eq(agentSettings.organizationId, event.organizationId), eq(agentSettings.businessLineId, context.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
     const [globalAgent] = selectedProfileId || lineAgent ? [] : await database.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)
       .where(and(eq(agentSettings.organizationId, event.organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
-    const agent = context.origin === 'inbox' ? profileAgent : context.origin === 'campaign' || operationMode === 'outbound' ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
+    const agent = context.origin === 'inbox' ? profileAgent ?? lineAgent ?? globalAgent : context.origin === 'campaign' || operationMode === 'outbound' ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
     const profileSchedule: AssistantProfileSchedule | null = profileAgent && profileAgent.replyContext !== ASSISTANT_REPLY_CONTEXT.inboxSales ? { outreachWindowStart: profileAgent.outreachWindowStart, outreachWindowEnd: profileAgent.outreachWindowEnd, outreachTimeZone: profileAgent.outreachTimeZone, outreachAllowSaturday: profileAgent.outreachAllowSaturday, outreachAllowSunday: profileAgent.outreachAllowSunday, outreachRespectHolidayCalendar: profileAgent.outreachRespectHolidayCalendar } : null;
     let assistantEligible = true;
     if (profileSchedule) {
@@ -329,7 +329,7 @@ export class AssistantRuntimeRepository {
         .where(and(eq(agentSettings.organizationId, conversation.organizationId), eq(agentSettings.businessLineId, channel.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1) : [];
       const [globalAgent] = selectedProfileId || lineAgent ? [] : await transaction.select({ enabled: agentSettings.enabled, model: agentSettings.model, transcribeAudio: agentSettings.transcribeAudio, systemPrompt: agentSettings.systemPrompt, updatedByUserId: agentSettings.updatedByUserId }).from(agentSettings)
         .where(and(eq(agentSettings.organizationId, conversation.organizationId), isNull(agentSettings.businessLineId), eq(agentSettings.agentKey, 'assistant'))).limit(1);
-      const agent = conversation.origin === 'inbox' ? profileAgent : conversation.origin === 'campaign' || outboundMode ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
+      const agent = conversation.origin === 'inbox' ? profileAgent ?? lineAgent ?? globalAgent : conversation.origin === 'campaign' || outboundMode ? profileAgent : profileAgent ?? lineAgent ?? globalAgent;
       if (!agent?.enabled || agent.model !== input.context.model || agent.systemPrompt !== input.context.systemPrompt) return { skipped: true };
       if (profileAgent && profileAgent.replyContext !== ASSISTANT_REPLY_CONTEXT.inboxSales) {
         const profileSchedule: AssistantProfileSchedule = { outreachWindowStart: profileAgent.outreachWindowStart, outreachWindowEnd: profileAgent.outreachWindowEnd, outreachTimeZone: profileAgent.outreachTimeZone, outreachAllowSaturday: profileAgent.outreachAllowSaturday, outreachAllowSunday: profileAgent.outreachAllowSunday, outreachRespectHolidayCalendar: profileAgent.outreachRespectHolidayCalendar };

@@ -47,14 +47,14 @@ export class CloserWhatsAppAlertWorker implements OnModuleInit, OnModuleDestroy 
           const bodyText = context.kind === 'monitor'
             ? [
               '🔥 LEAD QUENTE — MONITORAR',
-              `Closer: ${context.closerName}`,
+              'Responsável: primeiro closer que assumir no Inbox',
               `Contato: ${context.contactName}`,
               `Empresa: ${context.accountName ?? 'Não informada'}`,
               `Telefone: ${context.contactPhone ?? 'Não informado'}`,
               `Sinal de interesse: ${context.reason}`,
               `Resumo: ${context.summary}`,
               `Próximo passo: ${context.nextStep}`,
-              `A Sofia segue respondendo; ${context.closerName} pode acompanhar ou intervir.`,
+              'A primeira pessoa do time que assumir a conversa no Inbox fica responsável por ela.',
               `Abrir conversa no 30Sales: ${env.FRONTEND_URL}/#/inbox?businessLineId=${encodeURIComponent(context.businessLineId)}&conversationId=${encodeURIComponent(context.conversationId)}`,
             ].join('\n')
             : [

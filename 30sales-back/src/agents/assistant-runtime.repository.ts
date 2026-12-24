@@ -65,12 +65,6 @@ export class AssistantRuntimeRepository {
         .limit(1);
       if (!channel?.businessLineId || channel.businessLineStatus !== 'active') return false;
 
-      recoveryStage = 'closer_selection';
-      const [closer] = await transaction.select({ userId: authMember.userId }).from(authMember)
-        .where(and(eq(authMember.organizationId, conversation.organizationId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`))
-        .orderBy(asc(authMember.createdAt), asc(authMember.userId)).limit(1);
-      if (!closer) return false;
-
       recoveryStage = 'outbox_insert';
       const [queuedAlert] = await transaction.insert(outboxEvents).values({
         organizationId: conversation.organizationId,
@@ -78,15 +72,15 @@ export class AssistantRuntimeRepository {
         aggregateType: 'conversation',
         aggregateId: conversation.id,
         idempotencyKey: `${CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX}monitor:${conversation.id}`,
-        payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, closerUserId: closer.userId, summary: result.summary, reason: monitorReason, nextStep: result.nextStep },
+        payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, summary: result.summary, reason: monitorReason, nextStep: result.nextStep },
         availableAt: new Date(),
       }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] }).returning({ id: outboxEvents.id });
       if (!queuedAlert) return false;
-      return { queued: true, conversationId: conversation.id, organizationId: conversation.organizationId, closerUserId: closer.userId };
+      return { queued: true, conversationId: conversation.id, organizationId: conversation.organizationId };
       });
       if (queued === false) return false;
       recoveryStage = 'audit_insert';
-      await database.insert(auditEvents).values({ organizationId: queued.organizationId, actorType: 'system', action: 'conversation.closer_monitor_alert_queued', entityType: 'conversation', entityId: queued.conversationId, afterState: { sourceMessageId: context.event.messageId, recipientUserId: queued.closerUserId, source: 'assistant_reply_processing_recovery' } }).catch(() => undefined);
+      await database.insert(auditEvents).values({ organizationId: queued.organizationId, actorType: 'system', action: 'conversation.closer_monitor_alert_queued', entityType: 'conversation', entityId: queued.conversationId, afterState: { sourceMessageId: context.event.messageId, source: 'assistant_reply_processing_recovery', assignment: 'first_closer_to_claim' } }).catch(() => undefined);
       return true;
     } catch (error) {
       throw new AssistantCloserMonitorRecoveryError(recoveryStage, error);
@@ -582,22 +576,17 @@ export class AssistantRuntimeRepository {
       if (closerMonitor?.notify && monitorReason && input.result.shouldReply && isMonitorableIntent && !requestsHuman && (!requestsCloser || !closerGroupAlertQueued)
         && conversation.organizationId === CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID && conversation.personId && conversation.automationMode === 'assistant'
         && !conversation.ownerUserId && channel.businessLineId) {
-        const [closer] = await transaction.select({ userId: authMember.userId }).from(authMember)
-          .where(and(eq(authMember.organizationId, conversation.organizationId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`))
-          .orderBy(asc(authMember.createdAt), asc(authMember.userId)).limit(1);
-        if (closer) {
-          const [queuedAlert] = await transaction.insert(outboxEvents).values({
-            organizationId: conversation.organizationId,
-            eventType: CLOSER_WHATSAPP_ALERT_EVENT,
-            aggregateType: 'conversation',
-            aggregateId: conversation.id,
-            idempotencyKey: `${CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX}monitor:${conversation.id}`,
-            payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, closerUserId: closer.userId, summary: input.result.summary, reason: monitorReason, nextStep: input.result.nextStep },
-            availableAt: occurredAt,
-          }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] }).returning({ id: outboxEvents.id });
-          if (queuedAlert) {
-            await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.closer_monitor_alert_queued', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: input.context.event.messageId, recipientUserId: closer.userId } });
-          }
+        const [queuedAlert] = await transaction.insert(outboxEvents).values({
+          organizationId: conversation.organizationId,
+          eventType: CLOSER_WHATSAPP_ALERT_EVENT,
+          aggregateType: 'conversation',
+          aggregateId: conversation.id,
+          idempotencyKey: `${CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX}monitor:${conversation.id}`,
+          payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, summary: input.result.summary, reason: monitorReason, nextStep: input.result.nextStep },
+          availableAt: occurredAt,
+        }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] }).returning({ id: outboxEvents.id });
+        if (queuedAlert) {
+          await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.closer_monitor_alert_queued', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: input.context.event.messageId, assignment: 'first_closer_to_claim' } });
         }
       }
       input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyNotificationProcessing);

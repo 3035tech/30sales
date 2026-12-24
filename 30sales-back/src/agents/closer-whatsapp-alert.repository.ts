@@ -8,12 +8,12 @@ import { CLOSER_WHATSAPP_ALERT_EVENT } from './closer-whatsapp-alert.constants';
 
 export type CloserWhatsAppAlertQueueEvent = { id: string; organizationId: string; conversationId: string; attempts: number } & (
   | { kind: 'handoff'; closerEventId: string }
-  | { kind: 'monitor'; closerUserId: string; summary: string; reason: string; nextStep: string }
+  | { kind: 'monitor'; summary: string; reason: string; nextStep: string }
 );
 export type CloserWhatsAppAlertContext = { channelId: string; provider: string; providerChannelId: string; credentialsCiphertext: string; credentialsIv: string; credentialsAuthTag: string; summary: string; accountName: string | null; contactName: string; contactPhone: string | null; closerName: string; eventType: string; conversationId: string; businessLineId: string; organizationId: string; kind: 'handoff' | 'monitor'; reason: string | null; nextStep: string | null };
 const alertPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('handoff'), organizationId: z.string().uuid(), conversationId: z.string().uuid(), closerEventId: z.string().uuid() }).strict(),
-  z.object({ kind: z.literal('monitor'), organizationId: z.string().uuid(), conversationId: z.string().uuid(), closerUserId: z.string().uuid(), summary: z.string().trim().min(1).max(1000), reason: z.string().trim().min(1).max(300), nextStep: z.string().trim().min(1).max(500) }).strict(),
+  z.object({ kind: z.literal('monitor'), organizationId: z.string().uuid(), conversationId: z.string().uuid(), closerUserId: z.string().uuid().optional(), summary: z.string().trim().min(1).max(1000), reason: z.string().trim().min(1).max(300), nextStep: z.string().trim().min(1).max(500) }).strict(),
 ]);
 
 @Injectable()
@@ -69,22 +69,20 @@ export class CloserWhatsAppAlertRepository {
     const [row] = await database.select({
       channelId: messagingChannels.id, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId,
       credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag,
-      accountName: accounts.name, contactName: people.name, contactPhone: people.phone, closerName: authUser.name,
+      accountName: accounts.name, contactName: people.name, contactPhone: people.phone,
       businessLineId: messagingChannels.businessLineId,
     }).from(conversations)
       .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId), eq(messagingChannels.isActive, true)))
       .innerJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId), eq(businessLines.status, 'active')))
       .leftJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))
       .innerJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
-      .innerJoin(authMember, and(eq(authMember.userId, event.closerUserId), eq(authMember.organizationId, conversations.organizationId)))
-      .innerJoin(authUser, eq(authUser.id, authMember.userId))
       .where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.automationMode, 'assistant'), eq(conversations.whatsappBlocked, false), sql`${conversations.ownerUserId} is null`)).limit(1);
     if (!row || !row.businessLineId || !row.credentialsCiphertext || !row.credentialsIv || !row.credentialsAuthTag || row.provider !== 'evolution') return null;
     return {
       channelId: row.channelId, provider: row.provider, providerChannelId: row.providerChannelId,
       credentialsCiphertext: row.credentialsCiphertext, credentialsIv: row.credentialsIv, credentialsAuthTag: row.credentialsAuthTag,
       summary: event.summary, accountName: row.accountName, contactName: row.contactName, contactPhone: row.contactPhone,
-      closerName: row.closerName, eventType: 'buying_intent', conversationId: event.conversationId,
+      closerName: 'Quem assumir primeiro no Inbox', eventType: 'buying_intent', conversationId: event.conversationId,
       businessLineId: row.businessLineId, organizationId: event.organizationId, kind: 'monitor', reason: event.reason, nextStep: event.nextStep,
     };
   }

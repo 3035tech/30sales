@@ -31,7 +31,7 @@ export class AssistantRuntimeRepository {
     const { context, result } = input;
     const monitorReason = result.closerMonitor?.reason;
     if (!result.closerMonitor?.notify || !monitorReason || !result.shouldReply
-      || !['qualification', 'information_request'].includes(result.intent)
+      || !['qualification', 'information_request', 'meeting_request', 'proposal_request'].includes(result.intent)
       || context.event.organizationId !== CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID) return false;
 
     return database.transaction(async (transaction) => {
@@ -472,6 +472,7 @@ export class AssistantRuntimeRepository {
       const requestsCloser = ['meeting_request', 'proposal_request'].includes(input.result.intent);
       const requestsHuman = input.result.intent === 'explicit_human_request';
       let humanHandoffCreated = false;
+      let closerGroupAlertQueued = false;
       if ((requestsCloser || requestsHuman) && agent.updatedByUserId && conversation.personId && channel.businessLineId) {
         const [lead] = await transaction.select({ id: leads.id, status: leads.status, accountId: leads.accountId, personId: leads.personId, businessLineId: leads.businessLineId, accountName: accounts.name, personName: people.name, studentCount: accounts.studentCount, employeeCount: accounts.employeeCount })
           .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
@@ -544,6 +545,7 @@ export class AssistantRuntimeRepository {
               const [createdCloserEvent] = await transaction.insert(closerEvents).values({ organizationId: conversation.organizationId, eventType, priority: requestsHuman ? 'urgent' : 'high', idempotencyKey: `assistant-${requestsHuman ? 'human-request' : 'qualified-handoff'}:${input.context.event.messageId}`, conversationId: conversation.id, opportunityId, sourceMessageId: input.context.event.messageId, assignedToUserId: closer.userId, summary: input.result.summary.slice(0, 1000), evidence: input.context.messages.at(-1)?.content.slice(0, 1500) ?? null, occurredAt, dueAt, slaEscalateToManagers: slaPolicy?.escalateToManagers ?? false })
                 .onConflictDoNothing({ target: [closerEvents.organizationId, closerEvents.idempotencyKey] }).returning({ id: closerEvents.id });
               if (createdCloserEvent && conversation.organizationId === CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID) {
+                closerGroupAlertQueued = true;
                 await transaction.insert(outboxEvents).values({ organizationId: conversation.organizationId, eventType: CLOSER_WHATSAPP_ALERT_EVENT, aggregateType: 'conversation', aggregateId: conversation.id, idempotencyKey: `${CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX}handoff:${input.context.event.messageId}`, payload: { kind: 'handoff', organizationId: conversation.organizationId, conversationId: conversation.id, closerEventId: createdCloserEvent.id }, availableAt: occurredAt })
                   .onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
               }
@@ -563,8 +565,8 @@ export class AssistantRuntimeRepository {
       }
       const closerMonitor = input.result.closerMonitor;
       const monitorReason = closerMonitor?.reason ?? null;
-      const isMonitorableIntent = input.result.intent === 'qualification' || input.result.intent === 'information_request';
-      if (closerMonitor?.notify && monitorReason && input.result.shouldReply && isMonitorableIntent && !requestsHuman && !requestsCloser
+      const isMonitorableIntent = ['qualification', 'information_request', 'meeting_request', 'proposal_request'].includes(input.result.intent);
+      if (closerMonitor?.notify && monitorReason && input.result.shouldReply && isMonitorableIntent && !requestsHuman && (!requestsCloser || !closerGroupAlertQueued)
         && conversation.organizationId === CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID && conversation.personId && conversation.automationMode === 'assistant'
         && !conversation.ownerUserId && channel.businessLineId) {
         const activeCloserLoad = transaction.select({ userId: closerEvents.assignedToUserId, workload: count() }).from(closerEvents)

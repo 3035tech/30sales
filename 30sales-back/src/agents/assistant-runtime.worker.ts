@@ -202,8 +202,14 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         return;
       }
       const afterHours = context.hasScheduleException || !isWithinBusinessHours({ timeZone: context.timeZone, businessHours: context.businessHours });
+      const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+      const configuredCallbackDays = context.profileSchedule
+        ? [...weekdayNames.slice(1, 6), ...(context.profileSchedule.outreachAllowSaturday ? ['Saturday'] : []), ...(context.profileSchedule.outreachAllowSunday ? ['Sunday'] : [])].join(', ')
+        : context.businessHours.map(({ dayOfWeek }) => weekdayNames[dayOfWeek]).join(', ');
       const followUpGuidance = [
         `The current instant is ${new Date().toISOString()}; interpret callback dates in ${context.timeZone}. A valid proposal needs an exact future local date and time encoded as ISO 8601 with its UTC offset.`,
+        `Configured callback days: ${configuredCallbackDays || 'none'}. Saturday allowed=${context.profileSchedule?.outreachAllowSaturday ?? context.businessHours.some(({ dayOfWeek }) => dayOfWeek === 6)}; Sunday allowed=${context.profileSchedule?.outreachAllowSunday ?? context.businessHours.some(({ dayOfWeek }) => dayOfWeek === 0)}. Respect these flags; do not assume weekends are closed.`,
+        context.profileSchedule?.outreachRespectHolidayCalendar ? 'The configured holiday calendar is respected; do not propose callback dates on holidays.' : '',
         `followUpAvailable=${context.followUpAvailable}. If false, do not promise or create a task; continue the conversation and say a teammate must arrange the callback if needed.`,
         context.followUpProposal ? `Pending callback proposal awaiting contact confirmation: title=${context.followUpProposal.title}; dueAt=${context.followUpProposal.dueAt}.` : 'There is no pending callback proposal.',
       ].join(' ');
@@ -294,6 +300,16 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
       const retryable = error instanceof AssistantRuntimeModelError ? error.retryable : true;
       try {
         const failureStage = processingStage;
+        const providerMayHaveReceivedReply = new Set<string>([
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.sendMessage,
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyPersistOutbound,
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyQualificationUpdate,
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyHandoffProcessing,
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyNotificationProcessing,
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyPublishEvent,
+          ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyCommitTransaction,
+        ]).has(failureStage);
+        const safeToRetry = retryable && !providerMayHaveReceivedReply;
         if (assistantRunId) await this.repository.failAssistantRun({
           organizationId: queueEvent.organizationId,
           runId: assistantRunId,
@@ -301,7 +317,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           latencyMs: assistantModelCompleted || modelStartedAt === null ? null : Math.max(0, Date.now() - modelStartedAt),
           modelCompleted: assistantModelCompleted,
         });
-        const terminal = !retryable || queueEvent.attempts >= 5;
+        const terminal = !safeToRetry || queueEvent.attempts >= 5;
         if (terminal && error instanceof AssistantRuntimeModelError && ['ASSISTANT_MODEL_RESPONSE_INVALID', 'ASSISTANT_MODEL_REFUSED'].includes(error.code)) {
           const parsedEvent = assistantInboundEventSchema.safeParse(queueEvent.payload);
           const payload = parsedEvent.success && parsedEvent.data.organizationId === queueEvent.organizationId ? parsedEvent.data : null;
@@ -315,7 +331,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           });
         }
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.retryEvent;
-        const failed = await this.repository.retryOrFail(queueEvent, code, retryable);
+        const failed = await this.repository.retryOrFail(queueEvent, code, safeToRetry);
         const modelDiagnostics = error instanceof AssistantRuntimeModelError ? error.diagnostics : null;
         const transcriptionFailureStages: readonly string[] = [
           ASSISTANT_RUNTIME_PROCESSING_STAGES.transcribeAudio,
@@ -334,7 +350,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
               conversationId: parsedEvent.data.conversationId,
               messageId: parsedEvent.data.messageId,
               errorCode: code,
-              retryable,
+              retryable: safeToRetry,
               outcomeAfterRetry: failed ? 'review_required' : 'retry_scheduled',
               ...(modelDiagnostics ?? {}),
             }));
@@ -354,7 +370,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           eventId: queueEvent.id,
           organizationId: queueEvent.organizationId,
           errorCode: code,
-          retryable,
+          retryable: safeToRetry,
           failureStage,
           failureType: diagnosticErrorType(error),
           assistantModelCompleted,

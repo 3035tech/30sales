@@ -706,12 +706,6 @@ export class WebhooksRepository {
           .where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, input.organizationId), isNull(conversations.personId)));
         conversation = { ...conversation, personId: person.id };
       }
-      if (conversation?.automationMode === 'assistant' && !conversation.ownerUserId) {
-        await transaction.update(conversations).set({ automationMode: 'paused', updatedAt: input.occurredAt })
-          .where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, input.organizationId)));
-        conversation = { ...conversation, automationMode: 'paused' };
-      }
-
       const [message] = await transaction.insert(messages).values({ organizationId: input.organizationId, conversationId, externalMessageId: input.externalMessageId, direction: 'inbound', actorType: 'contact', bodyText: input.bodyText, providerMetadata: input.evolutionMetadata ? { [input.provider]: input.evolutionMetadata } : undefined, deliveryState: 'received', occurredAt: input.occurredAt })
         .onConflictDoNothing({ target: [messages.organizationId, messages.conversationId, messages.externalMessageId] }).returning({ id: messages.id });
       if (message) {

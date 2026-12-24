@@ -332,6 +332,7 @@ export class InboxService {
   }
   async release(request: ApiRequestDto, conversationId: string) {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    if (!await this.repository.isAssistantEnabled(context.organizationId, conversationId)) throw new ConflictException({ code: 'ASSISTANT_AGENT_DISABLED', message: 'Enable the reply agent for this business line before returning the conversation to automated handling.' });
     const result = await this.repository.release(new ConversationControlDto(context.organizationId, conversationId, context.userId, request.correlationId, context.isPlatformOrganizationContext));
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'owned') throw new ConflictException({ code: 'CONVERSATION_OWNED_BY_ANOTHER_USER', message: 'Only the current owner can release this conversation.' });

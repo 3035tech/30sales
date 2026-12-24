@@ -3,7 +3,7 @@ import { InboxConversationAvatar, InboxInlineMessageMeta, InboxLinkPreview, Inbo
 import { formatAudioTime, InboxAudioPlayer, InboxMediaAttachment } from './MessageMedia'
 import { PhoneField } from '../../components/ui/PhoneField'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Ban, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, Loader2, LogOut, Mail, MessageSquareText, Mic, Paperclip, Pause, Pencil, Phone, Play, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
+import { ArrowLeft, Ban, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Forward, Info, Loader2, Mail, MessageSquareText, Mic, Paperclip, Pencil, Phone, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type MessageAttachmentDto, type MessageDto, type PipelineStageDto, type QualificationFactDto } from '../../lib/api'
@@ -599,7 +599,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       setWhatsappBlockSaving(false)
     }
   }
-  const controlConversation = async (action: 'claim' | 'release' | 'assistant' | 'pause' | 'assign' | 'resolve' | 'reopen' | 'restoreReplyAssessment') => {
+  const controlConversation = async (action: 'claim' | 'release' | 'assign' | 'resolve' | 'reopen' | 'restoreReplyAssessment') => {
     if (!selected) return
     setControlling(true)
     setControlError('')
@@ -609,7 +609,6 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       else if (action === 'assign') await api.inbox.assign(selected.id, assigneeTarget)
       else if (action === 'resolve' || action === 'reopen') await api.inbox.setStatus(selected.id, action === 'resolve' ? 'resolved' : 'open')
       else if (action === 'restoreReplyAssessment') await api.inbox.restoreReplyAssessment(selected.id)
-      else await api.inbox.setAutomationMode(selected.id, action === 'assistant' ? 'assistant' : 'paused')
       await refresh()
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
@@ -1079,9 +1078,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
           <Button type="button" variant="quiet" className="inbox-context-toggle inbox-lead-details-action" aria-controls="inbox-contact-context" aria-expanded={contactContextOpen} onClick={() => setContactContextOpen((open) => !open)}><UserRound size={15} />{t('inbox.leadDetails')}</Button>
             {(!selected.ownerUserId || selected.ownerUserId === currentUserId || isPlatformOrganizationContext || isOrgAdmin) && assignees.length > 0 && <><label className="inbox-assignee-select"><span>{t('inbox.assignTo')}</span><SelectField value={assigneeTarget} onChange={(event) => setAssigneeTarget(event.target.value)} disabled={controlling}><option value="" disabled>{t('inbox.selectAssignee')}</option>{assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></label><Button type="button" disabled={controlling || !assigneeTarget} onClick={() => void controlConversation('assign')}><UserRoundCheck size={15} aria-hidden="true" />{t('inbox.assign')}</Button></>}
             {!selected.ownerUserId && <Button type="button" variant="primary" disabled={controlling} onClick={() => void controlConversation('claim')}><UserRoundPlus size={15} aria-hidden="true" />{controlling ? t('inbox.claiming') : t('inbox.claim')}</Button>}
-            {canManageSelected && selected.automationMode === 'assistant' && <IconButton className="inbox-icon-action inbox-icon-action-pause" label={t('inbox.pauseAssistant')} disabled={controlling} onClick={() => void controlConversation('pause')}><Pause size={16} aria-hidden="true" /></IconButton>}
-            {selected.automationMode !== 'assistant' && selected.assistantResumeAvailable && canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.resumeAssistant')} disabled={controlling} onClick={() => void controlConversation('assistant')}><Play size={16} aria-hidden="true" /></IconButton>}
-            {canManageSelected && <IconButton className="inbox-icon-action" label={t('inbox.release')} disabled={controlling} onClick={() => setPendingConversationControl('release')}><LogOut size={16} aria-hidden="true" /></IconButton>}
+            {canManageSelected && (selected.ownerUserId === currentUserId || isPlatformOrganizationContext || (!selected.ownerUserId && selected.automationMode !== 'assistant')) && <IconButton className="inbox-icon-action" label={t('inbox.release')} disabled={controlling} onClick={() => setPendingConversationControl('release')}><Sparkles size={16} aria-hidden="true" /></IconButton>}
             {canManageSelected && selected.replyAssessmentCanRestore && <IconButton className="inbox-icon-action" label={t('inbox.replyAssessmentRestore')} disabled={controlling} onClick={() => void controlConversation('restoreReplyAssessment')}><Clock3 size={16} aria-hidden="true" /></IconButton>}{canManageSelected && selected.status !== 'resolved' && <IconButton className="inbox-icon-action inbox-icon-action-resolve" label={t('inbox.resolve')} disabled={controlling} onClick={() => setPendingConversationControl('resolve')}><CheckCheck size={16} aria-hidden="true" /></IconButton>}
             {canManageSelected && selected.status === 'resolved' && <IconButton className="inbox-icon-action" label={t('inbox.reopen')} disabled={controlling} onClick={() => void controlConversation('reopen')}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
             <span className="tag">{t(`inbox.status.${selected.status}`)}</span>{controlError && <p className="inbox-control-error" role="alert">{controlError}</p>}</div></header>
@@ -1239,7 +1236,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
       {attachmentPreview && <a href={attachmentPreview.url} download={attachmentPreview.name}>{t('inbox.download')}</a>}
     </Modal>
     <ConfirmDialog open={whatsappBlockDialogOpen} title={t(selected?.whatsappBlocked ? 'inbox.whatsappUnblockAction' : 'inbox.whatsappBlockAction')} description={t(selected?.whatsappBlocked ? 'inbox.whatsappUnblockConfirm' : 'inbox.whatsappBlockConfirm')} confirmLabel={t(selected?.whatsappBlocked ? 'inbox.whatsappUnblockAction' : 'inbox.whatsappBlockAction')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive={!selected?.whatsappBlocked} onOpenChange={(open) => { if (!open && !whatsappBlockSaving) setWhatsappBlockDialogOpen(false) }} onConfirm={updateWhatsappBlock} />
-    <ConfirmDialog open={pendingConversationControl === 'release'} title={t('inbox.release')} description={t('inbox.releaseConfirm')} confirmLabel={t('inbox.release')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setPendingConversationControl(null) }} onConfirm={() => controlConversation('release')} />
+    <ConfirmDialog open={pendingConversationControl === 'release'} title={t('inbox.release')} description={t('inbox.releaseConfirm')} confirmLabel={t('inbox.release')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} onOpenChange={(open) => { if (!open) setPendingConversationControl(null) }} onConfirm={() => controlConversation('release')} />
     <ConfirmDialog open={pendingConversationControl === 'resolve'} title={t('inbox.resolve')} description={t('inbox.resolveConfirm')} confirmLabel={t('inbox.resolve')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setPendingConversationControl(null) }} onConfirm={() => controlConversation('resolve')} />
     <ConfirmDialog open={pendingHideAction !== null} title={t('inbox.hideMessage')} description={pendingHideAction?.kind === 'selected' ? t('inbox.hideSelectedConfirm', { count: selectedMessageIds.length }) : t('inbox.hideMessageConfirm')} confirmLabel={pendingHideAction?.kind === 'selected' ? t('inbox.deleteSelected') : t('inbox.hideMessage')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setPendingHideAction(null) }} onConfirm={confirmHideAction} />
   </section>

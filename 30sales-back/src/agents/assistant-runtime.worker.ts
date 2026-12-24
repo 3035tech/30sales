@@ -4,7 +4,7 @@ import { ChannelCredentialResolverService } from '../channels/channel-credential
 import { ChannelMessagingAdapterRegistry } from '../inbox/channel-messaging-adapter.registry';
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from './assistant-language-model.service';
 import { AssistantRuntimeRepository } from './assistant-runtime.repository';
-import { assistantInboundEventSchema, type AssistantQueueEventDto, type AssistantRuntimeResponseDto } from './assistant-runtime.dto';
+import { assistantInboundEventSchema, type AssistantQueueEventDto, type AssistantRuntimeContextDto, type AssistantRuntimeResponseDto } from './assistant-runtime.dto';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { AssistantAudioTranscriptionService } from './assistant-audio-transcription.service';
 import { ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN, ASSISTANT_RUNTIME_FAILURE_OUTCOMES, ASSISTANT_RUNTIME_LOG_EVENTS, ASSISTANT_RUNTIME_PROCESSING_STAGES, ASSISTANT_RUNTIME_UNKNOWN_DIAGNOSTIC_ERROR_TYPE, ASSISTANT_TRANSCRIPTION_MODEL, estimateAssistantTranscriptionCostUsd, type AssistantRuntimeProcessingStage } from './assistant-runtime.constants';
@@ -60,6 +60,8 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
     if (this.processing || (!env.ANTHROPIC_API_KEY && !env.OPENAI_API_KEY)) return;
     this.processing = true;
     let queueEvent: AssistantQueueEventDto | null = null;
+    let assistantContext: AssistantRuntimeContextDto | null = null;
+    let assistantResult: AssistantRuntimeResponseDto | null = null;
     let assistantRunId: string | null = null;
     let modelStartedAt: number | null = null;
     let assistantModelCompleted = false;
@@ -74,6 +76,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         await this.repository.completeEvent(queueEvent);
         return;
       }
+      assistantContext = context;
       const messageType = context.event.messageType.toLowerCase();
       if (messageType !== 'audio' && (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY)) {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
@@ -229,6 +232,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.generateReply;
       const execution = await this.model.generateAutomatedReply({ model: context.model, systemPrompt, messages: context.messages });
       const result = ensureReplyForActiveIntent(execution.result);
+      assistantResult = result;
       if (!execution.result.shouldReply && result.shouldReply) {
         this.logger.log(JSON.stringify({ event: 'assistant_reply_forced', outcome: 'continued', reason: 'active_intent', organizationId: context.event.organizationId, conversationId: context.event.conversationId, messageId: context.event.messageId, intent: result.intent }));
       }
@@ -243,6 +247,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         stopReason: execution.stopReason,
       });
       assistantModelCompleted = true;
+      this.logger.log(JSON.stringify({ event: 'assistant_closer_monitor_decision', outcome: result.closerMonitor?.notify ? 'notify' : 'no_notify', organizationId: context.event.organizationId, conversationId: context.event.conversationId, messageId: context.event.messageId, intent: result.intent }));
       if (!result.shouldReply) {
         this.logger.log(JSON.stringify({ event: 'assistant_reply_suppressed', outcome: 'skipped', reason: 'model_decision', organizationId: context.event.organizationId, conversationId: context.event.conversationId, messageId: context.event.messageId, intent: result.intent }));
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRunDelivery;
@@ -312,6 +317,14 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyCommitTransaction,
         ]).has(failureStage);
         const safeToRetry = retryable && !providerMayHaveReceivedReply;
+        if (providerMayHaveReceivedReply && assistantContext && assistantResult) {
+          try {
+            const alertQueued = await this.repository.enqueueCloserMonitorAfterReplyFailure({ context: assistantContext, result: assistantResult });
+            if (alertQueued) this.logger.warn(JSON.stringify({ event: 'assistant_closer_monitor_recovery', outcome: 'queued', eventId: queueEvent.id, organizationId: queueEvent.organizationId, conversationId: assistantContext.event.conversationId, messageId: assistantContext.event.messageId }));
+          } catch (alertError) {
+            this.logger.error(JSON.stringify({ event: 'assistant_closer_monitor_recovery', outcome: 'failed', eventId: queueEvent.id, organizationId: queueEvent.organizationId, conversationId: assistantContext.event.conversationId, messageId: assistantContext.event.messageId, errorDiagnostics: safeErrorDiagnostics(alertError) }));
+          }
+        }
         if (assistantRunId) await this.repository.failAssistantRun({
           organizationId: queueEvent.organizationId,
           runId: assistantRunId,

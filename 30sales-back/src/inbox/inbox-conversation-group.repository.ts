@@ -269,7 +269,7 @@ export class InboxConversationGroupRepository {
       if (!channel.businessLineId) return false;
       const [profile] = await database.select({ enabled: assistantProfiles.enabled }).from(assistantProfiles)
         .where(and(eq(assistantProfiles.organizationId, organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId), eq(assistantProfiles.direction, 'inbound'), eq(assistantProfiles.agentType, 'reply'), eq(assistantProfiles.replyContext, ASSISTANT_REPLY_CONTEXT.inboxSales))).limit(1);
-      return profile?.enabled === true;
+      if (profile) return profile.enabled;
     }
     const selectedProfileId = selectAssistantReplyProfileId({ origin: channel.origin, operationMode: channelOperationModeSchema.parse(channel.operationMode), inboundAssistantProfileId: channel.inboundAssistantProfileId, campaignReplyAssistantProfileId: channel.campaignReplyAssistantProfileId, outboundReplyAssistantProfileId: channel.outboundReplyAssistantProfileId, outboundAssistantProfileId: channel.outboundAssistantProfileId });
     if (selectedProfileId) {

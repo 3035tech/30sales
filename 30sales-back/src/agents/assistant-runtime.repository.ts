@@ -103,7 +103,7 @@ export class AssistantRuntimeRepository {
     const operationMode = channelOperationModeSchema.parse(context.operationMode);
     const [inboxSalesProfile] = context.origin === 'inbox' && context.businessLineId ? await database.select({ id: assistantProfiles.id }).from(assistantProfiles)
       .where(and(eq(assistantProfiles.organizationId, event.organizationId), eq(assistantProfiles.businessLineId, context.businessLineId), eq(assistantProfiles.direction, 'inbound'), eq(assistantProfiles.agentType, 'reply'), eq(assistantProfiles.replyContext, ASSISTANT_REPLY_CONTEXT.inboxSales))).limit(1) : [];
-    const selectedProfileId = context.origin === 'inbox' ? inboxSalesProfile?.id ?? null : selectAssistantReplyProfileId({
+    const selectedProfileId = inboxSalesProfile?.id ?? selectAssistantReplyProfileId({
       origin: context.origin,
       operationMode,
       inboundAssistantProfileId: context.inboundAssistantProfileId,
@@ -315,7 +315,7 @@ export class AssistantRuntimeRepository {
       const outboundMode = channelOperationModeSchema.parse(channel.operationMode) === 'outbound';
       const [inboxSalesProfile] = conversation.origin === 'inbox' && channel.businessLineId ? await transaction.select({ id: assistantProfiles.id }).from(assistantProfiles)
         .where(and(eq(assistantProfiles.organizationId, conversation.organizationId), eq(assistantProfiles.businessLineId, channel.businessLineId), eq(assistantProfiles.direction, 'inbound'), eq(assistantProfiles.agentType, 'reply'), eq(assistantProfiles.replyContext, ASSISTANT_REPLY_CONTEXT.inboxSales))).limit(1) : [];
-      const selectedProfileId = conversation.origin === 'inbox' ? inboxSalesProfile?.id ?? null : selectAssistantReplyProfileId({
+      const selectedProfileId = inboxSalesProfile?.id ?? selectAssistantReplyProfileId({
         origin: conversation.origin,
         operationMode: channelOperationModeSchema.parse(channel.operationMode),
         inboundAssistantProfileId: channel.inboundAssistantProfileId,

@@ -611,11 +611,13 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       else if (action === 'restoreReplyAssessment') await api.inbox.restoreReplyAssessment(selected.id)
       await refresh()
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
+      if (caught instanceof ApiError && caught.code === 'ASSISTANT_AGENT_DISABLED') {
+        setControlError(t('inbox.assistantNotEnabled'))
+      } else if (caught instanceof ApiError && caught.status === 409) {
         await refresh(true)
         notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('inbox.controlConflict'))
       } else {
-        setControlError(caught instanceof ApiError && caught.code === 'ASSISTANT_AGENT_DISABLED' ? t('inbox.assistantNotEnabled') : t('inbox.controlFailed'))
+        setControlError(t('inbox.controlFailed'))
       }
     } finally {
       setControlling(false)

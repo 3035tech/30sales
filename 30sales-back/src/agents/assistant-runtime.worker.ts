@@ -4,7 +4,7 @@ import { ChannelCredentialResolverService } from '../channels/channel-credential
 import { ChannelMessagingAdapterRegistry } from '../inbox/channel-messaging-adapter.registry';
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from './assistant-language-model.service';
 import { AssistantRuntimeRepository } from './assistant-runtime.repository';
-import { assistantInboundEventSchema, type AssistantQueueEventDto } from './assistant-runtime.dto';
+import { assistantInboundEventSchema, type AssistantQueueEventDto, type AssistantRuntimeResponseDto } from './assistant-runtime.dto';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { AssistantAudioTranscriptionService } from './assistant-audio-transcription.service';
 import { ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN, ASSISTANT_RUNTIME_FAILURE_OUTCOMES, ASSISTANT_RUNTIME_LOG_EVENTS, ASSISTANT_RUNTIME_PROCESSING_STAGES, ASSISTANT_RUNTIME_UNKNOWN_DIAGNOSTIC_ERROR_TYPE, ASSISTANT_TRANSCRIPTION_MODEL, estimateAssistantTranscriptionCostUsd, type AssistantRuntimeProcessingStage } from './assistant-runtime.constants';
@@ -15,6 +15,15 @@ function diagnosticErrorType(error: unknown): string {
   return error instanceof Error && ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN.test(error.name) && error.name.length <= ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH
     ? error.name
     : ASSISTANT_RUNTIME_UNKNOWN_DIAGNOSTIC_ERROR_TYPE;
+}
+
+function ensureReplyForActiveIntent(result: AssistantRuntimeResponseDto): AssistantRuntimeResponseDto {
+  if (result.shouldReply || result.intent === 'not_interested' || result.intent === 'unclear') return result;
+  return {
+    ...result,
+    shouldReply: true,
+    replyText: 'Claro! Posso te ajudar com isso. O que você gostaria de saber?',
+  };
 }
 
 const AFTER_HOURS_ASSISTANT_GUIDANCE = [
@@ -212,28 +221,32 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
       modelStartedAt = Date.now();
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.generateReply;
       const execution = await this.model.generateAutomatedReply({ model: context.model, systemPrompt, messages: context.messages });
+      const result = ensureReplyForActiveIntent(execution.result);
+      if (!execution.result.shouldReply && result.shouldReply) {
+        this.logger.log(JSON.stringify({ event: 'assistant_reply_forced', outcome: 'continued', reason: 'active_intent', organizationId: context.event.organizationId, conversationId: context.event.conversationId, messageId: context.event.messageId, intent: result.intent }));
+      }
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRun;
       await this.repository.completeAssistantRun({
         organizationId: context.event.organizationId,
         runId: assistantRunId,
-        intent: execution.result.intent,
+        intent: result.intent,
         usageInputTokens: execution.usageInputTokens,
         usageOutputTokens: execution.usageOutputTokens,
         latencyMs: execution.latencyMs,
         stopReason: execution.stopReason,
       });
       assistantModelCompleted = true;
-      if (!execution.result.shouldReply) {
-        this.logger.log(JSON.stringify({ event: 'assistant_reply_suppressed', outcome: 'skipped', reason: 'model_decision', organizationId: context.event.organizationId, conversationId: context.event.conversationId, messageId: context.event.messageId, intent: execution.result.intent }));
+      if (!result.shouldReply) {
+        this.logger.log(JSON.stringify({ event: 'assistant_reply_suppressed', outcome: 'skipped', reason: 'model_decision', organizationId: context.event.organizationId, conversationId: context.event.conversationId, messageId: context.event.messageId, intent: result.intent }));
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRunDelivery;
         await this.repository.completeAssistantRunDelivery({ organizationId: context.event.organizationId, runId: assistantRunId, outboundMessageId: null, deliveryState: null, skipped: true });
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeQueueEvent;
         await this.repository.completeEvent(queueEvent);
         return;
       }
-      if (execution.result.followUp.action === 'confirm' && context.followUpProposal) {
+      if (result.followUp.action === 'confirm' && context.followUpProposal) {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyConversationPreflight;
-        const scheduled = await this.repository.scheduleConfirmedFollowUp({ context, result: execution.result });
+        const scheduled = await this.repository.scheduleConfirmedFollowUp({ context, result });
         if (!scheduled) {
           processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRunDelivery;
           await this.repository.completeAssistantRunDelivery({ organizationId: context.event.organizationId, runId: assistantRunId, outboundMessageId: null, deliveryState: null, skipped: true });
@@ -246,13 +259,13 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
       const delivery = await this.repository.sendIfStillAutomated({
         queueEventId: queueEvent.id,
         context,
-        result: execution.result,
+        result,
         setProcessingStage: (stage) => { processingStage = stage; },
         send: async (channel) => {
           processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.resolveCredentials;
           const credentials = await this.credentialResolver.resolve(context.event.organizationId, channel.channelId, channel.credentials);
           processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.sendMessage;
-          return this.messagingAdapters.sendText({ providerChannelId: channel.providerChannelId, recipientPhone: channel.recipientPhone, bodyText: execution.result.replyText, credentials, targetMessage: null, mode: 'reply' });
+          return this.messagingAdapters.sendText({ providerChannelId: channel.providerChannelId, recipientPhone: channel.recipientPhone, bodyText: result.replyText, credentials, targetMessage: null, mode: 'reply' });
         },
       });
       processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeAssistantRunDelivery;

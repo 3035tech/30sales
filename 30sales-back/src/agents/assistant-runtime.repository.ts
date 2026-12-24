@@ -508,7 +508,8 @@ export class AssistantRuntimeRepository {
         if (notice) await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: conversation.organizationId, conversationId: conversation.id, occurredAt: occurredAt.toISOString() })})`);
       }
       const closerMonitor = input.result.closerMonitor;
-      if (closerMonitor?.notify && closerMonitor.reason && input.result.shouldReply && !requestsHuman && !requestsCloser
+      const isMonitorableIntent = input.result.intent === 'qualification' || input.result.intent === 'information_request';
+      if (closerMonitor?.notify && closerMonitor.reason && input.result.shouldReply && isMonitorableIntent && !requestsHuman && !requestsCloser
         && conversation.organizationId === CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID && conversation.personId && conversation.automationMode === 'assistant'
         && !conversation.ownerUserId && channel.businessLineId) {
         const activeCloserLoad = transaction.select({ userId: closerEvents.assignedToUserId, workload: count() }).from(closerEvents)
@@ -518,7 +519,7 @@ export class AssistantRuntimeRepository {
           .where(and(eq(authMember.organizationId, conversation.organizationId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`))
           .orderBy(asc(sql`coalesce(${activeCloserLoad.workload}, 0)`), asc(authMember.createdAt), asc(authMember.userId)).limit(1);
         if (closer) {
-          await transaction.insert(outboxEvents).values({
+          const [queuedAlert] = await transaction.insert(outboxEvents).values({
             organizationId: conversation.organizationId,
             eventType: CLOSER_WHATSAPP_ALERT_EVENT,
             aggregateType: 'conversation',
@@ -526,8 +527,10 @@ export class AssistantRuntimeRepository {
             idempotencyKey: `${CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX}monitor:${conversation.id}`,
             payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, closerUserId: closer.userId, summary: input.result.summary, reason: closerMonitor.reason, nextStep: input.result.nextStep },
             availableAt: occurredAt,
-          }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
-          await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.closer_monitor_alert_queued', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: input.context.event.messageId, recipientUserId: closer.userId } });
+          }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] }).returning({ id: outboxEvents.id });
+          if (queuedAlert) {
+            await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.closer_monitor_alert_queued', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: input.context.event.messageId, recipientUserId: closer.userId } });
+          }
         }
       }
       input.setProcessingStage(ASSISTANT_RUNTIME_PROCESSING_STAGES.sendReplyNotificationProcessing);

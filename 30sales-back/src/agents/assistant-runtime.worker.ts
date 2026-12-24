@@ -10,6 +10,7 @@ import { AssistantAudioTranscriptionService } from './assistant-audio-transcript
 import { ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN, ASSISTANT_RUNTIME_FAILURE_OUTCOMES, ASSISTANT_RUNTIME_LOG_EVENTS, ASSISTANT_RUNTIME_PROCESSING_STAGES, ASSISTANT_RUNTIME_UNKNOWN_DIAGNOSTIC_ERROR_TYPE, ASSISTANT_TRANSCRIPTION_MODEL, estimateAssistantTranscriptionCostUsd, type AssistantRuntimeProcessingStage } from './assistant-runtime.constants';
 import { isWithinBusinessHours } from '../channels/channel-assistant-schedule';
 import { NotificationsRepository } from '../notifications/notifications.repository';
+import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 
 function diagnosticErrorType(error: unknown): string {
   return error instanceof Error && ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN.test(error.name) && error.name.length <= ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH
@@ -291,6 +292,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           outcome: ASSISTANT_RUNTIME_FAILURE_OUTCOMES.pollingFailed,
           failureStage: processingStage,
           failureType: diagnosticErrorType(error),
+          errorDiagnostics: safeErrorDiagnostics(error),
         }));
         return;
       }
@@ -374,6 +376,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           failureStage,
           failureType: diagnosticErrorType(error),
           assistantModelCompleted,
+          errorDiagnostics: safeErrorDiagnostics(error),
           ...(modelDiagnostics ?? {}),
         }));
       } catch (retryError) {
@@ -384,6 +387,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           organizationId: queueEvent.organizationId,
           failureStage: processingStage,
           failureType: diagnosticErrorType(retryError),
+          errorDiagnostics: safeErrorDiagnostics(retryError),
         }));
       }
     } finally {

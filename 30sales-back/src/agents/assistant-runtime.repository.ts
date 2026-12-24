@@ -66,12 +66,9 @@ export class AssistantRuntimeRepository {
       if (!channel?.businessLineId || channel.businessLineStatus !== 'active') return false;
 
       recoveryStage = 'closer_selection';
-      const activeCloserLoad = transaction.select({ userId: closerEvents.assignedToUserId, workload: count() }).from(closerEvents)
-        .where(and(eq(closerEvents.organizationId, conversation.organizationId), inArray(closerEvents.status, ['new', 'acknowledged', 'snoozed'])))
-        .groupBy(closerEvents.assignedToUserId).as('active_closer_load');
-      const [closer] = await transaction.select({ userId: authMember.userId }).from(authMember).leftJoin(activeCloserLoad, eq(activeCloserLoad.userId, authMember.userId))
+      const [closer] = await transaction.select({ userId: authMember.userId }).from(authMember)
         .where(and(eq(authMember.organizationId, conversation.organizationId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`))
-        .orderBy(asc(sql`coalesce(${activeCloserLoad.workload}, 0)`), asc(authMember.createdAt), asc(authMember.userId)).limit(1);
+        .orderBy(asc(authMember.createdAt), asc(authMember.userId)).limit(1);
       if (!closer) return false;
 
       recoveryStage = 'outbox_insert';
@@ -548,14 +545,11 @@ export class AssistantRuntimeRepository {
               await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'lead.status_changed', entityType: 'lead', entityId: lead.id, afterState: { status: 'converted_to_sdr', source: 'assistant_handoff' } });
             }
             await transaction.update(conversations).set({ opportunityId, automationMode: 'human', updatedAt: occurredAt }).where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, conversation.organizationId)));
-            const activeCloserLoad = transaction.select({ userId: closerEvents.assignedToUserId, workload: count() }).from(closerEvents)
-              .where(and(eq(closerEvents.organizationId, conversation.organizationId), inArray(closerEvents.status, ['new', 'acknowledged', 'snoozed'])))
-              .groupBy(closerEvents.assignedToUserId).as('active_closer_load');
             const closerConditions = [eq(authMember.organizationId, conversation.organizationId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`];
             if (opportunityOwnerUserId) closerConditions.push(eq(authMember.userId, opportunityOwnerUserId));
-            const [closer] = await transaction.select({ userId: authMember.userId }).from(authMember).leftJoin(activeCloserLoad, eq(activeCloserLoad.userId, authMember.userId))
+            const [closer] = await transaction.select({ userId: authMember.userId }).from(authMember)
               .where(and(...closerConditions))
-              .orderBy(asc(sql`coalesce(${activeCloserLoad.workload}, 0)`), asc(authMember.createdAt), asc(authMember.userId)).limit(1);
+              .orderBy(asc(authMember.createdAt), asc(authMember.userId)).limit(1);
             if (closer) {
               const eventType = requestsHuman ? 'human_requested' : 'qualified_handoff';
               const [slaPolicy] = await transaction.select({ targetMinutes: closerEventSlaPolicies.targetMinutes, escalateToManagers: closerEventSlaPolicies.escalateToManagers }).from(closerEventSlaPolicies)
@@ -588,12 +582,9 @@ export class AssistantRuntimeRepository {
       if (closerMonitor?.notify && monitorReason && input.result.shouldReply && isMonitorableIntent && !requestsHuman && (!requestsCloser || !closerGroupAlertQueued)
         && conversation.organizationId === CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID && conversation.personId && conversation.automationMode === 'assistant'
         && !conversation.ownerUserId && channel.businessLineId) {
-        const activeCloserLoad = transaction.select({ userId: closerEvents.assignedToUserId, workload: count() }).from(closerEvents)
-          .where(and(eq(closerEvents.organizationId, conversation.organizationId), inArray(closerEvents.status, ['new', 'acknowledged', 'snoozed'])))
-          .groupBy(closerEvents.assignedToUserId).as('active_closer_load');
-        const [closer] = await transaction.select({ userId: authMember.userId }).from(authMember).leftJoin(activeCloserLoad, eq(activeCloserLoad.userId, authMember.userId))
+        const [closer] = await transaction.select({ userId: authMember.userId }).from(authMember)
           .where(and(eq(authMember.organizationId, conversation.organizationId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') @> ARRAY[${ORGANIZATION_CLOSER_ROLES[0]}]::text[]`))
-          .orderBy(asc(sql`coalesce(${activeCloserLoad.workload}, 0)`), asc(authMember.createdAt), asc(authMember.userId)).limit(1);
+          .orderBy(asc(authMember.createdAt), asc(authMember.userId)).limit(1);
         if (closer) {
           const [queuedAlert] = await transaction.insert(outboxEvents).values({
             organizationId: conversation.organizationId,

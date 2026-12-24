@@ -21,6 +21,13 @@ import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_
 
 type AgentSendChannel = { channelId: string; provider: AssistantInboundEventDto['provider']; providerChannelId: string; recipientPhone: string; credentials: { ciphertext: string; iv: string; authTag: string } };
 
+export class AssistantCloserMonitorRecoveryError extends Error {
+  constructor(readonly recoveryStage: string, cause: unknown) {
+    super('Assistant closer monitor recovery failed.', { cause });
+    this.name = 'AssistantCloserMonitorRecoveryError';
+  }
+}
+
 function containsEvidence(source: string | null | undefined, quote: string | null): boolean {
   return Boolean(source?.trim() && quote?.trim() && source.includes(quote.trim()));
 }
@@ -34,7 +41,9 @@ export class AssistantRuntimeRepository {
       || !['qualification', 'information_request', 'meeting_request', 'proposal_request'].includes(result.intent)
       || context.event.organizationId !== CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID) return false;
 
-    return database.transaction(async (transaction) => {
+    let recoveryStage = 'conversation_validation';
+    try {
+      const queued = await database.transaction(async (transaction) => {
       const [conversation] = await transaction.select({ id: conversations.id, organizationId: conversations.organizationId, channelId: conversations.channelId, personId: conversations.personId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId, whatsappBlocked: conversations.whatsappBlocked })
         .from(conversations)
         .where(and(eq(conversations.id, context.event.conversationId), eq(conversations.organizationId, context.event.organizationId)))
@@ -42,11 +51,13 @@ export class AssistantRuntimeRepository {
       if (!conversation || conversation.channelId !== context.event.channelId || !conversation.personId
         || conversation.whatsappBlocked || conversation.automationMode !== 'assistant' || conversation.ownerUserId) return false;
 
+      recoveryStage = 'latest_inbound_validation';
       const [latestInbound] = await transaction.select({ id: messages.id }).from(messages)
         .where(and(eq(messages.organizationId, conversation.organizationId), eq(messages.conversationId, conversation.id), eq(messages.direction, 'inbound')))
         .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
       if (latestInbound?.id !== context.event.messageId) return false;
 
+      recoveryStage = 'channel_validation';
       const [channel] = await transaction.select({ businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status })
         .from(messagingChannels)
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
@@ -54,6 +65,7 @@ export class AssistantRuntimeRepository {
         .limit(1);
       if (!channel?.businessLineId || channel.businessLineStatus !== 'active') return false;
 
+      recoveryStage = 'closer_selection';
       const activeCloserLoad = transaction.select({ userId: closerEvents.assignedToUserId, workload: count() }).from(closerEvents)
         .where(and(eq(closerEvents.organizationId, conversation.organizationId), inArray(closerEvents.status, ['new', 'acknowledged', 'snoozed'])))
         .groupBy(closerEvents.assignedToUserId).as('active_closer_load');
@@ -62,6 +74,7 @@ export class AssistantRuntimeRepository {
         .orderBy(asc(sql`coalesce(${activeCloserLoad.workload}, 0)`), asc(authMember.createdAt), asc(authMember.userId)).limit(1);
       if (!closer) return false;
 
+      recoveryStage = 'outbox_insert';
       const [queuedAlert] = await transaction.insert(outboxEvents).values({
         organizationId: conversation.organizationId,
         eventType: CLOSER_WHATSAPP_ALERT_EVENT,
@@ -72,9 +85,15 @@ export class AssistantRuntimeRepository {
         availableAt: new Date(),
       }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] }).returning({ id: outboxEvents.id });
       if (!queuedAlert) return false;
-      await transaction.insert(auditEvents).values({ organizationId: conversation.organizationId, actorType: 'system', action: 'conversation.closer_monitor_alert_queued', entityType: 'conversation', entityId: conversation.id, afterState: { sourceMessageId: context.event.messageId, recipientUserId: closer.userId, source: 'assistant_reply_processing_recovery' } });
+      return { queued: true, conversationId: conversation.id, organizationId: conversation.organizationId, closerUserId: closer.userId };
+      });
+      if (queued === false) return false;
+      recoveryStage = 'audit_insert';
+      await database.insert(auditEvents).values({ organizationId: queued.organizationId, actorType: 'system', action: 'conversation.closer_monitor_alert_queued', entityType: 'conversation', entityId: queued.conversationId, afterState: { sourceMessageId: context.event.messageId, recipientUserId: queued.closerUserId, source: 'assistant_reply_processing_recovery' } }).catch(() => undefined);
       return true;
-    });
+    } catch (error) {
+      throw new AssistantCloserMonitorRecoveryError(recoveryStage, error);
+    }
   }
 
   async startAssistantRun(input: { organizationId: string; conversationId: string; inboundMessageId: string; queueEventId: string; attempt: number; modelKey: string; promptHash?: string; operation?: typeof ASSISTANT_RUN_OPERATIONS[keyof typeof ASSISTANT_RUN_OPERATIONS] }): Promise<string> {

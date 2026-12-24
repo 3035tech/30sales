@@ -3,7 +3,7 @@ import { env } from '../config/env';
 import { ChannelCredentialResolverService } from '../channels/channel-credential-resolver.service';
 import { ChannelMessagingAdapterRegistry } from '../inbox/channel-messaging-adapter.registry';
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from './assistant-language-model.service';
-import { AssistantRuntimeRepository } from './assistant-runtime.repository';
+import { AssistantCloserMonitorRecoveryError, AssistantRuntimeRepository } from './assistant-runtime.repository';
 import { assistantInboundEventSchema, type AssistantQueueEventDto, type AssistantRuntimeContextDto, type AssistantRuntimeResponseDto } from './assistant-runtime.dto';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { AssistantAudioTranscriptionService } from './assistant-audio-transcription.service';
@@ -322,7 +322,7 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
             const alertQueued = await this.repository.enqueueCloserMonitorAfterReplyFailure({ context: assistantContext, result: assistantResult });
             if (alertQueued) this.logger.warn(JSON.stringify({ event: 'assistant_closer_monitor_recovery', outcome: 'queued', eventId: queueEvent.id, organizationId: queueEvent.organizationId, conversationId: assistantContext.event.conversationId, messageId: assistantContext.event.messageId }));
           } catch (alertError) {
-            this.logger.error(JSON.stringify({ event: 'assistant_closer_monitor_recovery', outcome: 'failed', eventId: queueEvent.id, organizationId: queueEvent.organizationId, conversationId: assistantContext.event.conversationId, messageId: assistantContext.event.messageId, errorDiagnostics: safeErrorDiagnostics(alertError) }));
+            this.logger.error(JSON.stringify({ event: 'assistant_closer_monitor_recovery', outcome: 'failed', eventId: queueEvent.id, organizationId: queueEvent.organizationId, conversationId: assistantContext.event.conversationId, messageId: assistantContext.event.messageId, ...(alertError instanceof AssistantCloserMonitorRecoveryError ? { recoveryStage: alertError.recoveryStage } : {}), errorDiagnostics: safeErrorDiagnostics(alertError) }));
           }
         }
         if (assistantRunId) await this.repository.failAssistantRun({

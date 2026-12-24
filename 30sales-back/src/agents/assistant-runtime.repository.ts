@@ -25,6 +25,12 @@ function containsEvidence(source: string | null | undefined, quote: string | nul
   return Boolean(source?.trim() && quote?.trim() && source.includes(quote.trim()));
 }
 
+function hasExplicitBuyingIntent(message: string): boolean {
+  const normalized = message.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR');
+  if (/\b(?:nao tenho interesse|sem interesse|nao quero (?:comprar|contratar|fechar|adquirir|assinar))\b/.test(normalized)) return false;
+  return /\b(?:tenho interesse|quero (?:comprar|contratar|fechar|adquirir|assinar)|pretendo comprar|vou comprar)\b/.test(normalized);
+}
+
 @Injectable()
 export class AssistantRuntimeRepository {
   async startAssistantRun(input: { organizationId: string; conversationId: string; inboundMessageId: string; queueEventId: string; attempt: number; modelKey: string; promptHash?: string; operation?: typeof ASSISTANT_RUN_OPERATIONS[keyof typeof ASSISTANT_RUN_OPERATIONS] }): Promise<string> {
@@ -512,8 +518,10 @@ export class AssistantRuntimeRepository {
         if (notice) await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: conversation.organizationId, conversationId: conversation.id, occurredAt: occurredAt.toISOString() })})`);
       }
       const closerMonitor = input.result.closerMonitor;
+      const explicitBuyingIntent = hasExplicitBuyingIntent(input.context.messages.at(-1)?.content ?? '');
+      const monitorReason = closerMonitor?.reason ?? (explicitBuyingIntent ? 'O lead declarou interesse direto em comprar ou contratar.' : null);
       const isMonitorableIntent = input.result.intent === 'qualification' || input.result.intent === 'information_request';
-      if (closerMonitor?.notify && closerMonitor.reason && input.result.shouldReply && isMonitorableIntent && !requestsHuman && !requestsCloser
+      if ((closerMonitor?.notify || explicitBuyingIntent) && monitorReason && input.result.shouldReply && (isMonitorableIntent || explicitBuyingIntent) && !requestsHuman && !requestsCloser
         && conversation.organizationId === CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID && conversation.personId && conversation.automationMode === 'assistant'
         && !conversation.ownerUserId && channel.businessLineId) {
         const activeCloserLoad = transaction.select({ userId: closerEvents.assignedToUserId, workload: count() }).from(closerEvents)
@@ -529,7 +537,7 @@ export class AssistantRuntimeRepository {
             aggregateType: 'conversation',
             aggregateId: conversation.id,
             idempotencyKey: `${CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX}monitor:${conversation.id}`,
-            payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, closerUserId: closer.userId, summary: input.result.summary, reason: closerMonitor.reason, nextStep: input.result.nextStep },
+            payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, closerUserId: closer.userId, summary: input.result.summary, reason: monitorReason, nextStep: input.result.nextStep },
             availableAt: occurredAt,
           }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] }).returning({ id: outboxEvents.id });
           if (queuedAlert) {

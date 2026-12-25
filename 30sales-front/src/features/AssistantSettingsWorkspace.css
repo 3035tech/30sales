@@ -17,7 +17,7 @@
 .ui-modal.assistant-profile-modal{width:min(1120px,calc(100vw - 48px));max-height:min(760px,calc(100dvh - 48px))}
 @media(max-width:640px){.ui-modal.assistant-profile-modal{width:calc(100vw - 20px);max-height:calc(100dvh - 20px)}}
 .ui-modal.assistant-profile-modal .assistant-profile-editor{grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;padding:0;border:0;background:transparent}
-.ui-modal.assistant-profile-modal .assistant-profile-prompt textarea{min-height:150px}
+.ui-modal.assistant-profile-modal .assistant-profile-prompt textarea{min-height:500px}
 .ui-modal.assistant-profile-modal .assistant-profile-line,.ui-modal.assistant-profile-modal .assistant-profile-name,.ui-modal.assistant-profile-modal .assistant-profile-direction,.ui-modal.assistant-profile-modal .assistant-profile-context,.ui-modal.assistant-profile-modal .assistant-profile-model{grid-column:span 2}
 .ui-modal.assistant-profile-modal .assistant-profile-editor>.assistant-profile-line{grid-column:span 2}
 .ui-modal.assistant-profile-modal .assistant-profile-check{grid-column:span 3;align-self:center}
@@ -69,13 +69,13 @@ div.ui-tabs.assistant-settings-tabs>button[role=tab][aria-selected=true]{border-
 .assistant-profile-identity-grid>label{grid-column:span 2;display:grid;gap:6px;min-width:0}
 .assistant-profile-identity-grid>label>span,.assistant-profile-identity-grid .assistant-profile-model>span{font-size:var(--font-size-sm);font-weight:600}
 .assistant-profile-identity-grid .assistant-profile-direction small,.assistant-profile-identity-grid .assistant-profile-context small{color:#64748b;font-size:var(--font-size-xs);line-height:1.4}
-.assistant-profile-identity-grid .assistant-profile-options{grid-column:1/-1;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.assistant-profile-identity-grid .assistant-profile-options{display:contents}
 .assistant-profile-identity-grid .assistant-profile-model{grid-column:span 2}
-.assistant-profile-identity-grid .assistant-profile-check{grid-column:span 2}
+.assistant-profile-identity-grid .assistant-profile-check{grid-column:span 1}
 .assistant-profile-editor-panel>.assistant-profile-prompt{display:grid;gap:7px;min-width:0}
-.assistant-profile-editor-panel>.assistant-profile-prompt textarea{min-height:250px}
+.assistant-profile-editor-panel>.assistant-profile-prompt textarea{min-height:500px}
 .assistant-profile-editor-panel>.assistant-profile-feature-pending{margin-top:12px}
 .assistant-profile-editor-panel>.assistant-profile-objection-playbook{width:100%;max-height:calc(min(760px,100dvh - 220px));overflow:auto}
 .ui-modal.assistant-profile-modal .assistant-profile-editor>footer{grid-column:1/-1;padding-top:12px;border-top:1px solid #e2e8f0}
-@media(max-width:900px){.assistant-profile-identity-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.assistant-profile-identity-grid .assistant-profile-options{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media(max-width:640px){.ui-modal.assistant-profile-modal .assistant-profile-editor-tabs{margin-inline:-4px;padding-inline:4px}.assistant-profile-identity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.assistant-profile-identity-grid>label,.assistant-profile-identity-grid .assistant-profile-model,.assistant-profile-identity-grid .assistant-profile-check{grid-column:span 2}.assistant-profile-identity-grid .assistant-profile-options{grid-template-columns:1fr}.assistant-profile-editor-panel>.assistant-profile-prompt textarea{min-height:190px}.assistant-profile-editor-panel>.assistant-profile-objection-playbook{max-height:calc(100dvh - 260px)}}
+@media(max-width:900px){.assistant-profile-identity-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:640px){.ui-modal.assistant-profile-modal .assistant-profile-editor-tabs{margin-inline:-4px;padding-inline:4px}.assistant-profile-identity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.assistant-profile-identity-grid>label,.assistant-profile-identity-grid .assistant-profile-model,.assistant-profile-identity-grid .assistant-profile-check{grid-column:span 2}.assistant-profile-editor-panel>.assistant-profile-prompt textarea{min-height:380px}.ui-modal.assistant-profile-modal .assistant-profile-prompt textarea{min-height:380px}.assistant-profile-editor-panel>.assistant-profile-objection-playbook{max-height:calc(100dvh - 260px)}}

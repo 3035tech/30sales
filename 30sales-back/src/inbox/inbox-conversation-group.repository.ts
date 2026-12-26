@@ -7,7 +7,7 @@ import { channelOperationModeSchema } from '../channels/channels.dto';
 import { ConversationFollowUpCreateDto, ConversationOpportunityCreateDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants';
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
-import { LEAD_STATUS } from '../leads/constants';
+import { CONTACT_OUTREACH_DECISION, LEAD_STATUS } from '../leads/constants';
 import { CHANNEL_PROVIDER, CHANNEL_SEND_BLOCKED_CONNECTION_STATUSES } from '../channels/channels.constants';
 import { INBOX_ACTIVE_CONVERSATION_STATUSES } from './inbox.constants';
 import { InboxConversationAccessRepository } from './inbox-conversation-access.repository';
@@ -83,7 +83,7 @@ export class InboxConversationGroupRepository {
       .orderBy(asc(conversationGroupParticipants.displayName), asc(conversationGroupParticipants.externalParticipantId));
   }
 
-  async startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'channel_unavailable' | 'recipient_landline' | 'forbidden'> {
+  async startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'outreach_blocked' | 'channel_unavailable' | 'recipient_landline' | 'forbidden'> {
     return database.transaction(async (transaction) => {
       const [target] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, personId: people.id, personName: people.name, phone: people.phone, leadContactId: leadContacts.id, businessLineId: leads.businessLineId, leadStatus: leads.status, outreachDecision: leadContacts.outreachDecision })
         .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
@@ -91,6 +91,7 @@ export class InboxConversationGroupRepository {
         .innerJoin(people, and(eq(people.id, leadContacts.personId), eq(people.organizationId, leads.organizationId)))
         .where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, input.input.leadId))).for('update', { of: leads }).limit(1);
       if (!target) return 'not_found';
+      if (target.outreachDecision === CONTACT_OUTREACH_DECISION.blocked) return 'outreach_blocked';
       if (!target.businessLineId) return 'channel_unavailable';
       if (!input.canManageAll) {
         const [membership] = await transaction.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers)

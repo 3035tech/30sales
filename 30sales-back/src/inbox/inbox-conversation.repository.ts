@@ -149,7 +149,7 @@ export class InboxConversationRepository {
     return this.groupRepo.listStoredGroupParticipants(organizationId, conversationId, provider);
   }
 
-  startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'channel_unavailable' | 'recipient_landline' | 'forbidden'> {
+  startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'outreach_blocked' | 'channel_unavailable' | 'recipient_landline' | 'forbidden'> {
     return this.groupRepo.startFromLead(input);
   }
 

@@ -191,6 +191,7 @@ export class InboxService {
     if (result === 'not_found') throw new NotFoundException({ code: 'LEAD_CONVERSATION_TARGET_NOT_FOUND', message: 'The lead, contact, or channel is unavailable in the active organization.' });
     if (result === 'not_ready') throw new ConflictException({ code: 'LEAD_NOT_READY_FOR_OUTREACH', message: 'This lead is not ready for a new outbound conversation.' });
     if (result === 'outreach_permission_required') throw new ConflictException({ code: 'LEAD_OUTREACH_PERMISSION_REQUIRED', message: 'Review and approve contact permission before starting a new conversation.' });
+    if (result === 'outreach_blocked') throw new ConflictException({ code: 'LEAD_CONTACT_OUTREACH_BLOCKED', message: 'This contact is blocked from outreach.' });
     if (result === 'channel_unavailable') throw new ConflictException({ code: 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE', message: 'Choose an active, configured WhatsApp channel with outbound access.' });
     if (result === 'recipient_landline') throw new BadRequestException({ code: 'RECIPIENT_PHONE_LANDLINE', message: 'The contact phone number is a landline and cannot receive WhatsApp messages.' });
     if (result === 'forbidden') throw new ForbiddenException({ code: 'LEAD_CONVERSATION_ACCESS_DENIED', message: 'The current user cannot access this lead or business line.' });

@@ -184,6 +184,16 @@ export type ChannelWebhookEventsPageDto = z.infer<typeof channelWebhookEventsPag
 export const assistantSettingsSchema = z.object({ enabled: z.boolean(), model: z.string(), transcribeAudio: z.boolean(), availableModels: z.array(z.object({ id: z.string(), name: z.string(), provider: z.string() })), systemPrompt: z.string(), updatedAt: z.string().nullable(), runtimeAvailable: z.boolean(), transcriptionAvailable: z.boolean(), businessLineId: z.string().uuid().nullable(), businessLineName: z.string().nullable(), inherited: z.boolean() });
 export const assistantProfileSchema = z.object({ id: z.string().uuid(), businessLineId: z.string().uuid(), direction: z.enum(['inbound', 'outbound']), agentType: z.enum(['first_contact', 'follow_up', 'reply']), replyContext: z.enum(['inbound', 'prospecting', 'campaign', 'inbox_sales']).default('inbound'), name: z.string(), enabled: z.boolean(), model: z.string(), transcribeAudio: z.boolean(), outreachMode: z.enum(['campaign', 'random']).default('campaign'), outreachWindowStart: z.string(), outreachWindowEnd: z.string(), outreachTimeZone: z.string(), outreachDailyFirstContactLimit: z.number().int().min(1).max(2147483647), outreachAllowSaturday: z.boolean(), outreachAllowSunday: z.boolean(), outreachRespectHolidayCalendar: z.boolean(), availableModels: z.array(z.object({ id: z.string(), name: z.string(), provider: z.string() })), systemPrompt: z.string(), updatedAt: z.string(), firstContactMessageVariants: z.array(z.string()).default([]), objectionPlaybook: z.array(z.object({ trigger: z.string(), handling: z.string() })).default([]) });
 export const assistantProfilePreviewSchema = z.object({ replyText: z.string().min(1) });
+export const assistantSimulationEvaluationSchema = z.object({
+  overallRating: z.enum(['strong', 'mixed', 'needs_work']),
+  summary: z.string().min(1),
+  strengths: z.array(z.string()),
+  improvements: z.array(z.object({ issue: z.string(), evidence: z.string(), recommendation: z.string() })),
+  suggestedReplies: z.array(z.object({ leadMessage: z.string(), originalReply: z.string(), suggestedReply: z.string(), reason: z.string() })),
+  observationAssessment: z.string(),
+  promptChanges: z.array(z.object({ title: z.string(), evidence: z.string(), instruction: z.string() })),
+});
+export type AssistantSimulationEvaluation = z.infer<typeof assistantSimulationEvaluationSchema>;
 export type AssistantProfileDto = z.infer<typeof assistantProfileSchema>;
 export const conversationTagSchema = z.object({ id: z.string().uuid(), name: z.string(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#dbeafe'), origin: z.enum(['local','whatsapp','both']).default('local'), providerSyncState: z.enum(['local','provider_accepted','provider_confirmed','failed']).default('local') });
 export const INBOX_REPLY_SNIPPET_CATEGORIES = ['general', 'presentation', 'qualification', 'pricing', 'scheduling', 'follow_up'] as const;

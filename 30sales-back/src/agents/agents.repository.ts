@@ -79,11 +79,17 @@ export class AgentsRepository {
     });
   }
 
-  async saveAssistantProfile(input: AssistantProfileRepositoryDto): Promise<AssistantProfileDto | null | 'not_found' | 'context_in_use' | 'inbox_sales_profile_exists'> {
+  async saveAssistantProfile(input: AssistantProfileRepositoryDto): Promise<AssistantProfileDto | null | 'not_found' | 'stale' | 'context_in_use' | 'inbox_sales_profile_exists'> {
     return database.transaction(async (transaction) => {
       const [line] = await transaction.select({ id: businessLines.id }).from(businessLines)
         .where(and(eq(businessLines.organizationId, input.organizationId), eq(businessLines.id, input.input.businessLineId), eq(businessLines.status, 'active'))).for('update').limit(1);
       if (!line) return null;
+      if (input.profileId && input.input.expectedUpdatedAt) {
+        const [currentProfile] = await transaction.select({ updatedAt: assistantProfiles.updatedAt }).from(assistantProfiles)
+          .where(and(eq(assistantProfiles.id, input.profileId), eq(assistantProfiles.organizationId, input.organizationId), eq(assistantProfiles.businessLineId, input.input.businessLineId))).for('update').limit(1);
+        if (!currentProfile) return 'not_found';
+        if (currentProfile.updatedAt.toISOString() !== input.input.expectedUpdatedAt) return 'stale';
+      }
       const agentType = input.input.agentType ?? (input.input.direction === 'outbound' ? ASSISTANT_AGENT_TYPE.firstContact : ASSISTANT_AGENT_TYPE.reply);
       if (agentType === ASSISTANT_AGENT_TYPE.reply && input.input.replyContext === ASSISTANT_REPLY_CONTEXT.inboxSales) {
         const [existingProfile] = await transaction.select({ id: assistantProfiles.id }).from(assistantProfiles)

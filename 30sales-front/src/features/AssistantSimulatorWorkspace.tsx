@@ -2,30 +2,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, Check, ChevronDown, FlaskConical, MessageSquarePlus, Mic, Plus, Send, Sparkles, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
-import { Button, IconButton, SelectField, TextareaField } from '../components/ui/FormControls'
+import { Button, CheckboxField, IconButton, SelectField, TextareaField } from '../components/ui/FormControls'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
-import { api, type AssistantProfileDto, type BusinessLineDto } from '../lib/api'
+import { api, type AssistantProfileDto, type AssistantSimulationEvaluation, type BusinessLineDto } from '../lib/api'
 import { useAudioRecorder } from './inbox/useAudioRecorder'
 import './AssistantSimulatorWorkspace.css'
 
-type SimMessage = { id: string; role: 'user' | 'assistant'; content: string; kind?: 'evaluation' }
-type SimSession = { id: string; profileId: string; businessLineId: string; title: string; opening: string; messages: SimMessage[]; createdAt: string }
+type SimMessage = { id: string; role: 'user' | 'assistant'; content: string }
+type SimSession = { id: string; profileId: string; businessLineId: string; title: string; opening: string; messages: SimMessage[]; createdAt: string; observations: string; evaluation?: AssistantSimulationEvaluation; evaluationMessageCount?: number; evaluationObservations?: string; approvedPromptChanges?: number[]; promptRevision?: { previousPrompt: string; appliedUpdatedAt: string } }
 const emojiChoices = ['🙂', '👋', '😊', '🙏', '👍', '🤔', '💬', '❤️']
 const makeId = () => crypto.randomUUID()
+const promptChangesSectionTitle = '## Aprendizados aprovados de simulações'
 const sessionKey = (organizationId: string, lineId: string) => `30sales:assistant-simulator:${organizationId}:${lineId}`
 const profilePrompt = (profile: AssistantProfileDto) => `${profile.systemPrompt}${profile.objectionPlaybook.length ? '\n\n## Objeções e como tratá-las:\n' + profile.objectionPlaybook.map((entry) => `- Situação: "${entry.trigger}"\n  Como tratar: ${entry.handling}`).join('\n') : ''}`
-const simSessionSchema = z.object({ id: z.string(), profileId: z.string(), businessLineId: z.string(), title: z.string(), opening: z.string(), createdAt: z.string(), messages: z.array(z.object({ id: z.string(), role: z.enum(['user', 'assistant']), content: z.string(), kind: z.literal('evaluation').optional() })) })
+const simSessionSchema = z.object({ id: z.string(), profileId: z.string(), businessLineId: z.string(), title: z.string(), opening: z.string(), createdAt: z.string(), messages: z.array(z.object({ id: z.string(), role: z.enum(['user', 'assistant']), content: z.string(), kind: z.literal('evaluation').optional() })), observations: z.string().default(''), evaluation: z.object({ overallRating: z.enum(['strong', 'mixed', 'needs_work']), summary: z.string(), strengths: z.array(z.string()), improvements: z.array(z.object({ issue: z.string(), evidence: z.string(), recommendation: z.string() })), suggestedReplies: z.array(z.object({ leadMessage: z.string(), originalReply: z.string(), suggestedReply: z.string(), reason: z.string() })), observationAssessment: z.string(), promptChanges: z.array(z.object({ title: z.string(), evidence: z.string(), instruction: z.string() })).default([]) }).optional(), evaluationMessageCount: z.number().int().optional(), evaluationObservations: z.string().optional(), approvedPromptChanges: z.array(z.number().int()).default([]), promptRevision: z.object({ previousPrompt: z.string(), appliedUpdatedAt: z.string() }).optional() })
 
 function readSessions(key: string): SimSession[] {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     if (!Array.isArray(raw)) return []
-    return raw.flatMap((value) => { const parsed = simSessionSchema.safeParse(value); return parsed.success ? [parsed.data] : [] })
+    return raw.flatMap((value) => { const parsed = simSessionSchema.safeParse(value); return parsed.success ? [{ ...parsed.data, messages: parsed.data.messages.filter((message) => !message.kind) }] : [] })
   } catch { return [] }
 }
 
 export function AssistantSimulatorWorkspace({ organizationId }: { organizationId: string }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [lines, setLines] = useState<BusinessLineDto[]>([])
   const [lineId, setLineId] = useState('')
   const [profiles, setProfiles] = useState<AssistantProfileDto[]>([])
@@ -38,6 +39,8 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
   const [sending, setSending] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [evaluating, setEvaluating] = useState(false)
+  const [applyingPrompt, setApplyingPrompt] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [openingVisible, setOpeningVisible] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -94,7 +97,7 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
 
   const addSession = () => {
     if (!profileId) return
-    const session: SimSession = { id: makeId(), profileId, businessLineId: lineId, title: t('assistantSimulator.newSessionTitle'), opening: opener, createdAt: new Date().toISOString(), messages: [{ id: makeId(), role: 'assistant', content: opener }] }
+    const session: SimSession = { id: makeId(), profileId, businessLineId: lineId, title: t('assistantSimulator.newSessionTitle'), opening: opener, createdAt: new Date().toISOString(), messages: [{ id: makeId(), role: 'assistant', content: opener }], observations: '' }
     setSessions((current) => [session, ...current])
     setActiveId(session.id)
     setDraft('')
@@ -107,14 +110,15 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
     const text = content.trim()
     if (!activeSession || !activeProfile || !text || sending || evaluating) return
     const userMessage: SimMessage = { id: makeId(), role: 'user', content: text }
-    const nextMessages = [...activeSession.messages.filter((message) => !message.kind), userMessage]
+    const nextMessages = [...activeSession.messages, userMessage]
     const title = activeSession.title === t('assistantSimulator.newSessionTitle') ? text.slice(0, 64) : activeSession.title
     updateSession(activeSession.id, (session) => ({ ...session, title, messages: nextMessages }))
     setDraft('')
     setSending(true)
     setError('')
     try {
-      const result = await api.agents.simulateAssistantConversation({ businessLineId: activeSession.businessLineId, action: 'reply', model: activeProfile.model, systemPrompt: profilePrompt(activeProfile), messages: nextMessages.map(({ role, content: messageContent }) => ({ role, content: messageContent })) })
+      const result = await api.agents.simulateAssistantConversation({ businessLineId: activeSession.businessLineId, action: 'reply', locale: i18n.resolvedLanguage === 'en' ? 'en' : 'pt-BR', model: activeProfile.model, systemPrompt: profilePrompt(activeProfile), messages: nextMessages.map(({ role, content: messageContent }) => ({ role, content: messageContent })) })
+      if (result.action !== 'reply') throw new Error('Unexpected simulator response.')
       updateSession(activeSession.id, (session) => ({ ...session, messages: [...session.messages, { id: makeId(), role: 'assistant', content: result.text }] }))
     } catch {
       updateSession(activeSession.id, (session) => ({ ...session, messages: session.messages.filter((message) => message.id !== userMessage.id) }))
@@ -141,15 +145,112 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
   useEffect(() => () => { audio.cancelAudioRecording() }, [activeId, audio.cancelAudioRecording])
 
   const evaluate = async () => {
-    if (!activeSession || !activeProfile || activeSession.messages.filter((message) => !message.kind).length < 3 || evaluating) return
+    if (!activeSession || !activeProfile || activeSession.messages.length < 3 || evaluating) return
+    setReviewOpen(true)
     setEvaluating(true)
     setError('')
     try {
-      const result = await api.agents.simulateAssistantConversation({ businessLineId: activeSession.businessLineId, action: 'evaluate', model: activeProfile.model, systemPrompt: profilePrompt(activeProfile), messages: activeSession.messages.filter((message) => !message.kind).map(({ role, content }) => ({ role, content })) })
-      updateSession(activeSession.id, (session) => ({ ...session, messages: [...session.messages, { id: makeId(), role: 'assistant', content: result.text, kind: 'evaluation' }] }))
+      const result = await api.agents.simulateAssistantConversation({ businessLineId: activeSession.businessLineId, action: 'evaluate', locale: i18n.resolvedLanguage === 'en' ? 'en' : 'pt-BR', model: activeProfile.model, systemPrompt: profilePrompt(activeProfile), observations: activeSession.observations, messages: activeSession.messages.map(({ role, content }) => ({ role, content })) })
+      if (result.action !== 'evaluate') throw new Error('Unexpected simulator response.')
+      updateSession(activeSession.id, (session) => ({ ...session, evaluation: result.evaluation, evaluationMessageCount: session.messages.length, evaluationObservations: session.observations, approvedPromptChanges: [] }))
     } catch { setError(t('assistantSimulator.simulationFailed')) }
     finally { setEvaluating(false) }
   }
+
+  const applyApprovedPromptChanges = async () => {
+    if (!activeSession || !activeProfile || !activeSession.evaluation || !activeSession.approvedPromptChanges?.length || applyingPrompt) return
+    setApplyingPrompt(true)
+    setError('')
+    try {
+      const freshProfiles = await api.agents.listAssistantProfiles(activeSession.businessLineId)
+      const freshProfile = freshProfiles.find((profile) => profile.id === activeProfile.id)
+      if (!freshProfile || freshProfile.updatedAt !== activeProfile.updatedAt) {
+        setProfiles(freshProfiles)
+        setError(t('assistantSimulator.profileChanged'))
+        return
+      }
+      const selected = activeSession.approvedPromptChanges.map((index) => activeSession.evaluation?.promptChanges[index]).filter((item): item is NonNullable<typeof item> => Boolean(item))
+      const additions = selected.filter((item) => !freshProfile.systemPrompt.includes(item.instruction))
+      if (!additions.length) { setError(t('assistantSimulator.promptChangesAlreadyPresent')); return }
+      const sectionTitle = promptChangesSectionTitle
+      const newInstructions = additions.map((item) => `- ${item.title}: ${item.instruction}`).join('\n')
+      const existingSectionIndex = freshProfile.systemPrompt.lastIndexOf(sectionTitle)
+      const nextPrompt = existingSectionIndex >= 0
+        ? `${freshProfile.systemPrompt.slice(0, existingSectionIndex).trim()}\n\n${sectionTitle}\n${freshProfile.systemPrompt.slice(existingSectionIndex + sectionTitle.length).trim()}\n${newInstructions}`
+        : `${freshProfile.systemPrompt.trim()}\n\n${sectionTitle}\n${newInstructions}`
+      const updated = await api.agents.updateAssistantProfile(freshProfile.id, {
+        businessLineId: freshProfile.businessLineId,
+        direction: freshProfile.direction,
+        agentType: freshProfile.agentType,
+        replyContext: freshProfile.replyContext,
+        name: freshProfile.name,
+        enabled: freshProfile.enabled,
+        model: freshProfile.model,
+        transcribeAudio: freshProfile.transcribeAudio,
+        systemPrompt: nextPrompt,
+        expectedUpdatedAt: freshProfile.updatedAt,
+        firstContactMessageVariants: freshProfile.firstContactMessageVariants,
+        objectionPlaybook: freshProfile.objectionPlaybook,
+        outreachMode: freshProfile.outreachMode,
+        outreachWindowStart: freshProfile.outreachWindowStart,
+        outreachWindowEnd: freshProfile.outreachWindowEnd,
+        outreachTimeZone: freshProfile.outreachTimeZone,
+        outreachDailyFirstContactLimit: freshProfile.outreachDailyFirstContactLimit,
+        outreachAllowSaturday: freshProfile.outreachAllowSaturday,
+        outreachAllowSunday: freshProfile.outreachAllowSunday,
+        outreachRespectHolidayCalendar: freshProfile.outreachRespectHolidayCalendar,
+      })
+      setProfiles((current) => current.map((profile) => profile.id === updated.id ? updated : profile))
+      updateSession(activeSession.id, (session) => ({ ...session, approvedPromptChanges: [], promptRevision: { previousPrompt: freshProfile.systemPrompt, appliedUpdatedAt: updated.updatedAt } }))
+      setError('')
+    } catch {
+      setError(t('assistantSimulator.promptApplyFailed'))
+    } finally { setApplyingPrompt(false) }
+  }
+
+  const restorePreviousPrompt = async () => {
+    if (!activeSession?.promptRevision || !activeProfile || applyingPrompt) return
+    setApplyingPrompt(true)
+    setError('')
+    try {
+      const freshProfiles = await api.agents.listAssistantProfiles(activeSession.businessLineId)
+      const freshProfile = freshProfiles.find((profile) => profile.id === activeProfile.id)
+      if (!freshProfile || freshProfile.updatedAt !== activeSession.promptRevision.appliedUpdatedAt) {
+        setProfiles(freshProfiles)
+        setError(t('assistantSimulator.profileChanged'))
+        return
+      }
+      const updated = await api.agents.updateAssistantProfile(freshProfile.id, {
+        businessLineId: freshProfile.businessLineId,
+        direction: freshProfile.direction,
+        agentType: freshProfile.agentType,
+        replyContext: freshProfile.replyContext,
+        name: freshProfile.name,
+        enabled: freshProfile.enabled,
+        model: freshProfile.model,
+        transcribeAudio: freshProfile.transcribeAudio,
+        systemPrompt: activeSession.promptRevision.previousPrompt,
+        expectedUpdatedAt: freshProfile.updatedAt,
+        firstContactMessageVariants: freshProfile.firstContactMessageVariants,
+        objectionPlaybook: freshProfile.objectionPlaybook,
+        outreachMode: freshProfile.outreachMode,
+        outreachWindowStart: freshProfile.outreachWindowStart,
+        outreachWindowEnd: freshProfile.outreachWindowEnd,
+        outreachTimeZone: freshProfile.outreachTimeZone,
+        outreachDailyFirstContactLimit: freshProfile.outreachDailyFirstContactLimit,
+        outreachAllowSaturday: freshProfile.outreachAllowSaturday,
+        outreachAllowSunday: freshProfile.outreachAllowSunday,
+        outreachRespectHolidayCalendar: freshProfile.outreachRespectHolidayCalendar,
+      })
+      setProfiles((current) => current.map((profile) => profile.id === updated.id ? updated : profile))
+      updateSession(activeSession.id, (session) => ({ ...session, promptRevision: undefined, approvedPromptChanges: [] }))
+    } catch { setError(t('assistantSimulator.promptRestoreFailed')) }
+    finally { setApplyingPrompt(false) }
+  }
+
+  const evaluationIsCurrent = activeSession?.evaluation !== undefined
+    && activeSession.evaluationMessageCount === activeSession.messages.length
+    && activeSession.evaluationObservations === activeSession.observations
 
   if (loading) return <WorkspaceState kind="loading" message={t('common.loading')} />
   if (!lines.length) return <WorkspaceState kind="empty" message={t('assistantSimulator.noBusinessLines')} />
@@ -164,15 +265,28 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
         <label><span>{t('assistantSimulator.agent')}</span><SelectField value={profileId} onChange={(event) => setProfileId(event.target.value)} disabled={!replyProfiles.length}><option value="">{replyProfiles.length ? t('assistantSimulator.selectAgent') : t('assistantSimulator.noAgents')}</option>{replyProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</SelectField></label>
       </div>
       <div className="assistant-simulator-session-list" aria-label={t('assistantSimulator.title')}>
-        {sessions.map((session) => <div className={`assistant-simulator-session${session.id === activeId ? ' is-active' : ''}`} key={session.id}><Button type="button" className="assistant-simulator-session-open" onClick={() => { setActiveId(session.id); setError('') }}><MessageSquarePlus size={16} /><span>{session.title}</span><small>{session.messages.filter((message) => !message.kind).length - 1}</small></Button><IconButton label={`${t('assistantSimulator.deleteSession')}: ${session.title}`} onClick={() => { setSessions((current) => current.filter((item) => item.id !== session.id)); if (activeId === session.id) setActiveId('') }}><Trash2 size={15} /></IconButton></div>)}
+        {sessions.map((session) => <div className={`assistant-simulator-session${session.id === activeId ? ' is-active' : ''}`} key={session.id}><Button type="button" className="assistant-simulator-session-open" onClick={() => { setActiveId(session.id); setError('') }}><MessageSquarePlus size={16} /><span>{session.title}</span><small>{session.messages.length - 1}</small></Button><IconButton label={`${t('assistantSimulator.deleteSession')}: ${session.title}`} onClick={() => { setSessions((current) => current.filter((item) => item.id !== session.id)); if (activeId === session.id) setActiveId('') }}><Trash2 size={15} /></IconButton></div>)}
         {!sessions.length && <p className="assistant-simulator-list-empty">{t('assistantSimulator.emptyHint')}</p>}
       </div>
     </aside>
     <section className="assistant-simulator-chat">
       {!activeSession ? <div className="assistant-simulator-welcome"><span className="assistant-simulator-mark"><FlaskConical size={24} /></span><h2>{t('assistantSimulator.emptyTitle')}</h2><p>{t('assistantSimulator.emptyHint')}</p><Button type="button" variant="primary" onClick={addSession} disabled={!profileId}><Plus size={16} />{t('assistantSimulator.newSession')}</Button>{!replyProfiles.length && <small>{t('assistantSimulator.noAgents')}</small>}</div> : <>
-        <header className="assistant-simulator-chat-header"><div><span>{activeSession.title}</span><small><Bot size={14} />{activeProfile?.name ?? t('assistantSimulator.agentUnavailable')}</small></div><Button type="button" onClick={() => void evaluate()} disabled={evaluating || sending || activeSession.messages.filter((message) => !message.kind).length < 3 || !activeProfile}><Sparkles size={16} />{evaluating ? t('assistantSimulator.evaluating') : t('assistantSimulator.evaluate')}</Button></header>
+        <header className="assistant-simulator-chat-header"><div><span>{activeSession.title}</span><small><Bot size={14} />{activeProfile?.name ?? t('assistantSimulator.agentUnavailable')}</small></div><Button type="button" onClick={() => setReviewOpen((open) => !open)} disabled={evaluating || sending || activeSession.messages.length < 3 || !activeProfile}><Sparkles size={16} />{evaluating ? t('assistantSimulator.evaluating') : activeSession.evaluation ? t('assistantSimulator.openReview') : t('assistantSimulator.evaluate')}</Button></header>
         <div className={`assistant-simulator-opening${openingVisible ? '' : ' is-collapsed'}`}><Button type="button" aria-expanded={openingVisible} aria-label={t('assistantSimulator.toggleOpening')} onClick={() => setOpeningVisible((visible) => !visible)}><ChevronDown size={15} /></Button><div><strong>{t('assistantSimulator.opening')}</strong>{openingVisible && <span>{activeSession.opening}</span>}</div></div>
-        <div className="assistant-simulator-messages" ref={scrollRef} aria-live="polite">{activeSession.messages.map((message) => <article className={`assistant-simulator-message is-${message.role}${message.kind ? ' is-evaluation' : ''}`} key={message.id}><span>{message.kind ? <Sparkles size={14} /> : message.role === 'assistant' ? <Bot size={14} /> : null}{message.kind ? t('assistantSimulator.evaluationTitle') : message.role === 'assistant' ? t('assistantSimulator.agentRole') : t('assistantSimulator.you')}</span><p>{message.content}</p></article>)}{(sending || evaluating || transcribing) && <div className="assistant-simulator-working" role="status"><span /><span /><span />{transcribing ? t('assistantSimulator.transcribing') : evaluating ? t('assistantSimulator.evaluating') : t('assistantSimulator.agentRole')}</div>}</div>
+        <div className="assistant-simulator-messages" ref={scrollRef} aria-live="polite">{activeSession.messages.map((message) => <article className={`assistant-simulator-message is-${message.role}`} key={message.id}><span>{message.role === 'assistant' ? <Bot size={14} /> : null}{message.role === 'assistant' ? t('assistantSimulator.agentRole') : t('assistantSimulator.you')}</span><p>{message.content}</p></article>)}{sending && <div className="assistant-simulator-working" role="status"><span /><span /><span />{t('assistantSimulator.agentRole')}</div>}
+          {reviewOpen && <section className="assistant-simulator-review" aria-label={t('assistantSimulator.evaluationTitle')}><header><div><span><Sparkles size={16} />{t('assistantSimulator.evaluationTitle')}</span><p>{t('assistantSimulator.observationsHint')}</p></div><IconButton label={t('common.close')} onClick={() => setReviewOpen(false)}><X size={16} /></IconButton></header>
+            <label className="assistant-simulator-observations"><span>{t('assistantSimulator.observationsLabel')}</span><TextareaField value={activeSession.observations} onChange={(event) => updateSession(activeSession.id, (session) => ({ ...session, observations: event.target.value }))} maxLength={4000} rows={3} placeholder={t('assistantSimulator.observationsPlaceholder')} aria-label={t('assistantSimulator.observationsLabel')} /></label>
+            {activeSession.promptRevision && <p className="assistant-simulator-applied" role="status">{t('assistantSimulator.promptApplied')}</p>}
+            {activeSession.evaluation && <div className="assistant-simulator-evaluation-result"><div className={`assistant-simulator-rating is-${activeSession.evaluation.overallRating}`}>{t(`assistantSimulator.rating.${activeSession.evaluation.overallRating}`)}</div><p className="assistant-simulator-evaluation-summary">{activeSession.evaluation.summary}</p>{!evaluationIsCurrent && <p className="assistant-simulator-stale">{t('assistantSimulator.evaluationStale')}</p>}
+              {!!activeSession.evaluation.strengths.length && <section><h3>{t('assistantSimulator.strengths')}</h3><ul>{activeSession.evaluation.strengths.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
+              {!!activeSession.evaluation.improvements.length && <section><h3>{t('assistantSimulator.improvements')}</h3>{activeSession.evaluation.improvements.map((item, index) => <article key={`${index}-${item.issue}`}><strong>{item.issue}</strong><blockquote>{item.evidence}</blockquote><p>{item.recommendation}</p></article>)}</section>}
+              {!!activeSession.evaluation.suggestedReplies.length && <section><h3>{t('assistantSimulator.suggestedReplies')}</h3>{activeSession.evaluation.suggestedReplies.map((item, index) => <article key={`${index}-${item.leadMessage}`}><small>{t('assistantSimulator.leadMessage')}</small><blockquote>{item.leadMessage}</blockquote><small>{t('assistantSimulator.originalReply')}</small><blockquote>{item.originalReply}</blockquote><small>{t('assistantSimulator.suggestedReply')}</small><p>{item.suggestedReply}</p><small>{item.reason}</small></article>)}</section>}
+              {!!activeSession.evaluation.promptChanges.length && <section><h3>{t('assistantSimulator.promptChanges')}</h3><p className="assistant-simulator-prompt-change-hint">{t('assistantSimulator.promptChangesHint')}</p>{activeSession.evaluation.promptChanges.map((item, index) => <article className="assistant-simulator-prompt-change" key={`${index}-${item.title}`}><label><CheckboxField checked={activeSession.approvedPromptChanges?.includes(index) ?? false} disabled={applyingPrompt} onChange={(event) => updateSession(activeSession.id, (session) => ({ ...session, approvedPromptChanges: event.target.checked ? [...new Set([...(session.approvedPromptChanges ?? []), index])] : (session.approvedPromptChanges ?? []).filter((approved) => approved !== index) }))} /><strong>{item.title}</strong></label><blockquote>{item.evidence}</blockquote><p>{item.instruction}</p></article>)}</section>}
+              <section><h3>{t('assistantSimulator.observationAssessment')}</h3><p>{activeSession.evaluation.observationAssessment}</p></section>
+            </div>}
+            <div className="assistant-simulator-review-actions">{activeSession.promptRevision && <Button type="button" onClick={() => void restorePreviousPrompt()} disabled={applyingPrompt}><X size={15} />{applyingPrompt ? t('assistantSimulator.applyingPrompt') : t('assistantSimulator.restorePrompt')}</Button>}{activeSession.evaluation?.promptChanges.length ? <Button type="button" variant="primary" onClick={() => void applyApprovedPromptChanges()} disabled={applyingPrompt || !activeSession.approvedPromptChanges?.length || !evaluationIsCurrent}><Check size={15} />{applyingPrompt ? t('assistantSimulator.applyingPrompt') : t('assistantSimulator.applyPromptChanges')}</Button> : null}<Button type="button" onClick={() => void evaluate()} disabled={evaluating || sending}>{evaluating ? t('assistantSimulator.evaluating') : activeSession.evaluation ? t('assistantSimulator.reevaluate') : t('assistantSimulator.generateEvaluation')}</Button></div>
+          </section>}
+        </div>
         {error && <p className="assistant-simulator-error" role="alert">{error}</p>}
         <form className="assistant-simulator-composer" onSubmit={(event) => { event.preventDefault(); void sendText(draft) }}>
           {emojiOpen && <div className="assistant-simulator-emoji-list" role="group" aria-label={t('assistantSimulator.emoji')}>{emojiChoices.map((emoji) => <Button type="button" key={emoji} onClick={() => { setDraft((value) => `${value}${emoji}`); setEmojiOpen(false) }}>{emoji}</Button>)}</div>}

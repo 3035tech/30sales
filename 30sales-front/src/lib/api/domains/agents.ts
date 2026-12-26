@@ -1,12 +1,12 @@
 import { request } from '../request';
 import { apiRequest } from '../client';
 import { z } from 'zod';
-import { assistantProfilePreviewSchema, assistantProfileSchema, assistantSettingsSchema } from '../contracts';
+import { assistantProfilePreviewSchema, assistantProfileSchema, assistantSettingsSchema, assistantSimulationEvaluationSchema } from '../contracts';
 import { ASSISTANT_CONVERSATION_ASSIST_MODES } from '../../agentConstants';
 
 
 export const agentsApi = {
-    simulateAssistantConversation: (input: { businessLineId: string; action: 'reply' | 'evaluate'; model: string; systemPrompt: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> }) => request('/api/v1/agents/assistant/simulator', z.object({ text: z.string().min(1) }), { method: 'POST', body: JSON.stringify(input) }),
+    simulateAssistantConversation: (input: { businessLineId: string; action: 'reply' | 'evaluate'; locale: 'pt-BR' | 'en'; model: string; systemPrompt: string; observations?: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> }) => request('/api/v1/agents/assistant/simulator', z.discriminatedUnion('action', [z.object({ action: z.literal('reply'), text: z.string().min(1) }), z.object({ action: z.literal('evaluate'), evaluation: assistantSimulationEvaluationSchema })]), { method: 'POST', body: JSON.stringify(input) }),
     transcribeSimulatorAudio: async (file: File) => {
       const form = new FormData(); form.append('file', file);
       const response = await apiRequest('/api/v1/agents/assistant/simulator/audio-transcription', { method: 'POST', body: form, headers: { accept: 'application/json' } });
@@ -23,7 +23,7 @@ export const agentsApi = {
     listAssistantProfiles: (businessLineId: string) => request(`/api/v1/agents/profiles?businessLineId=${encodeURIComponent(businessLineId)}`, z.array(assistantProfileSchema)),
     previewAssistantProfile: (input: { businessLineId: string; direction: 'inbound' | 'outbound'; locale: 'pt-BR' | 'en'; model: string; systemPrompt: string }) => request('/api/v1/agents/profiles/preview', assistantProfilePreviewSchema, { method: 'POST', body: JSON.stringify(input) }),
     createAssistantProfile: (input: { businessLineId: string; direction: 'inbound' | 'outbound'; agentType: 'first_contact' | 'follow_up' | 'reply'; replyContext: 'inbound' | 'prospecting' | 'campaign' | 'inbox_sales'; name: string; enabled: boolean; model: string; transcribeAudio: boolean; systemPrompt: string; firstContactMessageVariants: string[]; outreachMode: 'campaign' | 'random' }) => request('/api/v1/agents/profiles', assistantProfileSchema, { method: 'POST', body: JSON.stringify(input) }),
-    updateAssistantProfile: (id: string, input: { businessLineId: string; direction: 'inbound' | 'outbound'; agentType: 'first_contact' | 'follow_up' | 'reply'; replyContext: 'inbound' | 'prospecting' | 'campaign' | 'inbox_sales'; name: string; enabled: boolean; model: string; transcribeAudio: boolean; systemPrompt: string; firstContactMessageVariants: string[]; outreachMode: 'campaign' | 'random' }) => request(`/api/v1/agents/profiles/${encodeURIComponent(id)}`, assistantProfileSchema, { method: 'PATCH', body: JSON.stringify(input) }),
+    updateAssistantProfile: (id: string, input: { businessLineId: string; direction: 'inbound' | 'outbound'; agentType: 'first_contact' | 'follow_up' | 'reply'; replyContext: 'inbound' | 'prospecting' | 'campaign' | 'inbox_sales'; name: string; enabled: boolean; model: string; transcribeAudio: boolean; systemPrompt: string; expectedUpdatedAt?: string; firstContactMessageVariants: string[]; objectionPlaybook: Array<{ trigger: string; handling: string }>; outreachMode: 'campaign' | 'random'; outreachWindowStart: string; outreachWindowEnd: string; outreachTimeZone: string; outreachDailyFirstContactLimit: number; outreachAllowSaturday: boolean; outreachAllowSunday: boolean; outreachRespectHolidayCalendar: boolean }) => request(`/api/v1/agents/profiles/${encodeURIComponent(id)}`, assistantProfileSchema, { method: 'PATCH', body: JSON.stringify(input) }),
     deleteAssistantProfile: (id: string) => request(`/api/v1/agents/profiles/${encodeURIComponent(id)}`, z.object({ deleted: z.literal(true) }), { method: 'DELETE' }),
     generateOpportunityBriefing: (opportunityId: string) => request(`/api/v1/agents/assistant/opportunities/${encodeURIComponent(opportunityId)}/briefing`, z.object({ briefingText: z.string() }), { method: 'POST' }),
   };

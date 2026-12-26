@@ -104,7 +104,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
   const [startConversationLead, setStartConversationLead] = useState<LeadDto | null>(null)
   const [startConversationContacts, setStartConversationContacts] = useState<LeadContactDto[]>([])
   const [startConversationContactId, setStartConversationContactId] = useState('')
-  const [startConversationChannels, _setStartConversationChannels] = useState<ChannelDto[]>([])
+  const [startConversationChannels, setStartConversationChannels] = useState<ChannelDto[]>([])
   const [startConversationChannelId, setStartConversationChannelId] = useState('')
   const [startConversationMessage, setStartConversationMessage] = useState('')
   const [startConversationMessageEdited, setStartConversationMessageEdited] = useState(false)
@@ -116,9 +116,9 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
   const [startConversationCompanyPermissionEvidence, setStartConversationCompanyPermissionEvidence] = useState('')
   const [startConversationContactPermissionBasis, setStartConversationContactPermissionBasis] = useState<OutreachBasis | ''>('')
   const [startConversationContactPermissionEvidence, setStartConversationContactPermissionEvidence] = useState('')
-  const [startConversationCompanyName, _setStartConversationCompanyName] = useState('')
-  const [startConversationVariantIndex, _setStartConversationVariantIndex] = useState(0)
-  const [startConversationIdempotencyKey, _setStartConversationIdempotencyKey] = useState('')
+  const [startConversationCompanyName, setStartConversationCompanyName] = useState('')
+  const [startConversationVariantIndex, setStartConversationVariantIndex] = useState(0)
+  const [startConversationIdempotencyKey, setStartConversationIdempotencyKey] = useState('')
   const [confirmAssignedLeadSend, setConfirmAssignedLeadSend] = useState(false)
   const [startConversationLoading, setStartConversationLoading] = useState(false)
   const [startConversationError, setStartConversationError] = useState('')
@@ -250,6 +250,8 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
     if (sendingFirstMessageLeadId === lead.id) return
     setSendingFirstMessageLeadId(lead.id)
     setStartConversationLoading(true)
+    setStartConversationError('')
+    setConfirmAssignedLeadSend(false)
     try {
       const [channels, contacts] = await Promise.all([api.inbox.channels(), api.leads.contacts(lead.id)])
       const available = channels.filter((channel) => channel.businessLineId === lead.businessLineId && channel.provider === 'evolution' && channel.isActive && channel.isConfigured && ['outbound', 'hybrid'].includes(channel.operationMode) && channel.connectionStatus !== 'connecting' && channel.connectionStatus !== 'disconnected')
@@ -259,18 +261,31 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
       let selectedContact: LeadContactDto | undefined
       if (displayPhone) { const displayDigits = displayPhone.replace(/\D/g, ''); selectedContact = usableContacts.find((c) => c.phone?.replace(/\D/g, '') === displayDigits) }
       if (!selectedContact) { selectedContact = usableContacts.find((c) => c.isPrimary) ?? usableContacts[0] }
-      if (!selectedContact && displayPhone) {
-        if (isBrazilianLandline(displayPhone.replace(/\D/g, ''))) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationPhoneLandline')); return }
-        const rawName = (lead.contactName?.trim() || lead.accountName.trim())
-        const contactName = rawName.length >= 2 ? rawName : `${rawName} -`
-        selectedContact = await api.leads.addContact(lead.id, { name: contactName, phone: displayPhone, isInterested: true })
-      }
-      if (!selectedContact) { await openContacts(lead); setContactsGuidance(t('leads.startConversationContactSetup')); return }
-      const selectedTemplate = MANUAL_FIRST_CONTACT_TEMPLATES[Math.round(Math.random())]
+      if (!selectedContact && displayPhone && isBrazilianLandline(displayPhone.replace(/\D/g, ''))) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationPhoneLandline')); return }
+      if (!selectedContact && !displayPhone) { await openContacts(lead); setContactsGuidance(t('leads.startConversationContactSetup')); return }
+      const selectedTemplateIndex = Math.floor(Math.random() * MANUAL_FIRST_CONTACT_TEMPLATES.length)
       const needsPreparedCompanyName = lead.accountName.length > 50
       const preparedName = needsPreparedCompanyName ? await api.leads.prepareOutreachCompanyName(lead.id).then((result) => result.shortName) : lead.accountName
-      const message = renderFirstContactMessage(selectedTemplate, { ...lead, accountName: preparedName }, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', selectedContact.name ?? lead.contactName, currentUserName)
-      await sendFirstMessage({ ...lead, accountName: preparedName }, selectedContact.id, channel.id, message, crypto.randomUUID(), false)
+      const preparedLead = { ...lead, accountName: preparedName }
+      setStartConversationChannels(available)
+      setStartConversationContacts(usableContacts)
+      setStartConversationContactId(selectedContact?.id ?? 'company-phone')
+      setStartConversationCompanyPhone(selectedContact ? '' : displayPhone ?? '')
+      setStartConversationCompanyContact(null)
+      setStartConversationCompanyContactName(selectedContact ? '' : lead.contactName?.trim() || lead.accountName)
+      setStartConversationCompanyName(preparedName)
+      setStartConversationCompanyPermissionBasis('')
+      setStartConversationCompanyPermissionEvidence('')
+      setStartConversationContactPermissionBasis('')
+      setStartConversationContactPermissionEvidence('')
+      setStartConversationChannelId(channel.id)
+      setStartConversationVariantIndex(selectedTemplateIndex)
+      setStartConversationIdempotencyKey(crypto.randomUUID())
+      setStartConversationMessageEdited(false)
+      setStartConversationHasTemplate(true)
+      setStartConversationMessage(renderFirstContactMessage(MANUAL_FIRST_CONTACT_TEMPLATES[selectedTemplateIndex], preparedLead, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', selectedContact?.name ?? lead.contactName, currentUserName))
+      setStartConversationPhoneCheck(null)
+      setStartConversationLead(preparedLead)
     } catch {
       notifySystemAlert(SYSTEM_ALERT_KIND.error, t('leads.startConversationLoadFailed'))
     } finally {

@@ -30,6 +30,14 @@ export const assistantProfileInputSchema = z.object({ businessLineId: z.string()
 export type AssistantProfileInputDto = z.infer<typeof assistantProfileInputSchema>;
 export const assistantProfilePreviewInputSchema = z.object({ businessLineId: z.string().uuid(), direction: assistantProfileDirectionSchema, locale: z.enum(['pt-BR', 'en']), model: assistantModelSchema, systemPrompt: z.string().trim().min(100).max(ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH) }).strict();
 export type AssistantProfilePreviewInputDto = z.infer<typeof assistantProfilePreviewInputSchema>;
+export const assistantSimulationInputSchema = z.object({
+  businessLineId: z.string().uuid(),
+  action: z.enum(['reply', 'evaluate']),
+  model: assistantModelSchema,
+  systemPrompt: z.string().trim().min(100).max(ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH),
+  messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(16000) }).strict()).min(1).max(80),
+}).strict();
+export type AssistantSimulationInputDto = z.infer<typeof assistantSimulationInputSchema>;
 export class AssistantProfileDto {
   readonly availableModels = [
     { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', provider: 'Anthropic' },

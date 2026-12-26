@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { z } from 'zod';
 import { env } from '../config/env';
 import { MEDIA_STORAGE, type MediaStorage } from '../attachments/media-storage';
@@ -72,6 +72,28 @@ async function transcriptionErrorDiagnostics(response: Response, input: { mimeTy
 @Injectable()
 export class AssistantAudioTranscriptionService {
   constructor(@Inject(MEDIA_STORAGE) private readonly storage: MediaStorage) {}
+
+  async transcribeBuffer(input: { organizationId: string; buffer: Buffer; mimeType: string; fileName: string }): Promise<{ text: string }> {
+    void input.organizationId;
+    if (!env.OPENAI_API_KEY) throw new AssistantRuntimeModelError('ASSISTANT_TRANSCRIPTION_KEY_MISSING', false);
+    if (!input.buffer.byteLength) throw new AssistantRuntimeModelError('ASSISTANT_AUDIO_EMPTY', false);
+    if (input.buffer.byteLength > 16 * 1024 * 1024) throw new AssistantRuntimeModelError('ASSISTANT_AUDIO_TOO_LARGE', false);
+    const rawExtension = input.fileName.split('.').at(-1)?.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+    const extension = rawExtension === 'oga' ? 'ogg' : rawExtension;
+    const form = new FormData();
+    form.append('file', new Blob([Uint8Array.from(input.buffer)], { type: input.mimeType || 'application/octet-stream' }), `audio.${extension || 'ogg'}`);
+    form.append('model', ASSISTANT_TRANSCRIPTION_MODEL);
+    let response: Response;
+    try {
+      response = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { authorization: `Bearer ${env.OPENAI_API_KEY}` }, body: form, signal: AbortSignal.timeout(45000), redirect: 'error' });
+    } catch {
+      throw new ServiceUnavailableException({ code: 'ASSISTANT_SIMULATION_TRANSCRIPTION_FAILED', message: 'Audio transcription could not reach the transcription service. Try again.' });
+    }
+    if (!response.ok) throw new ServiceUnavailableException({ code: 'ASSISTANT_SIMULATION_TRANSCRIPTION_FAILED', message: 'Audio transcription failed. Check the recording and try again.' });
+    const parsed = transcriptionResponseSchema.safeParse(await response.json().catch(() => null));
+    if (!parsed.success) throw new ServiceUnavailableException({ code: 'ASSISTANT_SIMULATION_TRANSCRIPTION_FAILED', message: 'Audio transcription returned an unreadable result. Try again.' });
+    return { text: parsed.data.text };
+  }
 
   async transcribe(input: { organizationId: string; attachmentId: string; storageKey: string; mimeType: string | null; fileName: string | null }): Promise<{ text: string; durationSeconds: number | null; audioSizeBytes: number; latencyMs: number }> {
     const startedAt = Date.now();

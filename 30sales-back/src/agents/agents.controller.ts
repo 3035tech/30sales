@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AgentsService } from './agents.service';
-import { assistConversationSchema, assistantBusinessLineIdSchema, assistantProfileInputSchema, assistantProfilePreviewInputSchema, assistantSettingsInputSchema, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantProfilePreviewInputDto, type AssistantSettingsInputDto } from './agents.dto';
+import { assistConversationSchema, assistantBusinessLineIdSchema, assistantProfileInputSchema, assistantProfilePreviewInputSchema, assistantSimulationInputSchema, assistantSettingsInputSchema, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantProfilePreviewInputDto, type AssistantSettingsInputDto, type AssistantSimulationInputDto } from './agents.dto';
 
 @Controller('api/v1/agents/assistant')
 export class AgentsController {
@@ -27,6 +28,13 @@ export class AgentsController {
 
   @Post('opportunities/:id/briefing')
   generateOpportunityBriefing(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(z.string().uuid())) opportunityId: string) { return this.agentsService.generateOpportunityBriefing(request, opportunityId); }
+
+  @Post('simulator')
+  simulate(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(assistantSimulationInputSchema)) input: AssistantSimulationInputDto) { return this.agentsService.simulateAssistantConversation(request, input); }
+
+  @Post('simulator/audio-transcription')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 16 * 1024 * 1024, files: 1, fields: 0, parts: 1 } }))
+  transcribeSimulationAudio(@ApiRequest() request: ApiRequestDto, @UploadedFile() file: { buffer?: Buffer; originalname?: string; mimetype?: string } | undefined) { return this.agentsService.transcribeSimulationAudio(request, file); }
 }
 
 const profileIdSchema = z.string().uuid();

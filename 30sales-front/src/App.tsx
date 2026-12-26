@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, LogOut, UserRound, Search, Repeat2 } from 'lucide-react'
+import { ArrowRight, BarChart3, Bell, Building2, ListTodo, MessageSquareText, TrendingUp, UserRoundCheck, Users, ShieldCheck, Database, CalendarClock, Briefcase, Radio, Bot, Menu, X, ChevronDown, PanelLeftClose, PanelLeftOpen, LogOut, UserRound, Search, Repeat2, FlaskConical } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceState } from './components/ui/WorkspaceState'
 import { WorkspaceErrorBoundary } from './components/ui/AppLoadErrorBoundary'
@@ -35,6 +35,7 @@ const AccountsWorkspace = lazy(() => import('./features/AccountsWorkspace').then
 const CloserQueueWorkspace = lazy(() => import('./features/CloserQueueWorkspace').then((module) => ({ default: module.CloserQueueWorkspace })))
 const ChannelsWorkspace = lazy(() => import('./features/ChannelsWorkspace').then((module) => ({ default: module.ChannelsWorkspace })))
 const AssistantSettingsWorkspace = lazy(() => import('./features/AssistantSettingsWorkspace').then((module) => ({ default: module.AssistantSettingsWorkspace })))
+const AssistantSimulatorWorkspace = lazy(() => import('./features/AssistantSimulatorWorkspace').then((module) => ({ default: module.AssistantSimulatorWorkspace })))
 const CloserSlaSettingsWorkspace = lazy(() => import('./features/CloserSlaSettingsWorkspace').then((module) => ({ default: module.CloserSlaSettingsWorkspace })))
 const PipelineStagesWorkspace = lazy(() => import('./features/PipelineStagesWorkspace').then((module) => ({ default: module.PipelineStagesWorkspace })))
 const PlatformWorkspace = lazy(() => import('./features/PlatformWorkspace').then((module) => ({ default: module.PlatformWorkspace })))
@@ -320,6 +321,12 @@ export default function App() {
             {canViewPage('pipeline') && <Button className={`nav ${page === 'pipeline' ? 'active' : ''}`} aria-current={page === 'pipeline' ? 'page' : undefined} onMouseEnter={() => void import('./features/PipelineWorkspace')} onClick={() => navigateToPage('pipeline')}><TrendingUp size={18} />{t('common.pipelineNav')}</Button>}
           </div>
         </div>}
+        {navigationPageGroups.actions.some(canViewPage) && <div className="nav-group" role="group" aria-label={t('common.navGroups.actions')}>
+          <Button className={`nav-group-toggle ${navigationGroupForPage(page) === 'actions' ? 'current' : ''}`} data-compact-label="A" title={t('common.navGroups.actions')} aria-expanded={expandedNavigationGroups.has('actions')} aria-controls="nav-group-actions" onClick={(event) => { event.stopPropagation(); toggleNavigationGroup('actions') }}><span>{t('common.navGroups.actions')}</span><ChevronDown size={15} aria-hidden="true" /></Button>
+          <div className="nav-group-links" id="nav-group-actions" hidden={!expandedNavigationGroups.has('actions')}>
+            {canViewPage('simulator') && <Button className={`nav ${page === 'simulator' ? 'active' : ''}`} aria-current={page === 'simulator' ? 'page' : undefined} onMouseEnter={() => void import('./features/AssistantSimulatorWorkspace')} onClick={() => navigateToPage('simulator')}><FlaskConical size={18} />{t('common.assistantSimulatorNav')}</Button>}
+          </div>
+        </div>}
         {navigationPageGroups.configuration.some(canViewPage) && <div className="nav-group" role="group" aria-label={t('common.navGroups.configuration')}>
           <Button className={`nav-group-toggle ${navigationGroupForPage(page) === 'configuration' ? 'current' : ''}`} data-compact-label="⚙" title={t('common.navGroups.configuration')} aria-expanded={expandedNavigationGroups.has('configuration')} aria-controls="nav-group-configuration" onClick={(event) => { event.stopPropagation(); toggleNavigationGroup('configuration') }}><span>{t('common.navGroups.configuration')}</span><ChevronDown size={15} aria-hidden="true" /></Button>
           <div className="nav-group-links" id="nav-group-configuration" hidden={!expandedNavigationGroups.has('configuration')}>
@@ -413,6 +420,7 @@ export default function App() {
           : page === 'closerQueue' ? <CloserQueueWorkspace userId={current.user.id} onOpenPipeline={() => navigateToPage('pipeline')} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} onOpenTask={(taskId) => navigateToPage('tasks', { taskId })} />
           : page === 'channels' ? <ChannelsWorkspace organizationId={current?.activeOrganizationId ?? ''} />
           : page === 'assistant' ? <AssistantSettingsWorkspace />
+          : page === 'simulator' ? <AssistantSimulatorWorkspace organizationId={current?.activeOrganizationId ?? ''} />
           : page === 'inbox' ? <InboxWorkspace initialSearch={inboxSearchSeed} initialConversationId={inboxConversationSeed} onConversationRead={stableOnConversationRead} onRealtimeUpdate={stableOnRealtimeUpdate} isPlatformOrganizationContext={current?.platformOrganizationContext ?? false} isOrgAdmin={activeRoles.some((role) => role === ORGANIZATION_ROLE.owner || role === ORGANIZATION_ROLE.admin)} businessLines={businessLines} currentUserId={current?.user.id ?? ''} />
           : page === 'leads' ? <LeadsWorkspace initialSearch={leadSearchSeed} currentUserId={current?.user.id} currentUserName={current?.user.name ?? ''} isPlatformAdmin={current?.user.platformRole === PLATFORM_ROLE.superAdmin && current.platformOrganizationContext} onSearchInbox={(search) => navigateToPage('inbox', { businessLineId: null, search })} onOpenInbox={(conversationId) => navigateToPage('inbox', { conversationId })} businessLines={businessLines} />
           : page === 'accounts' ? <AccountsWorkspace onOpenLeads={(name) => navigateToPage('leads', { search: name })} canManageSegments={canManageSegments} canUpdateProfile={canUpdateAccountProfile} />

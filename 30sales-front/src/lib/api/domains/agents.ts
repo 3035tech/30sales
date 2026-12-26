@@ -1,10 +1,20 @@
 import { request } from '../request';
+import { apiRequest } from '../client';
 import { z } from 'zod';
 import { assistantProfilePreviewSchema, assistantProfileSchema, assistantSettingsSchema } from '../contracts';
 import { ASSISTANT_CONVERSATION_ASSIST_MODES } from '../../agentConstants';
 
 
 export const agentsApi = {
+    simulateAssistantConversation: (input: { businessLineId: string; action: 'reply' | 'evaluate'; model: string; systemPrompt: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> }) => request('/api/v1/agents/assistant/simulator', z.object({ text: z.string().min(1) }), { method: 'POST', body: JSON.stringify(input) }),
+    transcribeSimulatorAudio: async (file: File) => {
+      const form = new FormData(); form.append('file', file);
+      const response = await apiRequest('/api/v1/agents/assistant/simulator/audio-transcription', { method: 'POST', body: form, headers: { accept: 'application/json' } });
+      const payload: unknown = await response.json().catch(() => null);
+      const schema = z.object({ text: z.string().min(1) });
+      if (!response.ok) { const error = z.object({ code: z.string().optional(), message: z.string().optional() }).passthrough().safeParse(payload); throw new Error(error.success ? error.data.message ?? 'Audio transcription failed.' : 'Audio transcription failed.'); }
+      const parsed = schema.safeParse(payload); if (!parsed.success) throw new Error('The server returned an unexpected transcription result.'); return parsed.data;
+    },
     draftConversationReply: (conversationId: string) => request(`/api/v1/agents/assistant/conversations/${encodeURIComponent(conversationId)}/reply-draft`, z.object({ draftText: z.string().min(1) }), { method: 'POST' }),
     assistConversation: (conversationId: string, input: { mode: (typeof ASSISTANT_CONVERSATION_ASSIST_MODES)[number]; question?: string }) => request(`/api/v1/agents/assistant/conversations/${encodeURIComponent(conversationId)}/assist`, z.object({ answerText: z.string().min(1), summary: z.string().min(1), confirmedFacts: z.array(z.string()), factEvidence: z.array(z.object({ fact: z.string(), evidence: z.array(z.object({ messageId: z.string().uuid(), quote: z.string() })) })), unknowns: z.array(z.string()), nextStep: z.string().min(1) }), { method: 'POST', body: JSON.stringify(input) }),
     getAssistantSettings: (businessLineId?: string) => request(`/api/v1/agents/assistant${businessLineId ? `?businessLineId=${encodeURIComponent(businessLineId)}` : ''}`, assistantSettingsSchema),

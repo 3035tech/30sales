@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, asc, eq, exists, inArray, not, or, sql } from 'drizzle-orm';
 import { database } from '../db';
 import { accountPeople, accounts, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversationGroupParticipants, conversations, leadContacts, leadStatusHistory, leads, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, pipelineStages, tasks } from '../db/schema';
-import { member as authMember } from '../db/auth-schema';
+import { member as authMember, user as authUser } from '../db/auth-schema';
 import { channelOperationModeSchema } from '../channels/channels.dto';
 import { ConversationFollowUpCreateDto, ConversationOpportunityCreateDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { BUSINESS_LINE_STATUS } from '../business-lines/business-lines.constants';
@@ -83,9 +83,9 @@ export class InboxConversationGroupRepository {
       .orderBy(asc(conversationGroupParticipants.displayName), asc(conversationGroupParticipants.externalParticipantId));
   }
 
-  async startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'outreach_blocked' | 'channel_unavailable' | 'recipient_landline' | 'forbidden'> {
+  async startFromLead(input: StartLeadConversationRepositoryDto): Promise<StartedLeadConversationDto | { readonly code: 'conversation_owned'; readonly ownerName: string | null } | 'not_found' | 'not_ready' | 'outreach_permission_required' | 'outreach_blocked' | 'channel_unavailable' | 'recipient_landline' | 'forbidden'> {
     return database.transaction(async (transaction) => {
-      const [target] = await transaction.select({ leadId: leads.id, accountId: accounts.id, accountName: accounts.name, personId: people.id, personName: people.name, phone: people.phone, leadContactId: leadContacts.id, businessLineId: leads.businessLineId, leadStatus: leads.status, outreachDecision: leadContacts.outreachDecision })
+      const [target] = await transaction.select({ leadId: leads.id, assignedToUserId: leads.assignedToUserId, accountId: accounts.id, accountName: accounts.name, personId: people.id, personName: people.name, phone: people.phone, leadContactId: leadContacts.id, businessLineId: leads.businessLineId, leadStatus: leads.status, outreachDecision: leadContacts.outreachDecision })
         .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
         .innerJoin(leadContacts, and(eq(leadContacts.organizationId, leads.organizationId), eq(leadContacts.leadId, leads.id), input.input.leadContactId ? eq(leadContacts.id, input.input.leadContactId) : eq(leadContacts.isPrimary, true)))
         .innerJoin(people, and(eq(people.id, leadContacts.personId), eq(people.organizationId, leads.organizationId)))
@@ -108,9 +108,10 @@ export class InboxConversationGroupRepository {
       if (phoneDigits.length < 8 || phoneDigits.length > 15) return 'not_found';
       if (target.leadStatus !== LEAD_STATUS.new && target.leadStatus !== LEAD_STATUS.ready && target.leadStatus !== LEAD_STATUS.queued && target.leadStatus !== LEAD_STATUS.contacting) return 'not_ready';
       const externalConversationId = `${channel.id}:${phoneDigits}`;
-      const [existing] = await transaction.select({ id: conversations.id }).from(conversations)
-        .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, CHANNEL_PROVIDER.evolution), eq(conversations.externalConversationId, externalConversationId))).limit(1);
-      if (existing) return new StartedLeadConversationDto(existing.id, true);
+      const [existing] = await transaction.select({ id: conversations.id, ownerUserId: conversations.ownerUserId, ownerName: authUser.name, automationMode: conversations.automationMode }).from(conversations)
+        .leftJoin(authUser, eq(authUser.id, conversations.ownerUserId))
+        .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, CHANNEL_PROVIDER.evolution), eq(conversations.externalConversationId, externalConversationId))).for('update').limit(1);
+      if (existing?.ownerUserId && existing.ownerUserId !== input.actorUserId) return { code: 'conversation_owned', ownerName: existing.ownerName };
       const [pendingOutreach] = await transaction.select({ id: outboxEvents.id }).from(outboxEvents)
         .innerJoin(leads, and(eq(leads.organizationId, outboxEvents.organizationId), sql`${outboxEvents.payload}->>'leadId' = ${leads.id}::text`))
         .where(and(eq(leads.organizationId, input.organizationId), eq(leads.id, target.leadId), eq(outboxEvents.eventType, 'campaign.initial_outreach_requested'), inArray(outboxEvents.status, ['pending', 'processing']))).limit(1);
@@ -120,11 +121,35 @@ export class InboxConversationGroupRepository {
         await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: target.leadId, fromStatus: LEAD_STATUS.ready, toStatus: LEAD_STATUS.contacting, changedByUserId: input.actorUserId });
         await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'lead.status_changed', entityType: 'lead', entityId: target.leadId, correlationId: null, reason: 'Conversation started from the lead queue.', beforeState: { status: LEAD_STATUS.ready }, afterState: { status: LEAD_STATUS.contacting } });
       }
-      const [conversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: CHANNEL_PROVIDER.evolution, externalConversationId, conversationType: 'direct', origin: 'inbox', displayName: target.personName ?? target.accountName, providerRecipientId: phoneDigits, channelId: channel.id, accountId: target.accountId, personId: target.personId, ownerUserId: input.actorUserId, automationMode: 'human', status: 'open' })
-        .onConflictDoNothing({ target: [conversations.organizationId, conversations.provider, conversations.externalConversationId] }).returning({ id: conversations.id });
-      const conversationId = conversation?.id ?? (await transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, CHANNEL_PROVIDER.evolution), eq(conversations.externalConversationId, externalConversationId))).limit(1))[0]?.id;
+      let conversationId = existing?.id;
+      let conversationCreated = false;
+      if (!conversationId) {
+        const [conversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: CHANNEL_PROVIDER.evolution, externalConversationId, conversationType: 'direct', origin: 'inbox', displayName: target.personName ?? target.accountName, providerRecipientId: phoneDigits, channelId: channel.id, accountId: target.accountId, personId: target.personId, ownerUserId: input.actorUserId, automationMode: 'human', status: 'open' })
+          .onConflictDoNothing({ target: [conversations.organizationId, conversations.provider, conversations.externalConversationId] }).returning({ id: conversations.id });
+        conversationId = conversation?.id;
+        conversationCreated = Boolean(conversation);
+        if (!conversationId) {
+          const [racedConversation] = await transaction.select({ id: conversations.id, ownerUserId: conversations.ownerUserId, ownerName: authUser.name, automationMode: conversations.automationMode }).from(conversations)
+            .leftJoin(authUser, eq(authUser.id, conversations.ownerUserId))
+            .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.provider, CHANNEL_PROVIDER.evolution), eq(conversations.externalConversationId, externalConversationId))).for('update').limit(1);
+          if (!racedConversation) return 'not_found';
+          if (racedConversation.ownerUserId && racedConversation.ownerUserId !== input.actorUserId) return { code: 'conversation_owned', ownerName: racedConversation.ownerName };
+          conversationId = racedConversation.id;
+          if (racedConversation.ownerUserId !== input.actorUserId || racedConversation.automationMode !== 'human') {
+            await transaction.update(conversations).set({ ownerUserId: input.actorUserId, automationMode: 'human', updatedAt: new Date() }).where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, input.organizationId)));
+            await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'conversation.claimed', entityType: 'conversation', entityId: conversationId, correlationId: null, beforeState: { ownerUserId: racedConversation.ownerUserId, automationMode: racedConversation.automationMode }, afterState: { ownerUserId: input.actorUserId, automationMode: 'human' } });
+          }
+        }
+      } else if (existing && (!existing.ownerUserId || existing.automationMode !== 'human')) {
+        await transaction.update(conversations).set({ ownerUserId: input.actorUserId, automationMode: 'human', updatedAt: new Date() }).where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, input.organizationId)));
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'conversation.claimed', entityType: 'conversation', entityId: conversationId, correlationId: null, beforeState: { ownerUserId: existing.ownerUserId, automationMode: existing.automationMode }, afterState: { ownerUserId: input.actorUserId, automationMode: 'human' } });
+      }
       if (!conversationId) return 'not_found';
-      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'conversation.started_from_lead', entityType: 'conversation', entityId: conversationId, correlationId: null, afterState: { leadId: target.leadId, channelId: channel.id, ownerUserId: input.actorUserId } });
+      if (target.assignedToUserId === null) {
+        await transaction.update(leads).set({ assignedToUserId: input.actorUserId, updatedAt: new Date() }).where(and(eq(leads.id, target.leadId), eq(leads.organizationId, input.organizationId), isNull(leads.assignedToUserId)));
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'lead.assigned', entityType: 'lead', entityId: target.leadId, correlationId: null, afterState: { assignedToUserId: input.actorUserId, source: 'manual_first_message' } });
+      }
+      if (conversationCreated) await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'conversation.started_from_lead', entityType: 'conversation', entityId: conversationId, correlationId: null, afterState: { leadId: target.leadId, channelId: channel.id, ownerUserId: input.actorUserId } });
       await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId, occurredAt: new Date().toISOString() })})`);
       return new StartedLeadConversationDto(conversationId, false);
     });

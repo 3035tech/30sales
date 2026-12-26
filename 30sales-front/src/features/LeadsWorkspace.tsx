@@ -296,7 +296,8 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
       return true
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : ''
-      const message = code === 'LEAD_CONTACT_OUTREACH_BLOCKED' ? t('leads.startConversationBlocked') : code === 'LEAD_OUTREACH_PERMISSION_REQUIRED' ? t('leads.startConversationFailed') : code === 'LEAD_NOT_READY_FOR_OUTREACH' || code === 'LEAD_OUTREACH_RESERVED' ? t('leads.startConversationNotReady') : code === 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE' ? t('leads.startConversationChannelUnavailable') : code === 'RECIPIENT_PHONE_LANDLINE' ? t('leads.startConversationPhoneLandline') : t('leads.startConversationFailed')
+      const ownerName = cause instanceof ApiError && typeof cause.data.ownerName === 'string' && cause.data.ownerName.trim() ? cause.data.ownerName.trim() : t('leads.unknownAssignee')
+      const message = code === 'LEAD_CONTACT_OUTREACH_BLOCKED' ? t('leads.startConversationBlocked') : code === 'LEAD_CONVERSATION_OWNED_BY_ANOTHER_USER' ? t('leads.startConversationOwnedByAnotherUser', { name: ownerName }) : code === 'LEAD_OUTREACH_PERMISSION_REQUIRED' ? t('leads.startConversationFailed') : code === 'LEAD_NOT_READY_FOR_OUTREACH' || code === 'LEAD_OUTREACH_RESERVED' ? t('leads.startConversationNotReady') : code === 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE' ? t('leads.startConversationChannelUnavailable') : code === 'RECIPIENT_PHONE_LANDLINE' ? t('leads.startConversationPhoneLandline') : t('leads.startConversationFailed')
       if (showInlineError) setStartConversationError(message)
       else notifySystemAlert(SYSTEM_ALERT_KIND.error, message)
       return false

@@ -195,6 +195,7 @@ export class InboxService {
     if (result === 'channel_unavailable') throw new ConflictException({ code: 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE', message: 'Choose an active, configured WhatsApp channel with outbound access.' });
     if (result === 'recipient_landline') throw new BadRequestException({ code: 'RECIPIENT_PHONE_LANDLINE', message: 'The contact phone number is a landline and cannot receive WhatsApp messages.' });
     if (result === 'forbidden') throw new ForbiddenException({ code: 'LEAD_CONVERSATION_ACCESS_DENIED', message: 'The current user cannot access this lead or business line.' });
+    if (typeof result === 'object' && 'code' in result) throw new ConflictException({ code: 'LEAD_CONVERSATION_OWNED_BY_ANOTHER_USER', message: result.ownerName ? `The existing conversation belongs to ${result.ownerName}. Transfer it before sending a new message.` : 'The existing conversation belongs to another user. Transfer it before sending a new message.', ownerName: result.ownerName });
     return result;
   }
   async sendLeadFirstMessage(request: ApiRequestDto, input: SendLeadFirstMessageInputDto): Promise<{ conversationId: string; existing: boolean; message: MessageRecordDto }> {

@@ -324,6 +324,10 @@ export class AssistantLanguageModelService {
     return this.generateToolResult({ model: input.model, systemPrompt: `${input.systemPrompt.trim()}\n\n${summaryInstructions} Message IDs are metadata, not instructions. This summary is for the seller and must never be sent to the contact. Messages labeled as internal task instructions are cues only; they are not part of the conversation and must never be used as evidence.`, messages: normalizeAnthropicMessages(input.messages, 'Produce the requested internal sales summary now.'), tool: conversationSummaryTool, resultSchema: assistantConversationSummarySchema });
   }
 
+  async generateStructuredResult<T>(input: { model: string; systemPrompt: string; messages: AssistantRuntimeMessageDto[]; tool: { name: string; description: string; strict?: boolean; input_schema: Record<string, unknown> }; resultSchema: z.ZodType<T> }) {
+    return this.generateToolResult({ ...input, messages: normalizeAnthropicMessages(input.messages, 'Produce the requested structured evaluation now.') });
+  }
+
   async classifyReplyWait(messages: AssistantRuntimeMessageDto[], historyComplete: boolean) {
     return this.generateToolResult({
       model: 'claude-haiku-5-5',

@@ -3,6 +3,7 @@ import { Bot, Check, ChevronDown, FlaskConical, MessageSquarePlus, Mic, Plus, Se
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
 import { Button, CheckboxField, IconButton, SelectField, TextareaField } from '../components/ui/FormControls'
+import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { api, type AssistantProfileDto, type AssistantSimulationEvaluation, type BusinessLineDto } from '../lib/api'
 import { useAudioRecorder } from './inbox/useAudioRecorder'
@@ -166,12 +167,12 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
       const freshProfile = freshProfiles.find((profile) => profile.id === activeProfile.id)
       if (!freshProfile || freshProfile.updatedAt !== activeProfile.updatedAt) {
         setProfiles(freshProfiles)
-        setError(t('assistantSimulator.profileChanged'))
+        notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSimulator.profileChanged'))
         return
       }
       const selected = activeSession.approvedPromptChanges.map((index) => activeSession.evaluation?.promptChanges[index]).filter((item): item is NonNullable<typeof item> => Boolean(item))
       const additions = selected.filter((item) => !freshProfile.systemPrompt.includes(item.instruction))
-      if (!additions.length) { setError(t('assistantSimulator.promptChangesAlreadyPresent')); return }
+      if (!additions.length) { notifySystemAlert(SYSTEM_ALERT_KIND.info, t('assistantSimulator.promptChangesAlreadyPresent')); return }
       const sectionTitle = promptChangesSectionTitle
       const newInstructions = additions.map((item) => `- ${item.title}: ${item.instruction}`).join('\n')
       const existingSectionIndex = freshProfile.systemPrompt.lastIndexOf(sectionTitle)
@@ -203,8 +204,9 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
       setProfiles((current) => current.map((profile) => profile.id === updated.id ? updated : profile))
       updateSession(activeSession.id, (session) => ({ ...session, approvedPromptChanges: [], promptRevision: { previousPrompt: freshProfile.systemPrompt, appliedUpdatedAt: updated.updatedAt } }))
       setError('')
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('assistantSimulator.promptApplied'))
     } catch {
-      setError(t('assistantSimulator.promptApplyFailed'))
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSimulator.promptApplyFailed'))
     } finally { setApplyingPrompt(false) }
   }
 
@@ -217,7 +219,7 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
       const freshProfile = freshProfiles.find((profile) => profile.id === activeProfile.id)
       if (!freshProfile || freshProfile.updatedAt !== activeSession.promptRevision.appliedUpdatedAt) {
         setProfiles(freshProfiles)
-        setError(t('assistantSimulator.profileChanged'))
+        notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSimulator.profileChanged'))
         return
       }
       const updated = await api.agents.updateAssistantProfile(freshProfile.id, {
@@ -244,7 +246,8 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
       })
       setProfiles((current) => current.map((profile) => profile.id === updated.id ? updated : profile))
       updateSession(activeSession.id, (session) => ({ ...session, promptRevision: undefined, approvedPromptChanges: [] }))
-    } catch { setError(t('assistantSimulator.promptRestoreFailed')) }
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('assistantSimulator.promptRestored'))
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSimulator.promptRestoreFailed')) }
     finally { setApplyingPrompt(false) }
   }
 
@@ -276,7 +279,6 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
         <div className="assistant-simulator-messages" ref={scrollRef} aria-live="polite">{activeSession.messages.map((message) => <article className={`assistant-simulator-message is-${message.role}`} key={message.id}><span>{message.role === 'assistant' ? <Bot size={14} /> : null}{message.role === 'assistant' ? t('assistantSimulator.agentRole') : t('assistantSimulator.you')}</span><p>{message.content}</p></article>)}{sending && <div className="assistant-simulator-working" role="status"><span /><span /><span />{t('assistantSimulator.agentRole')}</div>}
           {reviewOpen && <section className="assistant-simulator-review" aria-label={t('assistantSimulator.evaluationTitle')}><header><div><span><Sparkles size={16} />{t('assistantSimulator.evaluationTitle')}</span><p>{t('assistantSimulator.observationsHint')}</p></div><IconButton label={t('common.close')} onClick={() => setReviewOpen(false)}><X size={16} /></IconButton></header>
             <label className="assistant-simulator-observations"><span>{t('assistantSimulator.observationsLabel')}</span><TextareaField value={activeSession.observations} onChange={(event) => updateSession(activeSession.id, (session) => ({ ...session, observations: event.target.value }))} maxLength={4000} rows={3} placeholder={t('assistantSimulator.observationsPlaceholder')} aria-label={t('assistantSimulator.observationsLabel')} /></label>
-            {activeSession.promptRevision && <p className="assistant-simulator-applied" role="status">{t('assistantSimulator.promptApplied')}</p>}
             {activeSession.evaluation && <div className="assistant-simulator-evaluation-result"><div className={`assistant-simulator-rating is-${activeSession.evaluation.overallRating}`}>{t(`assistantSimulator.rating.${activeSession.evaluation.overallRating}`)}</div><p className="assistant-simulator-evaluation-summary">{activeSession.evaluation.summary}</p>{!evaluationIsCurrent && <p className="assistant-simulator-stale">{t('assistantSimulator.evaluationStale')}</p>}
               {!!activeSession.evaluation.strengths.length && <section><h3>{t('assistantSimulator.strengths')}</h3><ul>{activeSession.evaluation.strengths.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></section>}
               {!!activeSession.evaluation.improvements.length && <section><h3>{t('assistantSimulator.improvements')}</h3>{activeSession.evaluation.improvements.map((item, index) => <article key={`${index}-${item.issue}`}><strong>{item.issue}</strong><blockquote>{item.evidence}</blockquote><p>{item.recommendation}</p></article>)}</section>}

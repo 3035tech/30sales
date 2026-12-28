@@ -21,6 +21,7 @@ type PipelineSortBy = 'nextActionAt' | 'accountName' | 'contactName' | 'stageCha
 type DeadlineFilter = 'any' | 'no_action' | 'overdue' | 'today' | 'next7'
 const pipelineSortOptions = ['nextActionAt', 'accountName', 'contactName', 'stageChangedAt', 'opportunityName', 'stage', 'ownerName'] as const satisfies readonly PipelineSortBy[]
 const deadlineFilters = ['any', 'no_action', 'overdue', 'today', 'next7'] as const satisfies readonly DeadlineFilter[]
+const PIPELINE_BOARD_PAGE_SIZE = 100
 function isPipelineSortBy(value: string): value is PipelineSortBy { return pipelineSortOptions.some((option) => option === value) }
 function isDeadlineFilter(value: string): value is DeadlineFilter { return deadlineFilters.some((option) => option === value) }
 
@@ -112,12 +113,20 @@ export function PipelineWorkspace({ onPrepareInbox }: { onPrepareInbox: (convers
       const preferredPipeline = scopedPipelines.find((item) => item.id === selectedPipelineIdRef.current) ?? scopedPipelines.find((item) => item.id === pipelineData.defaultPipelineId) ?? scopedPipelines[0]
       if (!preferredPipeline) throw new Error('No pipeline is available in this business line.')
       const pipelineId = preferredPipeline.id
+      const pageQuery = { ...listFilters, pipelineId, view, opportunityId, search: debouncedSearch || undefined, sortBy, sortDirection }
       const [page, settings, nextSummary] = await Promise.all([
-        api.opportunities.listPage({ ...listFilters, pipelineId, view, opportunityId, search: debouncedSearch || undefined, sortBy, sortDirection, limit: pageSize, offset: mode === 'list' ? pageOffset : 0 }),
+        api.opportunities.listPage({ ...pageQuery, limit: mode === 'board' ? PIPELINE_BOARD_PAGE_SIZE : pageSize, offset: mode === 'list' ? pageOffset : 0 }),
         api.opportunities.pipelineStages.list(pipelineId),
         api.opportunities.summary({ ...listFilters, pipelineId, view, search: debouncedSearch || undefined }).then((result) => ({ result, failed: false as const })).catch(() => ({ result: null, failed: true as const })),
       ])
-      if (revision === requestRevision.current) { pipelinesRef.current = pipelineData; setPipelines(pipelineData); selectedPipelineIdRef.current = pipelineId; setSelectedPipelineId(pipelineId); setOpportunities(page.data); setTotal(page.pagination.total); setHasMore(page.pagination.hasNextPage); setStageSettings(settings); setSummary(nextSummary.result); setSummaryFailed(nextSummary.failed); if (nextSummary.result) setViewCounts(nextSummary.result.viewCounts) }
+      let loadedOpportunities = page.data
+      let hasNextPage = page.pagination.hasNextPage
+      while (mode === 'board' && hasNextPage && revision === requestRevision.current) {
+        const nextPage = await api.opportunities.listPage({ ...pageQuery, limit: PIPELINE_BOARD_PAGE_SIZE, offset: loadedOpportunities.length })
+        loadedOpportunities = [...loadedOpportunities, ...nextPage.data]
+        hasNextPage = nextPage.pagination.hasNextPage
+      }
+      if (revision === requestRevision.current) { pipelinesRef.current = pipelineData; setPipelines(pipelineData); selectedPipelineIdRef.current = pipelineId; setSelectedPipelineId(pipelineId); setOpportunities(mode === 'board' ? loadedOpportunities : page.data); setTotal(page.pagination.total); setHasMore(mode === 'board' ? false : page.pagination.hasNextPage); setStageSettings(settings); setSummary(nextSummary.result); setSummaryFailed(nextSummary.failed); if (nextSummary.result) setViewCounts(nextSummary.result.viewCounts) }
     }
     catch { if (revision === requestRevision.current) setError(t('errors.loadPipeline')) }
     finally { if (revision === requestRevision.current) setLoading(false) }

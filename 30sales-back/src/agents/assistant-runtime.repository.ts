@@ -323,22 +323,32 @@ export class AssistantRuntimeRepository {
   async scheduleConfirmedFollowUp(input: { context: AssistantRuntimeContextDto; result: AssistantRuntimeResponseDto }): Promise<boolean> {
     return database.transaction(async (transaction) => {
       const event = input.context.event;
-      const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, channelId: conversations.channelId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, pendingTitle: conversations.assistantFollowUpTitle, pendingDueAt: conversations.assistantFollowUpDueAt, activityOwnerUserId: messagingChannels.activityOwnerUserId })
+      const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, leadId: conversations.leadId, channelId: conversations.channelId, automationMode: conversations.automationMode, ownerUserId: conversations.ownerUserId, businessLineId: messagingChannels.businessLineId, businessLineStatus: businessLines.status, channelActive: messagingChannels.isActive, pendingTitle: conversations.assistantFollowUpTitle, pendingDueAt: conversations.assistantFollowUpDueAt, activityOwnerUserId: messagingChannels.activityOwnerUserId })
         .from(conversations).innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.channelId, event.channelId))).for('update', { of: conversations }).limit(1);
-      if (!conversation || !conversation.personId || !conversation.businessLineId || !conversation.channelActive || conversation.businessLineStatus !== 'active' || conversation.automationMode !== 'assistant' || conversation.ownerUserId || !conversation.pendingTitle || !conversation.pendingDueAt) return false;
+      if (!conversation || (!conversation.leadId && !conversation.personId) || !conversation.businessLineId || !conversation.channelActive || conversation.businessLineStatus !== 'active' || conversation.automationMode !== 'assistant' || conversation.ownerUserId || !conversation.pendingTitle || !conversation.pendingDueAt) return false;
       const [latestInbound] = await transaction.select({ id: messages.id, bodyText: messages.bodyText, transcriptText: messages.transcriptText }).from(messages)
         .where(and(eq(messages.organizationId, event.organizationId), eq(messages.conversationId, event.conversationId), eq(messages.direction, 'inbound')))
         .orderBy(desc(messages.occurredAt), desc(messages.id)).limit(1);
       if (latestInbound?.id !== event.messageId || input.result.followUp.action !== 'confirm' || !containsEvidence([latestInbound.bodyText, latestInbound.transcriptText].filter(Boolean).join('\n'), input.result.followUp.evidenceQuote)) return false;
       const dueAt = conversation.pendingDueAt;
       if (dueAt <= new Date()) return false;
-      const contactLink = exists(transaction.select({ id: leadContacts.id }).from(leadContacts).where(and(eq(leadContacts.organizationId, event.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, conversation.personId))));
-      const matchingLeads = await transaction.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
-        .where(and(eq(leads.organizationId, event.organizationId), eq(leads.businessLineId, conversation.businessLineId), or(eq(leads.personId, conversation.personId), contactLink))).for('update').limit(2);
-      if (matchingLeads.length !== 1) return false;
-      const lead = matchingLeads[0];
+      let lead: { id: string; assignedToUserId: string | null } | undefined;
+      if (conversation.leadId) {
+        const [pinnedLead] = await transaction.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
+          .where(and(eq(leads.id, conversation.leadId), eq(leads.organizationId, event.organizationId))).for('update').limit(1);
+        if (!pinnedLead) return false;
+        lead = pinnedLead;
+      } else {
+        const { personId } = conversation;
+        if (!personId) return false;
+        const contactLink = exists(transaction.select({ id: leadContacts.id }).from(leadContacts).where(and(eq(leadContacts.organizationId, event.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, personId))));
+        const matchingLeads = await transaction.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
+          .where(and(eq(leads.organizationId, event.organizationId), eq(leads.businessLineId, conversation.businessLineId), or(eq(leads.personId, personId), contactLink))).for('update').limit(2);
+        if (matchingLeads.length !== 1) return false;
+        lead = matchingLeads[0];
+      }
       const assigneeUserId = lead.assignedToUserId ?? conversation.activityOwnerUserId;
       if (!assigneeUserId) return false;
       const [lineMember] = await transaction.select({ memberId: authMember.id }).from(authMember)

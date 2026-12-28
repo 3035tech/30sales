@@ -825,6 +825,7 @@ export const conversations = pgTable('conversations', {
   channelId: uuid('channel_id'),
   accountId: uuid('account_id'),
   personId: uuid('person_id'),
+  leadId: uuid('lead_id'),
   opportunityId: uuid('opportunity_id'),
   status: conversationStatus('status').default('open').notNull(),
   providerArchived: boolean('provider_archived'),
@@ -848,6 +849,7 @@ export const conversations = pgTable('conversations', {
 }, (table) => [
   foreignKey({ name: 'conversations_account_tenant_fk', columns: [table.accountId, table.organizationId], foreignColumns: [accounts.id, accounts.organizationId] }).onDelete('restrict'),
   foreignKey({ name: 'conversations_person_tenant_fk', columns: [table.personId, table.organizationId], foreignColumns: [people.id, people.organizationId] }).onDelete('restrict'),
+  foreignKey({ name: 'conversations_lead_tenant_fk', columns: [table.leadId, table.organizationId], foreignColumns: [leads.id, leads.organizationId] }).onDelete('restrict'),
   foreignKey({ name: 'conversations_opportunity_tenant_fk', columns: [table.opportunityId, table.organizationId], foreignColumns: [opportunities.id, opportunities.organizationId] }).onDelete('restrict'),
   foreignKey({ name: 'conversations_channel_tenant_fk', columns: [table.channelId, table.organizationId], foreignColumns: [messagingChannels.id, messagingChannels.organizationId] }).onDelete('restrict'),
   unique('conversations_id_organization_unique').on(table.id, table.organizationId),
@@ -863,6 +865,7 @@ export const conversations = pgTable('conversations', {
   index('conversations_org_type_automation_idx').on(table.organizationId, table.conversationType, table.automationMode),
   index('conversations_org_person_id_idx').on(table.organizationId, table.personId),
   index('conversations_org_account_id_idx').on(table.organizationId, table.accountId),
+  index('conversations_org_lead_id_idx').on(table.organizationId, table.leadId),
 ]);
 
 export const conversationGroupParticipants = pgTable('conversation_group_participants', {

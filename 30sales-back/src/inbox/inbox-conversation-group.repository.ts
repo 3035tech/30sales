@@ -124,7 +124,7 @@ export class InboxConversationGroupRepository {
       let conversationId = existing?.id;
       let conversationCreated = false;
       if (!conversationId) {
-        const [conversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: CHANNEL_PROVIDER.evolution, externalConversationId, conversationType: 'direct', origin: 'inbox', displayName: target.personName ?? target.accountName, providerRecipientId: phoneDigits, channelId: channel.id, accountId: target.accountId, personId: target.personId, ownerUserId: input.actorUserId, automationMode: 'human', status: 'open' })
+        const [conversation] = await transaction.insert(conversations).values({ organizationId: input.organizationId, provider: CHANNEL_PROVIDER.evolution, externalConversationId, conversationType: 'direct', origin: 'inbox', displayName: target.personName ?? target.accountName, providerRecipientId: phoneDigits, channelId: channel.id, accountId: target.accountId, personId: target.personId, leadId: target.leadId, ownerUserId: input.actorUserId, automationMode: 'human', status: 'open' })
           .onConflictDoNothing({ target: [conversations.organizationId, conversations.provider, conversations.externalConversationId] }).returning({ id: conversations.id });
         conversationId = conversation?.id;
         conversationCreated = Boolean(conversation);
@@ -157,24 +157,35 @@ export class InboxConversationGroupRepository {
 
   async createConversationFollowUp(input: ConversationFollowUpCreateDto): Promise<{ taskId: string; leadId: string; created: boolean } | 'not_found' | 'lead_unavailable' | 'lead_selection_required'> {
     return database.transaction(async (transaction) => {
-      const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status })
+      const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, leadId: conversations.leadId, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status })
         .from(conversations).innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update', { of: conversations }).limit(1);
       if (!conversation || !await this.accessRepo.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
-      if (!conversation.businessLineId || conversation.lineStatus !== BUSINESS_LINE_STATUS.active || !conversation.personId) return 'not_found';
+      if (!conversation.businessLineId || conversation.lineStatus !== BUSINESS_LINE_STATUS.active) return 'not_found';
+      if (!conversation.leadId && !conversation.personId) return 'not_found';
       const [previousRequest] = await transaction.select({ entityId: auditEvents.entityId }).from(auditEvents)
         .where(and(eq(auditEvents.organizationId, input.organizationId), eq(auditEvents.actorUserId, input.actorUserId), eq(auditEvents.action, 'task.created'), eq(auditEvents.entityType, 'task'), sql`${auditEvents.afterState}->>'requestKey' = ${input.input.requestKey}`, sql`${auditEvents.afterState}->>'conversationId' = ${conversation.id}`)).limit(1);
       if (previousRequest?.entityId) {
         const [existingTask] = await transaction.select({ leadId: tasks.leadId }).from(tasks).where(and(eq(tasks.id, previousRequest.entityId), eq(tasks.organizationId, input.organizationId))).limit(1);
         if (existingTask) return { taskId: previousRequest.entityId, leadId: existingTask.leadId, created: false };
       }
-      const contactLink = exists(transaction.select({ id: leadContacts.id }).from(leadContacts).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, conversation.personId))));
-      const matchingLeads = await transaction.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
-        .where(and(eq(leads.organizationId, input.organizationId), eq(leads.businessLineId, conversation.businessLineId), or(eq(leads.personId, conversation.personId), contactLink))).for('update').limit(2);
-      if (matchingLeads.length === 0) return 'lead_unavailable';
-      if (matchingLeads.length > 1) return 'lead_selection_required';
-      const lead = matchingLeads[0];
+      let lead: { id: string; assignedToUserId: string | null } | undefined;
+      if (conversation.leadId) {
+        const [pinnedLead] = await transaction.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
+          .where(and(eq(leads.id, conversation.leadId), eq(leads.organizationId, input.organizationId))).for('update').limit(1);
+        if (!pinnedLead) return 'lead_unavailable';
+        lead = pinnedLead;
+      } else {
+        const { personId } = conversation;
+        if (!personId) return 'not_found';
+        const contactLink = exists(transaction.select({ id: leadContacts.id }).from(leadContacts).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, personId))));
+        const matchingLeads = await transaction.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
+          .where(and(eq(leads.organizationId, input.organizationId), eq(leads.businessLineId, conversation.businessLineId), or(eq(leads.personId, personId), contactLink))).for('update').limit(2);
+        if (matchingLeads.length === 0) return 'lead_unavailable';
+        if (matchingLeads.length > 1) return 'lead_selection_required';
+        lead = matchingLeads[0];
+      }
       const dueAt = new Date(input.input.dueAt);
       const now = new Date();
       const [task] = await transaction.insert(tasks).values({ organizationId: input.organizationId, leadId: lead.id, sourceConversationId: conversation.id, conversationSummary: input.input.conversationSummary?.trim() || null, type: 'follow_up', createdByUserId: input.actorUserId, assignedToUserId: lead.assignedToUserId ?? input.actorUserId, title: input.input.title, dueAt }).returning({ id: tasks.id });
@@ -187,7 +198,7 @@ export class InboxConversationGroupRepository {
 
   async createOpportunityFromConversation(input: ConversationOpportunityCreateDto): Promise<{ opportunityId: string | null; taskId: string; leadId: string; leadCreated: boolean; created: boolean } | 'not_found' | 'not_owner' | 'lead_unavailable' | 'lead_selection_required' | 'conversation_linked_elsewhere' | 'business_line_pipeline_unavailable'> {
     return database.transaction(async (transaction) => {
-      const [conversation] = await transaction.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status, personName: people.name, personPhone: people.phone })
+      const [conversation] = await transaction.select({ id: conversations.id, accountId: conversations.accountId, personId: conversations.personId, leadId: conversations.leadId, opportunityId: conversations.opportunityId, ownerUserId: conversations.ownerUserId, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status, personName: people.name, personPhone: people.phone })
         .from(conversations).innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
         .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
@@ -216,11 +227,12 @@ export class InboxConversationGroupRepository {
       }
       let lead: { id: string; accountId: string; personId: string | null; businessLineId: string | null; accountName: string; contactName: string | null; studentCount: number | null; employeeCount: number | null } | undefined;
       let leadCreated = false;
-      if (input.input.leadId) {
+      const resolvedLeadId = input.input.leadId ?? conversation.leadId;
+      if (resolvedLeadId) {
         [lead] = await transaction.select({ id: leads.id, accountId: leads.accountId, personId: leads.personId, businessLineId: leads.businessLineId, accountName: accounts.name, contactName: people.name, studentCount: accounts.studentCount, employeeCount: accounts.employeeCount })
           .from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
           .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
-          .where(and(eq(leads.id, input.input.leadId), eq(leads.organizationId, input.organizationId), eq(leads.businessLineId, conversation.businessLineId))).for('update', { of: leads }).limit(1);
+          .where(and(eq(leads.id, resolvedLeadId), eq(leads.organizationId, input.organizationId), eq(leads.businessLineId, conversation.businessLineId))).for('update', { of: leads }).limit(1);
         if (!lead) return 'lead_unavailable';
       } else if (conversation.personId) {
         const contactLink = exists(transaction.select({ id: leadContacts.id }).from(leadContacts).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, conversation.personId))));

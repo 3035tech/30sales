@@ -1100,6 +1100,13 @@
       "when": 1798412937050,
       "tag": "0156_assistant_simulation_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1798500000000,
+      "tag": "0157_conversations_lead_id",
+      "breakpoints": true
     }
   ]
 }

@@ -35,17 +35,15 @@ function WhatsAppMark({ size = 17 }: { size?: number }) {
 const statusOrder: LeadStatus[] = ['new', 'researching', 'ready', 'queued', 'contacting', 'responded', 'converted_to_sdr', 'invalid_contact', 'no_channel', 'out_of_profile', 'duplicate_review', 'no_response', 'paused', 'do_not_contact']
 const sourceOrder: NonNullable<CreateLeadInput['source']>[] = [...LEAD_SOURCE_VALUES]
 const qualificationSuggestionKey = (suggestion: QualificationSuggestionDto) => `${suggestion.factKey}:${suggestion.sourceMessageId}:${suggestion.evidence}`
+const greeting = () => new Date().getHours() < 12 ? 'Bom dia' : 'Boa tarde'
 const renderFirstContactMessage = (template: string, lead: LeadDto, businessLine: string, contactName = lead.contactName, senderName = '') => template
+  .replace(/\{\{\s*greeting\s*\}\}/g, greeting())
   .replace(/\{\{\s*first_name\s*\}\}/g, contactName?.trim().split(/\s+/)[0] ?? '')
   .replace(/\{\{\s*company_name\s*\}\}/g, lead.accountName.trim())
   .replace(/\{\{\s*business_line\s*\}\}/g, businessLine.trim())
   .replace(/\{\{\s*sender_name\s*\}\}/g, senderName.trim().split(/\s+/)[0] ?? '')
   .replace(/\s+/g, ' ').replace(/\s+([,.!?;:])/g, '$1').trim()
-const MANUAL_FIRST_CONTACT_TEMPLATES = [
-  'Olá! Sou {{sender_name}}, do {{business_line}}. Queria conversar sobre cobrança de mensalidades pelo WhatsApp na {{company_name}}. Com quem posso falar sobre isso?',
-  'Olá! Sou {{sender_name}}, do {{business_line}}. Quem cuida das cobranças de mensalidades na {{company_name}}, por gentileza?',
-]
-const firstContactVariantIndex = (leadId: string) => Number.parseInt(leadId.replace(/-/g, '').slice(-1), 16) % MANUAL_FIRST_CONTACT_TEMPLATES.length
+const MANUAL_FIRST_CONTACT_TEMPLATE = '{{greeting}}, tudo bem? Aqui é {{sender_name}}, do {{business_line}}. Falo com o pessoal da {{company_name}}?'
 type SortDirection = 'asc' | 'desc'
 type OutreachDecision = (typeof CONTACT_OUTREACH_DECISION)[keyof typeof CONTACT_OUTREACH_DECISION]
 type OutreachBasis = (typeof CONTACT_OUTREACH_BASIS)[keyof typeof CONTACT_OUTREACH_BASIS]
@@ -260,7 +258,6 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
       if (!selectedContact) { selectedContact = usableContacts.find((c) => c.isPrimary) ?? usableContacts[0] }
       if (!selectedContact && displayPhone && isBrazilianLandline(displayPhone.replace(/\D/g, ''))) { notifySystemAlert(SYSTEM_ALERT_KIND.warning, t('leads.startConversationPhoneLandline')); return }
       if (!selectedContact && !displayPhone) { await openContacts(lead); setContactsGuidance(t('leads.startConversationContactSetup')); return }
-      const selectedTemplateIndex = Math.floor(Math.random() * MANUAL_FIRST_CONTACT_TEMPLATES.length)
       const needsPreparedCompanyName = lead.accountName.length > 50
       const preparedName = needsPreparedCompanyName ? await api.leads.prepareOutreachCompanyName(lead.id).then((result) => result.shortName) : lead.accountName
       const preparedLead = { ...lead, accountName: preparedName }
@@ -272,11 +269,11 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
       setStartConversationCompanyContactName(selectedContact ? '' : lead.contactName?.trim() || lead.accountName)
       setStartConversationCompanyName(preparedName)
       setStartConversationChannelId(channel.id)
-      setStartConversationVariantIndex(selectedTemplateIndex)
+      setStartConversationVariantIndex(0)
       setStartConversationIdempotencyKey(crypto.randomUUID())
       setStartConversationMessageEdited(false)
       setStartConversationHasTemplate(true)
-      setStartConversationMessage(renderFirstContactMessage(MANUAL_FIRST_CONTACT_TEMPLATES[selectedTemplateIndex], preparedLead, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', selectedContact?.name ?? lead.contactName, currentUserName))
+      setStartConversationMessage(renderFirstContactMessage(MANUAL_FIRST_CONTACT_TEMPLATE, preparedLead, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', selectedContact?.name ?? lead.contactName, currentUserName))
       setStartConversationPhoneCheck(null)
       setStartConversationLead(preparedLead)
     } catch (cause) {
@@ -382,7 +379,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
     setStartConversationError('')
     const channel = startConversationChannels.find((item) => item.id === channelId)
     if (startConversationLead && !startConversationMessageEdited) {
-      const template = MANUAL_FIRST_CONTACT_TEMPLATES[startConversationVariantIndex % MANUAL_FIRST_CONTACT_TEMPLATES.length]
+      const template = MANUAL_FIRST_CONTACT_TEMPLATE
       setStartConversationHasTemplate(true)
       const selectedContact = startConversationContacts.find((contact) => contact.id === startConversationContactId)
       setStartConversationMessage(renderFirstContactMessage(template, { ...startConversationLead, accountName: startConversationCompanyName || startConversationLead.accountName }, channel?.businessLineName ?? businessLines.find((line) => line.id === startConversationLead.businessLineId)?.name ?? '', selectedContact?.name ?? (startConversationContactId === 'company-phone' ? startConversationCompanyContactName : startConversationLead.contactName), currentUserName))
@@ -394,7 +391,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
     const contact = startConversationContacts.find((item) => item.id === leadContactId)
     const channel = startConversationChannels.find((item) => item.id === startConversationChannelId)
     if (startConversationLead && !startConversationMessageEdited) {
-      const template = MANUAL_FIRST_CONTACT_TEMPLATES[startConversationVariantIndex % MANUAL_FIRST_CONTACT_TEMPLATES.length]
+      const template = MANUAL_FIRST_CONTACT_TEMPLATE
       setStartConversationHasTemplate(true)
       setStartConversationMessage(renderFirstContactMessage(template, { ...startConversationLead, accountName: startConversationCompanyName || startConversationLead.accountName }, channel?.businessLineName ?? businessLines.find((line) => line.id === startConversationLead.businessLineId)?.name ?? '', contact?.name ?? (leadContactId === 'company-phone' ? startConversationCompanyContactName : startConversationLead.contactName), currentUserName))
     }
@@ -687,7 +684,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
   const columns: DataTableColumn<LeadDto, LeadSortBy>[] = [
     { id: 'accountName', label: t('accounts.columns.account'), className: 'lead-account-column', render: (lead) => <><strong>{lead.accountName}</strong><small className="lead-account-profile">{lead.accountMarketSegment ? t(`accountProfileFields.marketSegments.${lead.accountMarketSegment}`) : t('accountProfileFields.unclassifiedMarketSegment')}{lead.accountStudentCount !== null && <span>{t('accountProfileFields.studentsShort', { count: new Intl.NumberFormat(i18n.language).format(lead.accountStudentCount) })}</span>}</small></> },
     { id: 'contactName', label: t('leads.contactName'), className: 'lead-contact-column', render: (lead) => <span className="lead-contact-name">{lead.contactName?.trim() || t('leadContacts.noPrimary')}</span> },
-    { id: 'channel', label: t('leads.channel'), render: (lead) => { const candidates = [lead.phone, lead.accountPhone].filter((phone): phone is string => Boolean(phone?.trim())); const phone = candidates.find((candidate) => { const digits = candidate.replace(/\D/g, ''); return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' }) ?? candidates[0]; const digits = phone?.replace(/\D/g, '') ?? ''; if (phone) { if (digits.length < 8 || digits.length > 15 || digits[0] === '0') return phone; const variantIndex = firstContactVariantIndex(lead.id); const variant = variantIndex === 0 ? 'A' : 'B'; const businessLine = businessLines.find((line) => line.id === lead.businessLineId)?.name ?? ''; const message = renderFirstContactMessage(MANUAL_FIRST_CONTACT_TEMPLATES[variantIndex], lead, businessLine, lead.contactName, currentUserName); return <a className="lead-whatsapp-link" href={`https://wa.me/${digits}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" aria-label={t('leads.openWhatsappFor', { phone, variant })}><WhatsAppMark size={15} />{phone}<span className="lead-whatsapp-link-variant" aria-hidden="true">{variant}</span></a> } return lead.email ?? '—' } },
+    { id: 'channel', label: t('leads.channel'), render: (lead) => { const candidates = [lead.phone, lead.accountPhone].filter((phone): phone is string => Boolean(phone?.trim())); const phone = candidates.find((candidate) => { const digits = candidate.replace(/\D/g, ''); return digits.length >= 8 && digits.length <= 15 && digits[0] !== '0' }) ?? candidates[0]; const digits = phone?.replace(/\D/g, '') ?? ''; if (phone) { if (digits.length < 8 || digits.length > 15 || digits[0] === '0') return phone; const businessLine = businessLines.find((line) => line.id === lead.businessLineId)?.name ?? ''; const message = renderFirstContactMessage(MANUAL_FIRST_CONTACT_TEMPLATE, lead, businessLine, lead.contactName, currentUserName); return <a className="lead-whatsapp-link" href={`https://wa.me/${digits}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" aria-label={t('leads.openWhatsappFor', { phone })}><WhatsAppMark size={15} />{phone}</a> } return lead.email ?? '—' } },
     { id: 'segment', label: t('accounts.columns.segment'), render: (lead) => lead.accountSegmentName ?? t('accounts.unsegmented') },
     { id: 'status', label: t('common.status'), render: (lead) => <span className={`lead-status-value status-${lead.status}`}>{t(`leadStatuses.${lead.status}`)}</span> },
     { id: 'assignedTo', label: t('leadAssignment.assignee'), render: (lead) => <span className="lead-assignee-value">{lead.assignedToName ?? t('leadAssignment.unassigned')}</span> },

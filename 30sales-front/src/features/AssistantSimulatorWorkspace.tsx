@@ -59,7 +59,8 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
   const activeSession = sessions.find((session) => session.id === activeId) ?? null
   const activeProfile = activeSession ? profiles.find((profile) => profile.id === activeSession.profileId) : replyProfiles.find((profile) => profile.id === profileId)
   const openerTemplate = profiles.find((profile) => profile.agentType === 'first_contact')?.firstContactMessageVariants[0] || t('assistantSimulator.openingDefault')
-  const opener = openerTemplate.replaceAll('{{first_name}}', t('assistantSimulator.sampleLead')).replaceAll('{{company_name}}', t('assistantSimulator.sampleCompany')).replaceAll('{{business_line}}', lines.find((line) => line.id === lineId)?.name ?? '')
+  const openerGreeting = new Date().getHours() < 12 ? 'Bom dia' : 'Boa tarde'
+  const opener = openerTemplate.replaceAll('{{first_name}}', t('assistantSimulator.sampleLead')).replaceAll('{{company_name}}', t('assistantSimulator.sampleCompany')).replaceAll('{{business_line}}', lines.find((line) => line.id === lineId)?.name ?? '').replaceAll('{{sender_name}}', t('assistantSimulator.sampleSender')).replaceAll('{{greeting}}', openerGreeting)
 
   useEffect(() => {
     let cancelled = false

@@ -180,9 +180,15 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
         } else if (lastMessage?.role === 'user') lastMessage.content = [lastMessage.content, audioContent].filter(Boolean).join('\n');
         else context.messages.push({ role: 'user', content: audioContent });
       } else if (messageType !== 'text') {
-        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
-        await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
-        return;
+        if ((messageType === 'contactmessage' || messageType === 'contactsarraymessage') && context.event.bodyText) {
+          if (messageType === 'contactmessage') {
+            await this.repository.processReferredContact(context.event).catch((err) => this.logger.error(JSON.stringify({ event: 'vcard_referral_processing', outcome: 'error', organizationId: context.event.organizationId, conversationId: context.event.conversationId, messageId: context.event.messageId, error: String(err) })));
+          }
+        } else {
+          processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.escalateUnsupportedMessage;
+          await this.repository.escalateUnsupportedMessage(queueEvent, context.event);
+          return;
+        }
       }
       if (messageType === 'audio' && (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY)) {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;

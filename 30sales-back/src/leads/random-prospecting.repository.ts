@@ -27,6 +27,7 @@ type RandomOutreachPayload = {
   companyName: string;
   recipientPhone: string;
   localDate: string;
+  isReferral?: boolean;
 };
 
 export type RandomOutreachEnqueueResult = {
@@ -92,7 +93,7 @@ function normalizedRecipientPhone(phone: string): string {
 
 @Injectable()
 export class RandomProspectingRepository {
-  async revalidateBeforeSend(input: { organizationId: string; assistantProfileId: string; actorUserId: string; channelId: string; leadId: string; leadContactId: string | null; conversationId: string; recipientPhone: string }): Promise<boolean> {
+  async revalidateBeforeSend(input: { organizationId: string; assistantProfileId: string; actorUserId: string; channelId: string; leadId: string; leadContactId: string | null; conversationId: string; recipientPhone: string; isReferral?: boolean }): Promise<boolean> {
     return database.transaction(async (transaction) => {
       const [profile] = await transaction.select({ enabled: assistantProfiles.enabled, outreachMode: assistantProfiles.outreachMode, businessLineId: assistantProfiles.businessLineId, actorUserId: assistantProfiles.updatedByUserId }).from(assistantProfiles).where(and(eq(assistantProfiles.id, input.assistantProfileId), eq(assistantProfiles.organizationId, input.organizationId))).limit(1);
       const [channel] = await transaction.select({ active: messagingChannels.isActive, outboundProfileId: messagingChannels.outboundAssistantProfileId, operationMode: messagingChannels.operationMode }).from(messagingChannels).where(and(eq(messagingChannels.id, input.channelId), eq(messagingChannels.organizationId, input.organizationId), isNull(messagingChannels.deletedAt))).limit(1);
@@ -110,7 +111,7 @@ export class RandomProspectingRepository {
       const [currentConversation] = await transaction.select({ personId: conversations.personId }).from(conversations).where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).limit(1);
       const [blocked] = await transaction.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.whatsappBlocked, true), or(currentConversation?.personId ? eq(conversations.personId, currentConversation.personId) : sql`false`, sql`regexp_replace(coalesce(${conversations.providerRecipientId}, ''), '[^0-9]', '', 'g') = regexp_replace(coalesce(${input.recipientPhone}, ''), '[^0-9]', '', 'g')`))).limit(1);
       const actor = profile?.actorUserId ? await transaction.select({ role: authMember.role, memberId: authMember.id }).from(authMember).where(and(eq(authMember.organizationId, input.organizationId), eq(authMember.userId, profile.actorUserId))).limit(1) : [];
-      if (!profile || profile.actorUserId !== input.actorUserId || !profile.enabled || profile.outreachMode !== 'random' || !channel?.active || channel.outboundProfileId !== input.assistantProfileId || channel.operationMode === 'inbound' || !lead || blocked || !actor[0] || !hasOrganizationRole(actor[0].role, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES)) return false;
+      if (!profile || profile.actorUserId !== input.actorUserId || !profile.enabled || (!input.isReferral && profile.outreachMode !== 'random') || !channel?.active || channel.outboundProfileId !== input.assistantProfileId || channel.operationMode === 'inbound' || !lead || blocked || !actor[0] || !hasOrganizationRole(actor[0].role, ORGANIZATION_CONVERSATION_ASSIGNEE_ROLES)) return false;
       if (hasOrganizationRole(actor[0].role, ORGANIZATION_MANAGEMENT_ROLES)) return true;
       const [membership] = await transaction.select({ memberId: businessLineMembers.memberId }).from(businessLineMembers).where(and(eq(businessLineMembers.organizationId, input.organizationId), eq(businessLineMembers.businessLineId, profile.businessLineId), eq(businessLineMembers.memberId, actor[0].memberId))).limit(1);
       return Boolean(membership);
@@ -193,7 +194,7 @@ export class RandomProspectingRepository {
     });
   }
 
-  async prepareNext(): Promise<{ organizationId: string; actorUserId: string; actorCanManageAllLines: boolean; channelId: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; credentials: { ciphertext: string; iv: string; authTag: string }; recipientPhone: string; bodyText: string; companyName: string; messageId: string; conversationId: string; leadId: string; leadContactId: string | null; assistantProfileId: string } | null> {
+  async prepareNext(): Promise<{ organizationId: string; actorUserId: string; actorCanManageAllLines: boolean; channelId: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; credentials: { ciphertext: string; iv: string; authTag: string }; recipientPhone: string; bodyText: string; companyName: string; messageId: string; conversationId: string; leadId: string; leadContactId: string | null; assistantProfileId: string; isReferral: boolean } | null> {
     return database.transaction(async (transaction) => {
       const [event] = await transaction.select({ id: outboxEvents.id, organizationId: outboxEvents.organizationId, payload: outboxEvents.payload }).from(outboxEvents).where(and(eq(outboxEvents.eventType, RANDOM_PROSPECTING_EVENT), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending), sql`${outboxEvents.availableAt} <= now()`)).orderBy(outboxEvents.availableAt).for('update', { skipLocked: true }).limit(1);
       if (!event) return null;
@@ -204,7 +205,7 @@ export class RandomProspectingRepository {
       }
       const [profile] = await transaction.select({ enabled: assistantProfiles.enabled, outreachMode: assistantProfiles.outreachMode, direction: assistantProfiles.direction, businessLineId: assistantProfiles.businessLineId, timeZone: assistantProfiles.outreachTimeZone, windowStart: assistantProfiles.outreachWindowStart, windowEnd: assistantProfiles.outreachWindowEnd, dailyLimit: assistantProfiles.outreachDailyFirstContactLimit, allowSaturday: assistantProfiles.outreachAllowSaturday, allowSunday: assistantProfiles.outreachAllowSunday, respectHolidays: assistantProfiles.outreachRespectHolidayCalendar, variants: assistantProfiles.firstContactMessageVariants, updatedByUserId: assistantProfiles.updatedByUserId }).from(assistantProfiles).where(and(eq(assistantProfiles.id, payload.assistantProfileId), eq(assistantProfiles.organizationId, event.organizationId))).for('update').limit(1);
       const [channel] = await transaction.select({ id: messagingChannels.id, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, businessLineId: messagingChannels.businessLineId, isActive: messagingChannels.isActive, operationMode: messagingChannels.operationMode, outboundProfileId: messagingChannels.outboundAssistantProfileId, replyProfileId: messagingChannels.outboundReplyAssistantProfileId, dailyLimit: messagingChannels.dailyMessageLimit, timeZone: messagingChannels.dailyLimitTimeZone, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag }).from(messagingChannels).where(and(eq(messagingChannels.id, payload.channelId), eq(messagingChannels.organizationId, event.organizationId))).for('update').limit(1);
-      if (!profile?.enabled || profile.outreachMode !== 'random') {
+      if (!profile?.enabled || (!payload.isReferral && profile.outreachMode !== 'random')) {
         await transaction.update(outboxEvents).set({ availableAt: new Date(Date.now() + RETRY_MS) }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId)));
         return null;
       }
@@ -246,7 +247,7 @@ export class RandomProspectingRepository {
       if (!message) return null;
       await transaction.update(outboxEvents).set({ status: CAMPAIGN_OUTBOX_STATUS.processing, availableAt: new Date(now.getTime() + LEASE_MS), attempts: sql`${outboxEvents.attempts}::int + 1`, payload: sql`jsonb_set(${outboxEvents.payload}, '{sendStartedAt}', to_jsonb(${now.toISOString()}::text), true)` }).where(and(eq(outboxEvents.id, event.id), eq(outboxEvents.organizationId, event.organizationId), eq(outboxEvents.status, CAMPAIGN_OUTBOX_STATUS.pending)));
       await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: event.organizationId, conversationId: conversation.id, occurredAt: now.toISOString() })})`);
-      return { organizationId: event.organizationId, actorUserId: payload.actorUserId, actorCanManageAllLines: hasOrganizationRole(actor[0].role, ORGANIZATION_MANAGEMENT_ROLES), channelId: channel.id, provider: channel.provider as 'evolution' | 'whatsapp_cloud_api', providerChannelId: channel.providerChannelId, credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag }, recipientPhone: payload.recipientPhone, bodyText: payload.bodyText, companyName: lead.accountName, messageId: message.id, conversationId: conversation.id, leadId: lead.id, leadContactId: payload.leadContactId, assistantProfileId: payload.assistantProfileId };
+      return { organizationId: event.organizationId, actorUserId: payload.actorUserId, actorCanManageAllLines: hasOrganizationRole(actor[0].role, ORGANIZATION_MANAGEMENT_ROLES), channelId: channel.id, provider: channel.provider as 'evolution' | 'whatsapp_cloud_api', providerChannelId: channel.providerChannelId, credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag }, recipientPhone: payload.recipientPhone, bodyText: payload.bodyText, companyName: lead.accountName, messageId: message.id, conversationId: conversation.id, leadId: lead.id, leadContactId: payload.leadContactId, assistantProfileId: payload.assistantProfileId, isReferral: payload.isReferral ?? false };
     });
   }
 

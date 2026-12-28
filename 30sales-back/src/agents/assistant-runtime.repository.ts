@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, exists, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { database } from '../db';
-import { accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, campaignNationalHolidays, campaignNoSendDates, channelAssistantScheduleExceptions, channelBusinessHours, closerEventSlaPolicies, closerEvents, conversations, handoffHistory, handoffs, inboxReplyAssessments, leadContacts, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
+import { accountPeople, accounts, agentSettings, assistantProfiles, assistantRuns, auditEvents, businessLineMembers, businessLines, campaignNationalHolidays, campaignNoSendDates, channelAssistantScheduleExceptions, channelBusinessHours, closerEventSlaPolicies, closerEvents, conversations, handoffHistory, handoffs, inboxReplyAssessments, leadContacts, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, opportunityConversationContexts, opportunityStageHistory, outboxEvents, people, tasks, userNotifications } from '../db/schema';
 import { member as authMember } from '../db/auth-schema';
 import { env } from '../config/env';
 import { CLOSER_WHATSAPP_ALERT_EVENT, CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX, CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID } from './closer-whatsapp-alert.constants';
@@ -18,6 +18,9 @@ import { isAssistantProfileAllowedAt, type AssistantProfileSchedule } from './as
 import { selectAssistantReplyProfileId } from './assistant-profile-routing';
 import { ASSISTANT_REPLY_CONTEXT } from './agents.constants';
 import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_ERROR, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
+import { CONTACT_OUTREACH_DECISION, LEAD_STATUS } from '../leads/constants';
+import { RANDOM_PROSPECTING_EVENT } from '../leads/random-prospecting.repository';
+import { brazilianPhoneMatchCandidates, normalizeBrazilianPhone } from '../inbox/phone-utils';
 
 type AgentSendChannel = { channelId: string; provider: AssistantInboundEventDto['provider']; providerChannelId: string; recipientPhone: string; credentials: { ciphertext: string; iv: string; authTag: string } };
 
@@ -635,7 +638,7 @@ export class AssistantRuntimeRepository {
         return;
       }
 
-      const [notice] = await transaction.insert(messages).values({ organizationId: event.organizationId, conversationId: event.conversationId, direction: 'internal', actorType: 'system', bodyText: 'Assistant could not interpret this message type. Automation was paused so a teammate can review and reply.', deliveryState: 'unknown', idempotencyKey: `assistant-unsupported:${event.messageId}`, occurredAt: new Date() })
+      const [notice] = await transaction.insert(messages).values({ organizationId: event.organizationId, conversationId: event.conversationId, direction: 'internal', actorType: 'system', bodyText: [`Assistant could not interpret this message type (${event.messageType}).`, event.bodyText ? `Message content: ${event.bodyText}` : null, 'Automation was paused so a teammate can review and reply.'].filter(Boolean).join(' '), deliveryState: 'unknown', idempotencyKey: `assistant-unsupported:${event.messageId}`, occurredAt: new Date() })
         .onConflictDoNothing({ target: [messages.organizationId, messages.conversationId, messages.idempotencyKey] }).returning({ id: messages.id });
       await transaction.update(conversations).set({ automationMode: 'human', updatedAt: new Date() }).where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, event.organizationId)));
       if (notice) {
@@ -654,6 +657,93 @@ export class AssistantRuntimeRepository {
       .returning({ id: outboxEvents.id });
     if (terminal && updated) await this.recordFailureNotice(queueEvent, errorCode);
     return terminal && Boolean(updated);
+  }
+
+  async processReferredContact(event: AssistantInboundEventDto): Promise<void> {
+    const bodyText = event.bodyText;
+    if (!bodyText) return;
+    const parts = bodyText.split(' · ');
+    const name = parts[0]?.trim().slice(0, 160);
+    const rawPhone = parts.slice(1).map((p) => p.replace(/\D/g, '')).find((p) => p.length >= 8 && p.length <= 15 && p[0] !== '0');
+    if (!name || !rawPhone) return;
+
+    await database.transaction(async (transaction) => {
+      await transaction.execute(sql`select pg_advisory_xact_lock(hashtext(${`${event.organizationId}:vcard:${rawPhone}`}), 0)`);
+
+      const [conv] = await transaction.select({ accountId: conversations.accountId, accountName: accounts.name })
+        .from(conversations)
+        .innerJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))
+        .where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId)))
+        .limit(1);
+      if (!conv?.accountId) return;
+
+      const [channel] = await transaction.select({ outboundAssistantProfileId: messagingChannels.outboundAssistantProfileId, businessLineId: messagingChannels.businessLineId })
+        .from(messagingChannels)
+        .where(and(eq(messagingChannels.id, event.channelId), eq(messagingChannels.organizationId, event.organizationId)))
+        .limit(1);
+      if (!channel?.outboundAssistantProfileId || !channel.businessLineId) return;
+
+      const [agent] = await transaction.select({ updatedByUserId: assistantProfiles.updatedByUserId })
+        .from(assistantProfiles)
+        .where(and(eq(assistantProfiles.id, channel.outboundAssistantProfileId), eq(assistantProfiles.organizationId, event.organizationId)))
+        .limit(1);
+      if (!agent?.updatedByUserId) return;
+
+      const normalizedPhone = normalizeBrazilianPhone(rawPhone);
+      const phoneCandidates = brazilianPhoneMatchCandidates(rawPhone);
+      const normalizedStoredPhone = sql`regexp_replace(coalesce(${people.phone}, ''), '[^0-9]', '', 'g')`;
+      let [person] = await transaction.select({ id: people.id })
+        .from(people)
+        .where(and(eq(people.organizationId, event.organizationId), inArray(normalizedStoredPhone, phoneCandidates)))
+        .orderBy(people.createdAt, people.id)
+        .limit(1);
+      if (!person) {
+        const [created] = await transaction.insert(people).values({ organizationId: event.organizationId, name, phone: `+${normalizedPhone}` }).returning({ id: people.id });
+        person = created;
+      }
+      if (!person) return;
+
+      await transaction.insert(accountPeople).values({ organizationId: event.organizationId, accountId: conv.accountId, personId: person.id, createdByUserId: agent.updatedByUserId }).onConflictDoNothing();
+
+      const [activeConv] = await transaction.select({ id: conversations.id }).from(conversations)
+        .where(and(eq(conversations.organizationId, event.organizationId), eq(conversations.personId, person.id), or(eq(conversations.whatsappBlocked, true), inArray(conversations.status, ['open', 'pending', 'snoozed']))))
+        .limit(1);
+      if (activeConv) return;
+
+      const [existingLead] = await transaction.select({ id: leads.id, status: leads.status })
+        .from(leads)
+        .where(and(eq(leads.organizationId, event.organizationId), eq(leads.accountId, conv.accountId), eq(leads.personId, person.id), eq(leads.businessLineId, channel.businessLineId)))
+        .for('update').limit(1);
+
+      let lead = existingLead ?? null;
+      if (!lead) {
+        const [created] = await transaction.insert(leads).values({ organizationId: event.organizationId, accountId: conv.accountId, personId: person.id, businessLineId: channel.businessLineId, createdByUserId: agent.updatedByUserId, source: 'manual', status: LEAD_STATUS.queued }).returning({ id: leads.id, status: leads.status });
+        if (created) await transaction.insert(leadStatusHistory).values({ organizationId: event.organizationId, leadId: created.id, fromStatus: null, toStatus: LEAD_STATUS.queued, changedByUserId: agent.updatedByUserId });
+        lead = created ?? null;
+      } else if (lead.status === LEAD_STATUS.new || lead.status === LEAD_STATUS.ready) {
+        await transaction.update(leads).set({ status: LEAD_STATUS.queued, updatedAt: new Date() }).where(and(eq(leads.id, lead.id), eq(leads.organizationId, event.organizationId)));
+        await transaction.insert(leadStatusHistory).values({ organizationId: event.organizationId, leadId: lead.id, fromStatus: lead.status, toStatus: LEAD_STATUS.queued, changedByUserId: agent.updatedByUserId });
+        lead = { ...lead, status: LEAD_STATUS.queued };
+      }
+      if (!lead || lead.status !== LEAD_STATUS.queued) return;
+
+      const referralNote = `Contato recebido via vCard, indicado por ${conv.accountName}.`;
+      const [leadContact] = await transaction.insert(leadContacts).values({ organizationId: event.organizationId, leadId: lead.id, personId: person.id, createdByUserId: agent.updatedByUserId, outreachDecision: CONTACT_OUTREACH_DECISION.approved, outreachBasis: 'existing_relationship', outreachEvidence: referralNote.slice(0, 2000), outreachReviewedByUserId: agent.updatedByUserId, outreachReviewedAt: new Date(), referralNote: referralNote.slice(0, 500) })
+        .onConflictDoNothing({ target: [leadContacts.leadId, leadContacts.personId] }).returning({ id: leadContacts.id });
+      const leadContactId = leadContact?.id ?? (await transaction.select({ id: leadContacts.id }).from(leadContacts).where(and(eq(leadContacts.leadId, lead.id), eq(leadContacts.personId, person.id))).limit(1))[0]?.id;
+      if (!leadContactId) return;
+
+      const referralBody = `Olá ${name}! O pessoal de ${conv.accountName} nos indicou o seu contato. Ficamos felizes em conhecê-lo(a)!`;
+      await transaction.insert(outboxEvents).values({
+        organizationId: event.organizationId,
+        eventType: RANDOM_PROSPECTING_EVENT,
+        aggregateType: 'assistant_profile',
+        aggregateId: channel.outboundAssistantProfileId,
+        idempotencyKey: `sdr-random-first-contact:${channel.outboundAssistantProfileId}:${lead.id}`,
+        payload: { organizationId: event.organizationId, assistantProfileId: channel.outboundAssistantProfileId, actorUserId: agent.updatedByUserId, channelId: event.channelId, leadId: lead.id, leadContactId, bodyText: referralBody, companyName: conv.accountName, recipientPhone: rawPhone, localDate: new Date().toISOString().split('T')[0], isReferral: true },
+        availableAt: new Date(),
+      }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] });
+    });
   }
 
   private async recordFailureNotice(queueEvent: AssistantQueueEventDto, errorCode: string): Promise<void> {

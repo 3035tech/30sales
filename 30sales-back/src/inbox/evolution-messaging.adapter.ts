@@ -12,6 +12,8 @@ const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
 const MAX_GROUP_PARTICIPANTS_RESPONSE_BYTES = 256 * 1024;
 const EVOLUTION_AUDIO_MESSAGE_ENDPOINT = 'sendWhatsAppAudio';
 const EVOLUTION_AUDIO_FORM_FIELD = { number: 'number', audio: 'audio', file: 'file' } as const;
+const EVOLUTION_TEXT_PRESENCE = 'composing';
+const EVOLUTION_TEXT_PRESENCE_DELAY_MS = 1_000;
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 const groupParticipantSchema = z.object({ id: z.string().max(250).optional(), jid: z.string().max(250).optional(), phoneNumber: z.string().max(80).optional(), name: z.string().max(160).nullish(), pushName: z.string().max(160).nullish(), notify: z.string().max(160).nullish(), admin: z.union([z.string(), z.boolean()]).nullish(), isAdmin: z.boolean().nullish() }).passthrough();
 const groupParticipantsSchema = z.union([
@@ -33,7 +35,7 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
     const url = `${credentials.baseUrl.replace(/\/+$/, '')}/message/${endpoint}/${encodeURIComponent(input.providerChannelId)}`;
     const body = input.mode === 'reaction'
       ? input.targetMessage ? { key: this.messageKey(input.recipientPhone, input.targetMessage), reaction: input.bodyText } : null
-      : { number: input.recipientPhone, text: input.bodyText, ...(input.targetMessage ? { quoted: { key: this.messageKey(input.recipientPhone, input.targetMessage), message: { conversation: input.targetMessage.bodyText ?? '' } } } : {}) };
+      : { number: input.recipientPhone, text: input.bodyText, presence: EVOLUTION_TEXT_PRESENCE, delay: EVOLUTION_TEXT_PRESENCE_DELAY_MS, ...(input.targetMessage ? { quoted: { key: this.messageKey(input.recipientPhone, input.targetMessage), message: { conversation: input.targetMessage.bodyText ?? '' } } } : {}) };
     return this.post(url, body, { apikey: credentials.apiKey }, 15_000, input);
   }
 

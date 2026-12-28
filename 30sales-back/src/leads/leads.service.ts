@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from '../agents/assistant-language-model.service';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { LEAD_ACCOUNT_CONTACT_ERROR_CODE, LEAD_ACCOUNT_CONTACT_RESULT, LEAD_CONTACT_CREATE_RESULT, LEAD_CONTACT_ERROR_CODE, LEAD_CREATE_RESULT, LEAD_QUALIFICATION_FACT_RESULT, LEAD_QUALIFICATION_SUGGESTION, LEAD_QUALIFICATION_SUGGESTION_ERROR, LEAD_TRANSITIONS } from './constants';
-import { AccountContactPageDto, AccountContactRepositoryDto, AssignLeadDto, BulkApproveForSdrDto, BulkApproveForSdrOutcome, CompleteTaskDto, CreateLeadContactDto, CreateLeadDto, CreateLeadWithOpportunityDto, CreateLeadWithOpportunityResultDto, CreateQualificationFactDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDeleteDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, ListAccountContactsQueryDto, ListLeadsQueryDto, ListQualificationFactsQueryDto, ListSdrPreviewQueryDto, LinkAccountContactDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionDto, QualificationSuggestionRepositoryDto, QualificationSuggestionResultDto, ReviewContactOutreachDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, UpdateLeadContactDto, UpdateLeadStatusDto, ListTasksQueryDto, TaskPageDto, TaskRecordDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, CreateTaskDto } from './leads.dto';
+import { AccountContactPageDto, AccountContactRepositoryDto, AssignLeadDto, AssignTaskDto, BulkApproveForSdrDto, BulkApproveForSdrOutcome, CompleteTaskDto, CreateLeadContactDto, CreateLeadDto, CreateLeadWithOpportunityDto, CreateLeadWithOpportunityResultDto, CreateQualificationFactDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDeleteDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, ListAccountContactsQueryDto, ListLeadsQueryDto, ListQualificationFactsQueryDto, ListSdrPreviewQueryDto, LinkAccountContactDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionDto, QualificationSuggestionRepositoryDto, QualificationSuggestionResultDto, ReviewContactOutreachDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, UpdateLeadContactDto, UpdateLeadStatusDto, ListTasksQueryDto, TaskPageDto, TaskRecordDto, TaskRepositoryAssignDto, TaskRepositoryCancelDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, TaskRepositoryUpdateDto, TaskWorkloadItemDto, TaskWorkloadQueryDto, CreateTaskDto, UpdateTaskDto } from './leads.dto';
 import { LeadsRepository } from './leads.repository';
 import { TenantAccessService } from '../common/tenant-access.service';
 import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
@@ -101,6 +101,11 @@ export class LeadsService {
     const access = this.access(context.organizationId, context.userId, context.role);
     return this.repository.listTasks(new TaskRepositoryListDto(context.organizationId, context.userId, access, query));
   }
+  async taskWorkload(request: ApiRequestDto, query: TaskWorkloadQueryDto): Promise<TaskWorkloadItemDto[]> {
+    const context = await this.tenantAccess.require(request, 'read');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'TASK_WORKLOAD_RESTRICTED', message: 'Only organization managers can view team task workload.' });
+    return this.repository.taskWorkload(context.organizationId, query);
+  }
   async assertGoogleMeetTaskAccess(request: ApiRequestDto, taskId: string): Promise<void> {
     const context = await this.tenantAccess.require(request, 'read');
     const task = await this.repository.taskForGoogleMeet({ organizationId: context.organizationId, taskId, access: this.access(context.organizationId, context.userId, context.role) });
@@ -117,6 +122,26 @@ export class LeadsService {
     const task = await this.repository.createTask(new TaskRepositoryCreateDto(context.organizationId, leadId, context.userId, dto.title, dto.type, new Date(dto.dueAt), this.access(context.organizationId, context.userId, context.role), request.correlationId));
     if (!task) throw new NotFoundException({ code: 'LEAD_NOT_FOUND', message: 'Lead was not found in the active organization.' });
     return task;
+  }
+  async updateTask(request: ApiRequestDto, taskId: string, dto: UpdateTaskDto): Promise<TaskRecordDto> {
+    const context = await this.tenantAccess.require(request, 'update');
+    const task = await this.repository.updateTask(new TaskRepositoryUpdateDto(context.organizationId, taskId, context.userId, this.access(context.organizationId, context.userId, context.role), dto, new Date(), request.correlationId));
+    if (!task) throw new NotFoundException({ code: 'TASK_NOT_FOUND', message: 'Open task was not found in the active organization.' });
+    return task;
+  }
+  async assignTask(request: ApiRequestDto, taskId: string, dto: AssignTaskDto): Promise<TaskRecordDto> {
+    const context = await this.tenantAccess.require(request, 'update');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'TASK_ASSIGNMENT_RESTRICTED', message: 'Only organization managers can assign tasks.' });
+    const task = await this.repository.assignTask(new TaskRepositoryAssignDto(context.organizationId, taskId, context.userId, dto.assignedToUserId, this.access(context.organizationId, context.userId, context.role), new Date(), request.correlationId));
+    if (task === 'invalid_assignee') throw new ConflictException({ code: 'ASSIGNEE_NOT_ELIGIBLE', message: 'The selected user is not eligible for this task.' });
+    if (!task) throw new NotFoundException({ code: 'TASK_NOT_FOUND', message: 'Open task was not found in the active organization.' });
+    return task;
+  }
+  async cancelTask(request: ApiRequestDto, taskId: string): Promise<{ cancelled: true }> {
+    const context = await this.tenantAccess.require(request, 'update');
+    const cancelled = await this.repository.cancelTask(new TaskRepositoryCancelDto(context.organizationId, taskId, context.userId, this.access(context.organizationId, context.userId, context.role), new Date(), request.correlationId));
+    if (!cancelled) throw new NotFoundException({ code: 'TASK_NOT_FOUND', message: 'Open task was not found in the active organization.' });
+    return { cancelled: true };
   }
   async completeTask(request: ApiRequestDto, taskId: string, dto: CompleteTaskDto): Promise<TaskRecordDto> {
     const context = await this.tenantAccess.require(request, 'update');

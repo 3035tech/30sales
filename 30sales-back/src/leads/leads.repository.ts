@@ -7,7 +7,7 @@ import { member as authMember, user as authUser } from '../db/auth-schema';
 import { ACCOUNT_PERSON_STATUS } from '../accounts/accounts.constants';
 import { BRAZILIAN_STATE_NAMES } from '../locations/brazilian-states.constants';
 import { ASSISTANT_PRICING_VERSION, estimateAssistantTokenCostUsd } from '../agents/assistant-runtime.constants';
-import { AccountContactCandidateDto, AccountContactPageDto, AccountContactRepositoryDto, CreateLeadWithOpportunityDto, CreateLeadWithOpportunityResultDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCandidateDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDeleteDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionContextDto, QualificationSuggestionRepositoryDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewLeadDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, TaskPageDto, TaskRecordDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, taskCompletionResultSchema } from './leads.dto';
+import { AccountContactCandidateDto, AccountContactPageDto, AccountContactRepositoryDto, CreateLeadWithOpportunityDto, CreateLeadWithOpportunityResultDto, LeadAssigneeDto, LeadContactCreateRepositoryDto, LeadContactOutreachReviewRepositoryDto, LeadContactPrimaryRepositoryDto, LeadContactRecordDto, LeadContactRepositoryDto, LeadContactUpdateRepositoryDto, LeadDuplicateCandidateDto, LeadDuplicateCheckDto, LeadDuplicateCheckResponseDto, LeadPageDto, LeadRecordDto, LeadRepositoryAccessDto, LeadRepositoryAssignDto, LeadRepositoryCreateDto, LeadRepositoryDeleteDto, LeadRepositoryDuplicateCheckDto, LeadRepositoryFindDto, LeadRepositoryListDto, LeadRepositoryStatusChangeDto, LinkAccountContactRepositoryDto, QualificationFactPageDto, QualificationFactRecordDto, QualificationFactRepositoryDto, QualificationSuggestionAuditDto, QualificationSuggestionContextDto, QualificationSuggestionRepositoryDto, SdrPreviewChannelDto, SdrPreviewDto, SdrPreviewLeadDto, SdrPreviewRepositoryInputDto, SdrReadinessDto, SdrReadinessRepositoryInputDto, TaskPageDto, TaskRecordDto, TaskRepositoryAssignDto, TaskRepositoryCancelDto, TaskRepositoryCompleteDto, TaskRepositoryCreateDto, TaskRepositoryListDto, TaskRepositoryUpdateDto, TaskWorkloadItemDto, TaskWorkloadQueryDto, taskCompletionResultSchema } from './leads.dto';
 import { CONTACT_OUTREACH_AUDIT_ACTION, CONTACT_OUTREACH_BASES, CONTACT_OUTREACH_DECISION, LEAD_ACCOUNT_CONTACT_AUDIT_ACTION, LEAD_ACCOUNT_CONTACT_MATCH_LIMIT, LEAD_ACCOUNT_CONTACT_RESULT, LEAD_CONTACT_CREATE_RESULT, LEAD_CONTACT_PHONE_MATCH_MIN_DIGITS, LEAD_CREATE_RESULT, LEAD_EMPTY_CONTACT_COUNT, LEAD_QUALIFICATION_FACT_AUDIT_ACTION, LEAD_QUALIFICATION_FACT_RESULT, LEAD_QUALIFICATION_SUGGESTION, LEAD_QUALIFICATION_SOURCE_DIRECTION, LEAD_STATUS, SDR_ACTIVE_CONVERSATION_STATUSES, SDR_AGENT_KEY, SDR_READINESS_BLOCKER, SDR_READINESS_BLOCKERS, UNASSIGNED_SEGMENT_FILTER, LEAD_TRANSITIONS } from './constants';
 import type { BulkApproveForSdrOutcome } from './leads.dto';
 
@@ -222,6 +222,33 @@ export class LeadsRepository {
   async listTasks(input: TaskRepositoryListDto): Promise<TaskRecordDto[]> {
     return this.findTaskRows(input);
   }
+  async taskWorkload(organizationId: string, query: TaskWorkloadQueryDto): Promise<TaskWorkloadItemDto[]> {
+    const todayStart = new Date(query.todayStart);
+    const tomorrowStart = new Date(query.tomorrowStart);
+    const weekEnd = new Date(query.weekEnd);
+    const rows = await database.select({
+      userId: tasks.assignedToUserId,
+      userName: authUser.name,
+      openCount: count(),
+      overdueCount: sql<number>`count(*) filter (where ${tasks.dueAt} < ${todayStart})`,
+      dueTodayCount: sql<number>`count(*) filter (where ${tasks.dueAt} >= ${todayStart} and ${tasks.dueAt} < ${tomorrowStart})`,
+      nextSevenDaysCount: sql<number>`count(*) filter (where ${tasks.dueAt} >= ${tomorrowStart} and ${tasks.dueAt} < ${weekEnd})`,
+    }).from(tasks)
+      .innerJoin(leads, and(eq(leads.id, tasks.leadId), eq(leads.organizationId, tasks.organizationId)))
+      .leftJoin(authMember, and(eq(authMember.organizationId, tasks.organizationId), eq(authMember.userId, tasks.assignedToUserId)))
+      .leftJoin(authUser, eq(authUser.id, authMember.userId))
+      .where(and(eq(tasks.organizationId, organizationId), eq(tasks.status, 'open'), query.businessLineId ? eq(leads.businessLineId, query.businessLineId) : undefined))
+      .groupBy(tasks.assignedToUserId, authUser.name)
+      .orderBy(asc(authUser.name));
+    const measured = rows.map((row) => new TaskWorkloadItemDto(row.userId, row.userName, Number(row.openCount), Number(row.overdueCount), Number(row.dueTodayCount), Number(row.nextSevenDaysCount)));
+    const measuredByUserId = new Map(measured.filter((item): item is TaskWorkloadItemDto & { userId: string } => item.userId !== null).map((item) => [item.userId, item]));
+    const members = await this.listAssignees(organizationId);
+    const memberIds = new Set(members.map((member) => member.id));
+    const workload = members.map((member) => measuredByUserId.get(member.id) ?? new TaskWorkloadItemDto(member.id, member.name, 0, 0, 0, 0));
+    workload.push(measured.find((item) => item.userId === null) ?? new TaskWorkloadItemDto(null, null, 0, 0, 0, 0));
+    workload.push(...measured.filter((item) => item.userId !== null && !memberIds.has(item.userId)));
+    return workload.sort((left, right) => right.overdueCount - left.overdueCount || right.dueTodayCount - left.dueTodayCount || right.nextSevenDaysCount - left.nextSevenDaysCount || (left.userName ?? '').localeCompare(right.userName ?? ''));
+  }
 
   async taskForGoogleMeet(input: { organizationId: string; taskId: string; access: LeadRepositoryAccessDto }) {
     const [row] = await database.select({ id: tasks.id, type: tasks.type }).from(tasks)
@@ -259,7 +286,8 @@ export class LeadsRepository {
     else if (!input.query.taskId) conditions.push(eq(tasks.status, 'open'));
     if (input.query.from) conditions.push(gte(tasks.dueAt, new Date(input.query.from)));
     if (input.query.to) conditions.push(lt(tasks.dueAt, new Date(input.query.to)));
-    if (input.query.assignedToUserId) conditions.push(eq(tasks.assignedToUserId, input.query.assignedToUserId));
+    if (input.query.assignedToUserId === 'unassigned') conditions.push(isNull(tasks.assignedToUserId));
+    else if (input.query.assignedToUserId) conditions.push(eq(tasks.assignedToUserId, input.query.assignedToUserId));
     if (input.query.search) {
       const pattern = `%${input.query.search.replace(/[\\%_]/g, '\\$&')}%`;
       conditions.push(or(ilike(tasks.title, pattern), ilike(accounts.name, pattern), ilike(people.name, pattern))!);
@@ -271,14 +299,17 @@ export class LeadsRepository {
     const sortColumn = input.query.sortBy === 'title' ? tasks.title : input.query.sortBy === 'accountName' ? accounts.name : input.query.sortBy === 'contactName' ? people.name : tasks.dueAt;
     const primaryOrder = input.query.sortDirection === 'asc' ? asc(sortColumn) : desc(sortColumn);
     const tieOrder = input.query.sortDirection === 'asc' ? asc(tasks.id) : desc(tasks.id);
-    const rows = await database.select({ id: tasks.id, leadId: tasks.leadId, title: tasks.title, type: tasks.type, dueAt: tasks.dueAt, status: tasks.status, completedAt: tasks.completedAt, completionResult: tasks.completionResult, completionNote: tasks.completionNote, sourceConversationId: tasks.sourceConversationId, conversationSummary: tasks.conversationSummary, accountName: accounts.name, contactName: people.name, businessLineId: leads.businessLineId, businessLineName: businessLines.name, googleMeetUri: googleMeetLinks.meetingUri }).from(tasks)
+    const rows = await database.select({ id: tasks.id, leadId: tasks.leadId, title: tasks.title, type: tasks.type, dueAt: tasks.dueAt, status: tasks.status, completedAt: tasks.completedAt, completionResult: tasks.completionResult, completionNote: tasks.completionNote, sourceConversationId: tasks.sourceConversationId, conversationSummary: tasks.conversationSummary, accountName: accounts.name, contactName: people.name, businessLineId: leads.businessLineId, businessLineName: businessLines.name, googleMeetUri: googleMeetLinks.meetingUri, assignedToUserId: tasks.assignedToUserId, assignedToName: authUser.name, opportunityId: opportunities.id, opportunityName: opportunities.name, opportunityStage: opportunities.stage, conversationStatus: conversations.status, conversationAutomationMode: conversations.automationMode, conversationLastMessageAt: conversations.lastMessageAt, updatedAt: tasks.updatedAt }).from(tasks)
       .innerJoin(leads, and(eq(leads.id, tasks.leadId), eq(leads.organizationId, tasks.organizationId)))
       .leftJoin(businessLines, and(eq(businessLines.id, leads.businessLineId), eq(businessLines.organizationId, leads.organizationId)))
       .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
       .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
+      .leftJoin(authUser, eq(authUser.id, tasks.assignedToUserId))
+      .leftJoin(opportunities, and(eq(opportunities.leadId, leads.id), eq(opportunities.organizationId, leads.organizationId)))
+      .leftJoin(conversations, and(eq(conversations.id, tasks.sourceConversationId), eq(conversations.organizationId, tasks.organizationId)))
       .leftJoin(googleMeetLinks, and(eq(googleMeetLinks.taskId, tasks.id), eq(googleMeetLinks.organizationId, tasks.organizationId)))
       .where(and(...this.taskConditions(input))).orderBy(primaryOrder, tieOrder).limit(input.query.limit).offset(input.query.offset);
-    return rows.map((row) => new TaskRecordDto(row.id, row.leadId, row.title, row.dueAt.toISOString(), row.status, row.completedAt?.toISOString() ?? null, row.accountName, row.contactName, parseTaskCompletionResult(row.completionResult), row.completionNote, row.sourceConversationId, row.conversationSummary, row.type, row.businessLineId, row.businessLineName, row.googleMeetUri));
+    return rows.map((row) => new TaskRecordDto(row.id, row.leadId, row.title, row.dueAt.toISOString(), row.status, row.completedAt?.toISOString() ?? null, row.accountName, row.contactName, parseTaskCompletionResult(row.completionResult), row.completionNote, row.sourceConversationId, row.conversationSummary, row.type, row.businessLineId, row.businessLineName, row.googleMeetUri, row.assignedToUserId, row.assignedToName, row.opportunityId, row.opportunityName, row.opportunityStage, row.conversationStatus, row.conversationAutomationMode, row.conversationLastMessageAt?.toISOString() ?? null, row.updatedAt.toISOString()));
   }
   async findPossibleDuplicates(input: LeadRepositoryDuplicateCheckDto): Promise<LeadDuplicateCheckResponseDto> {
     const rows = await database.select({ leadId: leads.id, accountName: accounts.name, contactName: people.name, email: people.email, phone: people.phone, status: leads.status, source: leads.source }).from(leads)
@@ -296,6 +327,66 @@ export class LeadsRepository {
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.createdByUserId, actorType: 'user', action: 'task.created', entityType: 'task', entityId: task.id, correlationId: input.correlationId, afterState: { status: 'open', dueAt: input.dueAt.toISOString() } });
       const [row] = await transaction.select({ accountName: accounts.name, contactName: people.name, businessLineId: leads.businessLineId, businessLineName: businessLines.name }).from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId))).leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId))).leftJoin(businessLines, and(eq(businessLines.id, leads.businessLineId), eq(businessLines.organizationId, leads.organizationId))).where(and(eq(leads.id, input.leadId), eq(leads.organizationId, input.organizationId), leadAccessCondition(input.access))).limit(1);
       return new TaskRecordDto(task.id, task.leadId, task.title, task.dueAt.toISOString(), task.status, null, row.accountName, row.contactName, null, null, null, null, task.type, row.businessLineId, row.businessLineName);
+    });
+  }
+  async updateTask(input: TaskRepositoryUpdateDto): Promise<TaskRecordDto | null> {
+    return database.transaction(async (transaction) => {
+      const conditions = [eq(tasks.id, input.taskId), eq(tasks.organizationId, input.organizationId), eq(tasks.status, 'open')];
+      if (!input.access.canManageAll) {
+        conditions.push(eq(tasks.assignedToUserId, input.actorUserId));
+        conditions.push(exists(database.select({ id: leads.id }).from(leads).where(and(eq(leads.id, tasks.leadId), eq(leads.organizationId, input.organizationId), leadAccessCondition(input.access)))));
+      }
+      const [existing] = await transaction.select().from(tasks).where(and(...conditions)).for('update').limit(1);
+      if (!existing) return null;
+      const [updated] = await transaction.update(tasks).set({ title: input.input.title, type: input.input.type, dueAt: new Date(input.input.dueAt), updatedAt: input.updatedAt }).where(and(eq(tasks.id, existing.id), eq(tasks.organizationId, input.organizationId))).returning();
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorType: 'user', actorUserId: input.actorUserId, action: 'task.updated', entityType: 'task', entityId: updated.id, correlationId: input.correlationId, beforeState: { title: existing.title, type: existing.type, dueAt: existing.dueAt.toISOString() }, afterState: { title: updated.title, type: updated.type, dueAt: updated.dueAt.toISOString() } });
+      const [next] = await transaction.select({ dueAt: min(tasks.dueAt) }).from(tasks).where(and(eq(tasks.organizationId, input.organizationId), eq(tasks.leadId, existing.leadId), eq(tasks.status, 'open')));
+      await transaction.update(leads).set({ nextActionAt: next?.dueAt ?? null, updatedAt: input.updatedAt }).where(and(eq(leads.id, existing.leadId), eq(leads.organizationId, input.organizationId)));
+      const [row] = await transaction.select({ accountName: accounts.name, contactName: people.name, businessLineId: leads.businessLineId, businessLineName: businessLines.name }).from(leads).innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId))).leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId))).leftJoin(businessLines, and(eq(businessLines.id, leads.businessLineId), eq(businessLines.organizationId, leads.organizationId))).where(and(eq(leads.id, existing.leadId), eq(leads.organizationId, input.organizationId))).limit(1);
+      return new TaskRecordDto(updated.id, updated.leadId, updated.title, updated.dueAt.toISOString(), updated.status, updated.completedAt?.toISOString() ?? null, row.accountName, row.contactName, parseTaskCompletionResult(updated.completionResult), updated.completionNote, updated.sourceConversationId, updated.conversationSummary, updated.type, row.businessLineId, row.businessLineName);
+    });
+  }
+  async assignTask(input: TaskRepositoryAssignDto): Promise<TaskRecordDto | 'invalid_assignee' | null> {
+    return database.transaction(async (transaction) => {
+      const conditions = [eq(tasks.id, input.taskId), eq(tasks.organizationId, input.organizationId), eq(tasks.status, 'open')];
+      if (!input.access.canManageAll) return null;
+      const [task] = await transaction.select({ id: tasks.id, leadId: tasks.leadId, assignedToUserId: tasks.assignedToUserId }).from(tasks)
+        .innerJoin(leads, and(eq(leads.id, tasks.leadId), eq(leads.organizationId, tasks.organizationId)))
+        .where(and(...conditions)).for('update').limit(1);
+      if (!task) return null;
+      if (input.assignedToUserId) {
+        const [membership] = await transaction.select({ id: authMember.id }).from(authMember)
+          .innerJoin(leads, and(eq(leads.organizationId, authMember.organizationId), eq(leads.id, task.leadId)))
+          .leftJoin(businessLineMembers, and(eq(businessLineMembers.organizationId, leads.organizationId), eq(businessLineMembers.businessLineId, leads.businessLineId), eq(businessLineMembers.memberId, authMember.id)))
+          .where(and(eq(authMember.organizationId, input.organizationId), eq(authMember.userId, input.assignedToUserId), or(isNull(leads.businessLineId), isNotNull(businessLineMembers.memberId)))).limit(1);
+        if (!membership) return 'invalid_assignee';
+      }
+      const [updated] = await transaction.update(tasks).set({ assignedToUserId: input.assignedToUserId, updatedAt: input.assignedAt }).where(and(eq(tasks.id, task.id), eq(tasks.organizationId, input.organizationId))).returning();
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorType: 'user', actorUserId: input.actorUserId, action: 'task.assigned', entityType: 'task', entityId: task.id, correlationId: input.correlationId, beforeState: { assignedToUserId: task.assignedToUserId }, afterState: { assignedToUserId: input.assignedToUserId } });
+      const [row] = await transaction.select({ accountName: accounts.name, contactName: people.name, businessLineId: leads.businessLineId, businessLineName: businessLines.name, assignedToName: authUser.name }).from(leads)
+        .innerJoin(accounts, and(eq(accounts.id, leads.accountId), eq(accounts.organizationId, leads.organizationId)))
+        .leftJoin(people, and(eq(people.id, leads.personId), eq(people.organizationId, leads.organizationId)))
+        .leftJoin(businessLines, and(eq(businessLines.id, leads.businessLineId), eq(businessLines.organizationId, leads.organizationId)))
+        .leftJoin(authMember, and(eq(authMember.userId, updated.assignedToUserId ?? ''), eq(authMember.organizationId, input.organizationId)))
+        .leftJoin(authUser, eq(authUser.id, authMember.userId))
+        .where(and(eq(leads.id, task.leadId), eq(leads.organizationId, input.organizationId))).limit(1);
+      return new TaskRecordDto(updated.id, updated.leadId, updated.title, updated.dueAt.toISOString(), updated.status, updated.completedAt?.toISOString() ?? null, row.accountName, row.contactName, parseTaskCompletionResult(updated.completionResult), updated.completionNote, updated.sourceConversationId, updated.conversationSummary, updated.type, row.businessLineId, row.businessLineName, null, updated.assignedToUserId, row.assignedToName, null, null, null, null, null, null, updated.updatedAt.toISOString());
+    });
+  }
+  async cancelTask(input: TaskRepositoryCancelDto): Promise<boolean> {
+    return database.transaction(async (transaction) => {
+      const conditions = [eq(tasks.id, input.taskId), eq(tasks.organizationId, input.organizationId), eq(tasks.status, 'open')];
+      if (!input.access.canManageAll) {
+        conditions.push(eq(tasks.assignedToUserId, input.actorUserId));
+        conditions.push(exists(database.select({ id: leads.id }).from(leads).where(and(eq(leads.id, tasks.leadId), eq(leads.organizationId, input.organizationId), leadAccessCondition(input.access)))));
+      }
+      const [task] = await transaction.update(tasks).set({ status: 'cancelled', updatedAt: input.cancelledAt }).where(and(...conditions)).returning({ id: tasks.id, leadId: tasks.leadId, title: tasks.title, dueAt: tasks.dueAt });
+      if (!task) return false;
+      await transaction.update(userNotifications).set({ readAt: input.cancelledAt }).where(and(eq(userNotifications.organizationId, input.organizationId), eq(userNotifications.taskId, task.id), isNull(userNotifications.readAt)));
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorType: 'user', actorUserId: input.actorUserId, action: 'task.cancelled', entityType: 'task', entityId: task.id, correlationId: input.correlationId, beforeState: { status: 'open', title: task.title, dueAt: task.dueAt.toISOString() }, afterState: { status: 'cancelled' } });
+      const [next] = await transaction.select({ dueAt: min(tasks.dueAt) }).from(tasks).where(and(eq(tasks.organizationId, input.organizationId), eq(tasks.leadId, task.leadId), eq(tasks.status, 'open')));
+      await transaction.update(leads).set({ nextActionAt: next?.dueAt ?? null, updatedAt: input.cancelledAt }).where(and(eq(leads.id, task.leadId), eq(leads.organizationId, input.organizationId)));
+      return true;
     });
   }
   async completeTask(input: TaskRepositoryCompleteDto): Promise<TaskRecordDto | null> {

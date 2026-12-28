@@ -2,8 +2,8 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { assignLeadSchema, bulkApproveForSdrSchema, createLeadContactSchema, createLeadSchema, createLeadWithOpportunitySchema, createQualificationFactSchema, leadDuplicateCheckSchema, listAccountContactsSchema, linkAccountContactSchema, listLeadsSchema, listQualificationFactsSchema, listSdrPreviewSchema, reviewContactOutreachSchema, updateLeadContactSchema, updateLeadStatusSchema, createTaskSchema, listTasksSchema, completeTaskSchema } from './leads.dto';
-import type { AssignLeadDto, BulkApproveForSdrDto, CreateLeadContactDto, CreateLeadDto, CreateLeadWithOpportunityDto, CreateQualificationFactDto, LeadDuplicateCheckDto, ListAccountContactsQueryDto, LinkAccountContactDto, ListLeadsQueryDto, ListQualificationFactsQueryDto, ListSdrPreviewQueryDto, ReviewContactOutreachDto, UpdateLeadContactDto, UpdateLeadStatusDto, CreateTaskDto, ListTasksQueryDto, CompleteTaskDto } from './leads.dto';
+import { assignLeadSchema, assignTaskSchema, bulkApproveForSdrSchema, createLeadContactSchema, createLeadSchema, createLeadWithOpportunitySchema, createQualificationFactSchema, leadDuplicateCheckSchema, listAccountContactsSchema, linkAccountContactSchema, listLeadsSchema, listQualificationFactsSchema, listSdrPreviewSchema, reviewContactOutreachSchema, updateLeadContactSchema, updateLeadStatusSchema, createTaskSchema, listTasksSchema, taskWorkloadSchema, completeTaskSchema, updateTaskSchema } from './leads.dto';
+import type { AssignLeadDto, AssignTaskDto, BulkApproveForSdrDto, CreateLeadContactDto, CreateLeadDto, CreateLeadWithOpportunityDto, CreateQualificationFactDto, LeadDuplicateCheckDto, ListAccountContactsQueryDto, LinkAccountContactDto, ListLeadsQueryDto, ListQualificationFactsQueryDto, ListSdrPreviewQueryDto, ReviewContactOutreachDto, UpdateLeadContactDto, UpdateLeadStatusDto, CreateTaskDto, UpdateTaskDto, ListTasksQueryDto, TaskWorkloadQueryDto, CompleteTaskDto } from './leads.dto';
 import { LeadsService } from './leads.service';
 import { z } from 'zod';
 
@@ -115,9 +115,25 @@ export class LeadsController {
   listTasksPage(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(listTasksSchema)) query: ListTasksQueryDto) {
     return this.leadsService.listTasksPage(request, query);
   }
+  @Get('tasks/workload')
+  taskWorkload(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(taskWorkloadSchema)) query: TaskWorkloadQueryDto) {
+    return this.leadsService.taskWorkload(request, query);
+  }
   @Post(':id/tasks')
   createTask(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(leadIdSchema)) leadId: string, @Body(new ZodValidationPipe(createTaskSchema)) dto: CreateTaskDto) {
     return this.leadsService.createTask(request, leadId, dto);
+  }
+  @Patch('tasks/:taskId')
+  updateTask(@ApiRequest() request: ApiRequestDto, @Param('taskId', new ZodValidationPipe(leadIdSchema)) taskId: string, @Body(new ZodValidationPipe(updateTaskSchema)) dto: UpdateTaskDto) {
+    return this.leadsService.updateTask(request, taskId, dto);
+  }
+  @Patch('tasks/:taskId/assignee')
+  assignTask(@ApiRequest() request: ApiRequestDto, @Param('taskId', new ZodValidationPipe(leadIdSchema)) taskId: string, @Body(new ZodValidationPipe(assignTaskSchema)) dto: AssignTaskDto) {
+    return this.leadsService.assignTask(request, taskId, dto);
+  }
+  @Delete('tasks/:taskId')
+  cancelTask(@ApiRequest() request: ApiRequestDto, @Param('taskId', new ZodValidationPipe(leadIdSchema)) taskId: string) {
+    return this.leadsService.cancelTask(request, taskId);
   }
   @Patch('tasks/:taskId/complete')
   completeTask(@ApiRequest() request: ApiRequestDto, @Param('taskId', new ZodValidationPipe(leadIdSchema)) taskId: string, @Body(new ZodValidationPipe(completeTaskSchema)) dto: CompleteTaskDto) {

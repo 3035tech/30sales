@@ -2,17 +2,18 @@ import { Tabs } from '../components/ui/TabList'
 import { PaginationPages } from '../components/ui/PaginationPages'
 import { Button, CalendarField, IconButton, SelectField, TextField, TextareaField } from '../components/ui/FormControls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Building2, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, ListTodo, LoaderCircle, MessageSquareText, Phone, Plus, RefreshCw, Search, UserRound, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Building2, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, ListTodo, LoaderCircle, MessageSquareText, Pencil, Phone, Plus, RefreshCw, Search, Trash2, UserRound, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
-import { api, type BusinessLineDto, type CampaignNoSendDateDto, type LeadDto, type TaskDto } from '../lib/api'
+import { api, type BusinessLineDto, type CampaignNoSendDateDto, type LeadDto, type TaskDto, type TaskWorkloadDto } from '../lib/api'
 import { TASK_TYPES } from '../lib/api/contracts'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
 import { Modal } from '../components/ui/Modal'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { handleTabListKeyDown } from '../components/ui/tabs'
 import { TaskCalendar } from './TaskCalendar'
-import { formatOperationDateTime, instantFromOperationDateTimeInput, operationDateTimeInputFromBrowserDate, operationDayBoundary } from '../lib/dateTime'
+import { dateTimeInputInOperationTimeZone, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateTimeInputFromBrowserDate, operationDayBoundary } from '../lib/dateTime'
 import './TasksWorkspace.css'
 
 type TaskView = 'overdue' | 'today' | 'upcoming'
@@ -22,7 +23,7 @@ const TASK_CALENDAR_PAGE_SIZE = 100
 const TASK_CALENDAR_MAX_ITEMS = 500
 const TASK_CALENDAR_FETCH_BATCH_SIZE = 5
 
-export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: string) => void }) {
+export function TasksWorkspace({ onOpenInbox, canManageTasks = false }: { onOpenInbox: (conversationId: string) => void; canManageTasks?: boolean }) {
   const { t, i18n } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const taskId = searchParams.get('taskId') ?? undefined
@@ -49,6 +50,13 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const [calendarLoading, setCalendarLoading] = useState(false)
   const [calendarError, setCalendarError] = useState('')
   const [businessLines, setBusinessLines] = useState<BusinessLineDto[]>([])
+  const [assignees, setAssignees] = useState<Array<{ id: string; name: string }>>([])
+  const [assigneeFilter, setAssigneeFilter] = useState('')
+  const [workload, setWorkload] = useState<TaskWorkloadDto[] | null>(null)
+  const [workloadFailed, setWorkloadFailed] = useState(false)
+  const [workloadLoading, setWorkloadLoading] = useState(true)
+  const [assigningTaskId, setAssigningTaskId] = useState('')
+  const [reschedulingTaskId, setReschedulingTaskId] = useState('')
   const [holidayCalendar, setHolidayCalendar] = useState<CampaignNoSendDateDto[]>([])
   const [holidayCalendarError, setHolidayCalendarError] = useState(false)
   const [leads, setLeads] = useState<LeadDto[]>([])
@@ -62,6 +70,12 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
   const [saving, setSaving] = useState(false)
   const [meetLinkBusyTaskId, setMeetLinkBusyTaskId] = useState('')
   const [createTaskOpen, setCreateTaskOpen] = useState(false)
+  const [editingTask, setEditingTask] = useState<TaskDto | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editType, setEditType] = useState<TaskDto['type']>('general')
+  const [editDueAt, setEditDueAt] = useState('')
+  const [editSaving, setEditSaving] = useState(false)
+  const [cancellingTask, setCancellingTask] = useState<TaskDto | null>(null)
   const [completionSaving, setCompletionSaving] = useState(false)
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
@@ -94,9 +108,9 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     const revision = ++requestRevision.current
     setLoading(true); setError('')
     try {
-      const commonFilters = { businessLineId, type: typeFilter || undefined, search: debouncedSearch || undefined, sortBy, sortDirection, limit: 1, offset: 0 }
+      const commonFilters = { businessLineId, assignedToUserId: assigneeFilter || undefined, type: typeFilter || undefined, search: debouncedSearch || undefined, sortBy, sortDirection, limit: 1, offset: 0 }
       const [page, counts] = await Promise.all([
-        api.tasks.listPage({ ...(taskId ? { taskId } : { ...range, status: 'open' as const }), businessLineId, type: typeFilter || undefined, search: debouncedSearch || undefined, sortBy, sortDirection, limit: pageSize, offset }),
+        api.tasks.listPage({ ...(taskId ? { taskId } : { ...range, status: 'open' as const }), businessLineId, assignedToUserId: assigneeFilter || undefined, type: typeFilter || undefined, search: debouncedSearch || undefined, sortBy, sortDirection, limit: pageSize, offset }),
         Promise.all((['overdue', 'today', 'upcoming'] as const).map(async (item) => {
           const result = await api.tasks.listPage({ ...commonFilters, ...countRanges[item], status: 'open' })
           return [item, result.pagination.total] as const
@@ -106,13 +120,26 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     }
     catch { if (revision === requestRevision.current) setError(t('errors.loadTasks')) }
     finally { if (revision === requestRevision.current) setLoading(false) }
-  }, [businessLineId, countRanges, debouncedSearch, offset, pageSize, range, refreshTick, sortBy, sortDirection, t, taskId, typeFilter])
+  }, [assigneeFilter, businessLineId, countRanges, debouncedSearch, offset, pageSize, range, refreshTick, sortBy, sortDirection, t, taskId, typeFilter])
   useEffect(() => { if (taskId) setView('overdue') }, [taskId])
   useEffect(() => {
     let active = true
     api.businessLines.list().then((result) => { if (active) setBusinessLines(result.data) }).catch(() => { if (active) setBusinessLines([]) })
+    if (canManageTasks) api.leads.assignees().then((result) => { if (active) setAssignees(result) }).catch(() => { if (active) setAssignees([]) })
     return () => { active = false }
-  }, [])
+  }, [canManageTasks])
+  useEffect(() => {
+    if (!canManageTasks) { setWorkload(null); setWorkloadFailed(false); setWorkloadLoading(false); return }
+    let active = true
+    setWorkloadLoading(true)
+    setWorkloadFailed(false)
+    const todayStart = operationDayBoundary()
+    void api.tasks.workload({ businessLineId, todayStart, tomorrowStart: operationDayBoundary(1), weekEnd: operationDayBoundary(8) })
+      .then((result) => { if (active) { setWorkload(result); setWorkloadFailed(false) } })
+      .catch(() => { if (active) { setWorkload(null); setWorkloadFailed(true) } })
+      .finally(() => { if (active) setWorkloadLoading(false) })
+    return () => { active = false }
+  }, [businessLineId, canManageTasks, refreshTick])
   useEffect(() => { if (pageView === 'list') void refresh() }, [pageView, refresh])
   useEffect(() => {
     if (pageView !== 'calendar' || !calendarRange) return
@@ -122,6 +149,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     setCalendarError('')
     const filters = {
       businessLineId,
+      assignedToUserId: assigneeFilter || undefined,
       from: calendarRange.start,
       to: calendarRange.end,
       status: 'open' as const,
@@ -155,7 +183,7 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
       if (active && revision === calendarRequestRevision.current) setCalendarLoading(false)
     })
     return () => { active = false }
-  }, [businessLineId, calendarRange, calendarRefreshTick, debouncedSearch, pageView, t, typeFilter])
+  }, [assigneeFilter, businessLineId, calendarRange, calendarRefreshTick, debouncedSearch, pageView, t, typeFilter])
   useEffect(() => {
     if (pageView !== 'calendar') return
     let active = true
@@ -216,6 +244,55 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     try { const result = await api.googleCalendar.createTaskMeeting(taskId); notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.meetLinkCreated')); setRefreshTick((tick) => tick + 1); setCalendarRefreshTick((tick) => tick + 1); return result.meetingUri }
     catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('tasks.meetLinkFailed')); return '' }
     finally { setMeetLinkBusyTaskId('') }
+  }
+  const openEditTask = (task: TaskDto) => {
+    setEditingTask(task)
+    setEditTitle(task.title)
+    setEditType(task.type)
+    setEditDueAt(operationDateTimeInputFromBrowserDate(new Date(task.dueAt)))
+  }
+  const updateTask = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!editingTask || !editDueAt) return
+    setEditSaving(true)
+    try {
+      const updated = await api.tasks.update(editingTask.id, { title: editTitle.trim(), type: editType, dueAt: instantFromOperationDateTimeInput(editDueAt) })
+      setEditingTask(null)
+      setOffset(0)
+      setRefreshTick((tick) => tick + 1)
+      setCalendarRefreshTick((tick) => tick + 1)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.updated'))
+      if (updated.type === 'google_meet' && !updated.googleMeetUri && !editingTask.googleMeetUri) void createMeetLink(updated.id)
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('tasks.updateFailed')) }
+    finally { setEditSaving(false) }
+  }
+  const assignTask = async (task: TaskDto, assignedToUserId: string) => {
+    setAssigningTaskId(task.id)
+    try {
+      await api.tasks.assign(task.id, assignedToUserId || null)
+      setRefreshTick((tick) => tick + 1)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.assigned'))
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('tasks.assignFailed')) }
+    finally { setAssigningTaskId('') }
+  }
+  const rescheduleForTomorrow = async (task: TaskDto) => {
+    const tomorrowAtNine = `${dateTimeInputInOperationTimeZone(operationDayBoundary(1)).slice(0, 10)}T09:00`
+    setReschedulingTaskId(task.id)
+    try {
+      await api.tasks.update(task.id, { title: task.title, type: task.type, dueAt: instantFromOperationDateTimeInput(tomorrowAtNine) })
+      setRefreshTick((tick) => tick + 1)
+      setCalendarRefreshTick((tick) => tick + 1)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.rescheduledTomorrow'))
+    } catch { notifySystemAlert(SYSTEM_ALERT_KIND.error, t('tasks.updateFailed')) }
+    finally { setReschedulingTaskId('') }
+  }
+  const cancelTask = async (task: TaskDto) => {
+    await api.tasks.cancel(task.id)
+    setCancellingTask(null)
+    setOffset(0)
+    setRefreshTick((tick) => tick + 1)
+    setCalendarRefreshTick((tick) => tick + 1)
+    notifySystemAlert(SYSTEM_ALERT_KIND.success, t('tasks.cancelled'))
   }
   const complete = async (event: React.FormEvent, task: TaskDto) => {
     event.preventDefault(); setError('')
@@ -341,6 +418,15 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
       </div>
     </form>
     </Modal>
+    <Modal open={Boolean(editingTask)} onOpenChange={(open) => { if (!open && !editSaving) setEditingTask(null) }} title={t('tasks.edit')} description={t('tasks.editHint')} closeLabel={t('common.close')} className="task-edit-modal">
+      <form className="task-edit-form" onSubmit={(event) => void updateTask(event)}>
+        <label>{t('tasks.action')}<TextField value={editTitle} onChange={(event) => setEditTitle(event.target.value)} minLength={2} maxLength={240} required /></label>
+        <label>{t('tasks.typeLabel')}<SelectField value={editType} onChange={(event) => setEditType(event.target.value as TaskDto['type'])}>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField>{editType === 'google_meet' && !editingTask?.googleMeetUri && <small>{t('tasks.googleMeetHint')}</small>}</label>
+        <label>{t('tasks.dueAt')}<CalendarField mode="datetime-local" value={editDueAt} onValueChange={(value) => setEditDueAt(value)} required /></label>
+        <div className="task-edit-actions"><Button type="button" disabled={editSaving} onClick={() => setEditingTask(null)}>{t('common.cancel')}</Button><Button type="submit" variant="primary" disabled={editSaving}>{editSaving ? t('common.saving') : t('tasks.saveChanges')}</Button></div>
+      </form>
+    </Modal>
+    <ConfirmDialog open={Boolean(cancellingTask)} title={t('tasks.cancelTask')} description={t('tasks.cancelConfirm', { title: cancellingTask?.title ?? '' })} confirmLabel={t('tasks.cancelTask')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onOpenChange={(open) => { if (!open) setCancellingTask(null) }} onConfirm={() => cancellingTask ? cancelTask(cancellingTask) : undefined} />
     {pageView === 'calendar' && <TaskCalendar
       tasks={calendarTasks}
       holidays={holidayCalendar}
@@ -366,11 +452,19 @@ export function TasksWorkspace({ onOpenInbox }: { onOpenInbox: (conversationId: 
     {error && tasks.length > 0 && <WorkspaceState kind="error" compact message={error} detail={t('table.resultsRetained')} />}
     <div key={view} className="lead-list-panel task-list" role="tabpanel" aria-label={t(`tasks.${view}`)}>
       <div className="lead-list-toolbar"><div><h3>{t(`tasks.${view}`)}</h3><p>{taskId ? t('tasks.selectedTask') : t('tasks.count', { count: total })}</p></div><CalendarClock size={18} /></div>
-      <div className="task-list-controls"><label>{t('businessLines.title')}<SelectField value={businessLineId ?? ''} onChange={(event) => changeBusinessLine(event.target.value)}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label><label>{t('tasks.search')}<TextField type="search" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder={t('tasks.searchHint')} /></label><label>{t('tasks.typeLabel')}<SelectField value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value as TaskDto['type'] | ''); setOffset(0) }}><option value="">{t('tasks.allTypes')}</option>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField></label><label>{t('tasks.sortBy')}<SelectField value={sortBy} onChange={(event) => { setSortBy(event.target.value as typeof sortBy); setOffset(0) }}><option value="dueAt">{t('tasks.sort.dueAt')}</option><option value="title">{t('tasks.sort.title')}</option><option value="accountName">{t('tasks.sort.accountName')}</option><option value="contactName">{t('tasks.sort.contactName')}</option></SelectField></label><IconButton className="task-sort-direction" label={t(sortDirection === 'asc' ? 'tasks.sortDescending' : 'tasks.sortAscending')} onClick={() => { setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'); setOffset(0) }}>{sortDirection === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}</IconButton></div>
+      <div className="task-list-controls">
+        <label>{t('businessLines.title')}<SelectField value={businessLineId ?? ''} onChange={(event) => changeBusinessLine(event.target.value)}><option value="">{t('businessLines.allLines')}</option>{businessLines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
+        {canManageTasks && <label>{t('tasks.ownerFilter')}<SelectField value={assigneeFilter} onChange={(event) => { setAssigneeFilter(event.target.value); setOffset(0) }}><option value="">{t('tasks.allOwners')}</option><option value="unassigned">{t('tasks.unassigned')}</option>{assignees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</SelectField></label>}
+        <label>{t('tasks.search')}<TextField type="search" value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0) }} placeholder={t('tasks.searchHint')} /></label>
+        <label>{t('tasks.typeLabel')}<SelectField value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value as TaskDto['type'] | ''); setOffset(0) }}><option value="">{t('tasks.allTypes')}</option>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField></label>
+        <label>{t('tasks.sortBy')}<SelectField value={sortBy} onChange={(event) => { setSortBy(event.target.value as typeof sortBy); setOffset(0) }}><option value="dueAt">{t('tasks.sort.dueAt')}</option><option value="title">{t('tasks.sort.title')}</option><option value="accountName">{t('tasks.sort.accountName')}</option><option value="contactName">{t('tasks.sort.contactName')}</option></SelectField></label>
+        <IconButton className="task-sort-direction" label={t(sortDirection === 'asc' ? 'tasks.sortDescending' : 'tasks.sortAscending')} onClick={() => { setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc'); setOffset(0) }}>{sortDirection === 'asc' ? <ArrowUp size={15} /> : <ArrowDown size={15} />}</IconButton>
+      </div>
+      {canManageTasks && <section className="task-workload" aria-label={t('tasks.ownerWorkload')}><header><h4>{t('tasks.ownerWorkload')}</h4><span>{t('tasks.ownerWorkloadHint')}</span></header>{workloadLoading ? <WorkspaceState kind="loading" compact message={t('common.loading')} /> : workloadFailed ? <WorkspaceState kind="error" compact message={t('tasks.ownerWorkloadFailed')} /> : workload && workload.length > 0 ? <div className="task-workload-list">{workload.map((item) => <Button key={item.userId ?? 'unassigned'} type="button" className={assigneeFilter === (item.userId ?? 'unassigned') ? 'is-selected' : ''} aria-pressed={assigneeFilter === (item.userId ?? 'unassigned')} onClick={() => { setAssigneeFilter((current) => current === (item.userId ?? 'unassigned') ? '' : item.userId ?? 'unassigned'); setOffset(0) }}><strong>{item.userName ?? t('tasks.unassigned')}</strong><span>{t('tasks.openForOwner', { count: item.openCount })}</span><span>{t('tasks.overdueForOwner', { count: item.overdueCount })}</span><span>{t('tasks.dueTodayForOwner', { count: item.dueTodayCount })}</span><span>{t('tasks.upcomingForOwner', { count: item.nextSevenDaysCount })}</span></Button>)}</div> : workload && <p className="task-workload-empty">{t('tasks.noOpenTasks')}</p>}</section>}
       {loading && tasks.length > 0 && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
       {loading && tasks.length === 0 ? <ul className="task-items">{Array.from({ length: 6 }, (_, i) => <li key={i} className="task-item--skeleton" aria-hidden="true"><span className="skeleton task-skeleton-time" style={{ width: [100,90,110,95,105,88][i] }} /><span className="task-copy"><span className="skeleton task-skeleton-title" style={{ width: `${[70,55,68,80,60,72][i]}%` }} /><span className="skeleton task-skeleton-sub" style={{ width: `${[55,70,60,50,65,58][i]}%` }} /></span></li>)}</ul> : tasks.length === 0 ? error ? <WorkspaceState kind="error" message={error} /> : <WorkspaceState kind="empty" message={debouncedSearch ? t('tasks.noSearchResults') : t(`tasks.empty.${view}`)} detail={debouncedSearch ? t('tasks.noSearchResultsHint') : t('tasks.emptyHint')} /> : <ul className="task-items">{tasks.map((task) => { const isOverdue = task.status === 'open' && new Date(task.dueAt) < new Date(); return <li key={task.id} className={isOverdue ? 'overdue' : ''}>
-        <div className="task-time">{isOverdue && <CircleAlert size={15} />}{dateLabel(task.dueAt)}</div><div className="task-copy"><div className="task-title-line"><strong>{task.title}</strong><span className={`task-type-badge is-${task.type}`}>{t(`tasks.types.${task.type}`)}</span></div><span>{task.accountName} · {task.contactName}</span>{task.conversationSummary && <p className="task-conversation-summary"><strong>{t('tasks.conversationSummary')}:</strong> {task.conversationSummary}</p>}</div>
-        <div className="task-item-actions">{task.googleMeetUri && <a className="task-meet-link" href={task.googleMeetUri} target="_blank" rel="noreferrer">{t('tasks.openGoogleMeet')}</a>}{task.type === 'google_meet' && !task.googleMeetUri && <Button type="button" disabled={meetLinkBusyTaskId === task.id} onClick={() => void createMeetLink(task.id)}>{meetLinkBusyTaskId === task.id ? t('tasks.creatingMeetLink') : t('tasks.createMeetLink')}</Button>}{task.sourceConversationId && <Button type="button" onClick={() => { if (task.sourceConversationId) onOpenInbox(task.sourceConversationId) }}><MessageSquareText size={14} aria-hidden="true" />{t('tasks.openConversation')}</Button>}{task.status !== 'open' ? <span className={`task-status-label is-${task.status}`}>{t(`tasks.status.${task.status}`)}</span> : completionTaskId !== task.id && <IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} onClick={() => { setCompletionTaskId(task.id); setCompletionResult('completed'); setCompletionNote('') }}><Check size={17} /></IconButton>}</div>
+        <div className="task-time">{isOverdue && <CircleAlert size={15} />}{dateLabel(task.dueAt)}</div><div className="task-copy"><div className="task-title-line"><strong>{task.title}</strong><span className={`task-type-badge is-${task.type}`}>{t(`tasks.types.${task.type}`)}</span></div><span>{task.accountName} · {task.contactName ?? t('tasks.noLeadContact')}</span><span className="task-context-line">{task.assignedToName ? t('tasks.ownerValue', { name: task.assignedToName }) : t('tasks.unassigned')}{task.opportunityName ? ` · ${task.opportunityName}${task.opportunityStage ? ` · ${t(`pipeline.stages.${task.opportunityStage}`, { defaultValue: task.opportunityStage })}` : ''}` : ''}{task.conversationAutomationMode ? ` · ${t(`tasks.conversationMode.${task.conversationAutomationMode}`, { defaultValue: task.conversationAutomationMode })}` : ''}</span>{task.sourceConversationId && task.conversationLastMessageAt && task.updatedAt && new Date(task.conversationLastMessageAt).getTime() > new Date(task.updatedAt).getTime() && <span className="task-review-signal"><CircleAlert size={14} />{t('tasks.conversationChanged')}</span>}{task.conversationSummary && <p className="task-conversation-summary"><strong>{t('tasks.conversationSummary')}:</strong> {task.conversationSummary}</p>}</div>
+        <div className="task-item-actions">{canManageTasks && task.status === 'open' && <SelectField className="task-owner-select" aria-label={t('tasks.assignFor', { title: task.title })} value={task.assignedToUserId ?? ''} disabled={assigningTaskId === task.id} onChange={(event) => void assignTask(task, event.target.value)}><option value="">{t('tasks.unassigned')}</option>{assignees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</SelectField>}{task.googleMeetUri && <a className="task-meet-link" href={task.googleMeetUri} target="_blank" rel="noreferrer">{t('tasks.openGoogleMeet')}</a>}{task.type === 'google_meet' && !task.googleMeetUri && <Button type="button" disabled={meetLinkBusyTaskId === task.id} onClick={() => void createMeetLink(task.id)}>{meetLinkBusyTaskId === task.id ? t('tasks.creatingMeetLink') : t('tasks.createMeetLink')}</Button>}{task.sourceConversationId && <Button type="button" onClick={() => { if (task.sourceConversationId) onOpenInbox(task.sourceConversationId) }}><MessageSquareText size={14} aria-hidden="true" />{t('tasks.openConversation')}</Button>}{task.status === 'open' && isOverdue && <Button type="button" disabled={reschedulingTaskId === task.id} onClick={() => void rescheduleForTomorrow(task)}><CalendarClock size={14} aria-hidden="true" />{reschedulingTaskId === task.id ? t('tasks.reschedulingTomorrow') : t('tasks.rescheduleTomorrow')}</Button>}{task.status === 'open' && <><IconButton label={t('tasks.editFor', { title: task.title })} onClick={() => openEditTask(task)}><Pencil size={16} aria-hidden="true" /></IconButton><IconButton className="task-cancel" label={t('tasks.cancelFor', { title: task.title })} onClick={() => setCancellingTask(task)}><Trash2 size={16} aria-hidden="true" /></IconButton></>}{task.status !== 'open' ? <span className={`task-status-label is-${task.status}`}>{t(`tasks.status.${task.status}`)}</span> : completionTaskId !== task.id && <IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} onClick={() => { setCompletionTaskId(task.id); setCompletionResult('completed'); setCompletionNote('') }}><Check size={17} /></IconButton>}</div>
         {completionTaskId === task.id && <form className="task-completion-form" onSubmit={(event) => void complete(event, task)}>
           <label>{t('taskCompletion.result')}<SelectField ref={completionSelectRef} value={completionResult} onChange={(event) => setCompletionResult(event.target.value as typeof completionResult)}><option value="completed">{t('taskCompletion.results.completed')}</option><option value="contacted">{t('taskCompletion.results.contacted')}</option><option value="no_response">{t('taskCompletion.results.no_response')}</option><option value="follow_up">{t('taskCompletion.results.follow_up')}</option></SelectField></label>
           <label>{t('taskCompletion.resultNote')}<TextareaField value={completionNote} onChange={(event) => setCompletionNote(event.target.value)} maxLength={2000} /></label>

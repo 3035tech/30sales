@@ -1,6 +1,6 @@
 import { request } from '../request';
 import { z } from 'zod';
-import { type TaskDto, taskPageSchema, taskResult, taskSchema, taskType } from '../contracts';
+import { type TaskDto, taskPageSchema, taskResult, taskSchema, taskType, taskWorkloadSchema } from '../contracts';
 
 
 export const tasksApi = {
@@ -35,5 +35,13 @@ export const tasksApi = {
       return request(`/api/v1/leads/tasks/page?${search.toString()}`, taskPageSchema);
     },
     create: (leadId: string, input: { title: string; type: z.infer<typeof taskType>; dueAt: string }) => request(`/api/v1/leads/${encodeURIComponent(leadId)}/tasks`, taskSchema, { method: 'POST', body: JSON.stringify(input) }),
+    update: (id: string, input: { title: string; type: z.infer<typeof taskType>; dueAt: string }) => request(`/api/v1/leads/tasks/${encodeURIComponent(id)}`, taskSchema, { method: 'PATCH', body: JSON.stringify(input) }),
+    assign: (id: string, assignedToUserId: string | null) => request(`/api/v1/leads/tasks/${encodeURIComponent(id)}/assignee`, taskSchema, { method: 'PATCH', body: JSON.stringify({ assignedToUserId }) }),
+    workload: (input: { businessLineId?: string; todayStart: string; tomorrowStart: string; weekEnd: string }) => {
+      const search = new URLSearchParams({ todayStart: input.todayStart, tomorrowStart: input.tomorrowStart, weekEnd: input.weekEnd });
+      if (input.businessLineId) search.set('businessLineId', input.businessLineId);
+      return request(`/api/v1/leads/tasks/workload?${search.toString()}`, taskWorkloadSchema);
+    },
+    cancel: (id: string) => request(`/api/v1/leads/tasks/${encodeURIComponent(id)}`, z.object({ cancelled: z.literal(true) }), { method: 'DELETE' }),
     complete: (id: string, input: { result: z.infer<typeof taskResult>; resultNote?: string; followUp?: { title: string; dueAt: string } }) => request(`/api/v1/leads/tasks/${encodeURIComponent(id)}/complete`, taskSchema, { method: 'PATCH', body: JSON.stringify(input) }),
   };

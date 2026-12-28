@@ -5,7 +5,7 @@ import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { AgentsService } from './agents.service';
-import { assistConversationSchema, assistantBusinessLineIdSchema, assistantProfileInputSchema, assistantProfilePreviewInputSchema, assistantSimulationInputSchema, assistantSettingsInputSchema, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantProfilePreviewInputDto, type AssistantSettingsInputDto, type AssistantSimulationInputDto } from './agents.dto';
+import { assistConversationSchema, assistantBusinessLineIdSchema, assistantProfileInputSchema, assistantProfilePreviewInputSchema, assistantSimulationInputSchema, assistantSimulationSessionInputSchema, assistantSettingsInputSchema, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantProfilePreviewInputDto, type AssistantSettingsInputDto, type AssistantSimulationInputDto, type AssistantSimulationSessionInputDto } from './agents.dto';
 
 @Controller('api/v1/agents/assistant')
 export class AgentsController {
@@ -31,6 +31,15 @@ export class AgentsController {
 
   @Post('simulator')
   simulate(@ApiRequest() request: ApiRequestDto, @Body(new ZodValidationPipe(assistantSimulationInputSchema)) input: AssistantSimulationInputDto) { return this.agentsService.simulateAssistantConversation(request, input); }
+
+  @Get('simulator/sessions')
+  listSimulationSessions(@ApiRequest() request: ApiRequestDto, @Query('businessLineId', new ZodValidationPipe(z.string().uuid())) businessLineId: string) { return this.agentsService.listAssistantSimulationSessions(request, businessLineId); }
+
+  @Put('simulator/sessions/:id')
+  saveSimulationSession(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(z.string().uuid())) sessionId: string, @Body(new ZodValidationPipe(assistantSimulationSessionInputSchema)) input: AssistantSimulationSessionInputDto) { return this.agentsService.saveAssistantSimulationSession(request, sessionId, input); }
+
+  @Delete('simulator/sessions/:id')
+  deleteSimulationSession(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(z.string().uuid())) sessionId: string) { return this.agentsService.deleteAssistantSimulationSession(request, sessionId); }
 
   @Post('simulator/audio-transcription')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 16 * 1024 * 1024, files: 1, fields: 0, parts: 1 } }))

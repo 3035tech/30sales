@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, desc, eq, exists, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { database } from '../db';
-import { accounts, activities, agentSettings, assistantProfiles, auditEvents, businessLineMembers, businessLines, conversations, messages, messagingChannels, opportunities, opportunityConversationContexts, people, pipelines } from '../db/schema';
+import { accounts, activities, agentSettings, assistantProfiles, assistantSimulationSessions, auditEvents, businessLineMembers, businessLines, conversations, messages, messagingChannels, opportunities, opportunityConversationContexts, people, pipelines } from '../db/schema';
 import { member } from '../db/auth-schema';
 import { AssistantProfileDto, assistantProfileDirectionSchema, assistantProfileTypeSchema, assistantOutreachModeSchema, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsRepositoryDto } from './agents.dto';
 import { ASSISTANT_AGENT_TYPE, ASSISTANT_CONTEXT_MAX_MESSAGES, ASSISTANT_CONVERSATION_ASSIST_MODES, ASSISTANT_MANUAL_ACTION, ASSISTANT_REPLY_CONTEXT } from './agents.constants';
@@ -12,6 +12,40 @@ const DEFAULT_MANUAL_ASSIST_SYSTEM_PROMPT = 'You are a helpful sales assistant f
 
 @Injectable()
 export class AgentsRepository {
+  async listAssistantSimulationSessions(organizationId: string, businessLineId: string) {
+    return database.select({ id: assistantSimulationSessions.id, businessLineId: assistantSimulationSessions.businessLineId, assistantProfileId: assistantSimulationSessions.assistantProfileId, state: assistantSimulationSessions.state, createdAt: assistantSimulationSessions.createdAt, updatedAt: assistantSimulationSessions.updatedAt })
+      .from(assistantSimulationSessions)
+      .where(and(eq(assistantSimulationSessions.organizationId, organizationId), eq(assistantSimulationSessions.businessLineId, businessLineId)))
+      .orderBy(desc(assistantSimulationSessions.updatedAt), desc(assistantSimulationSessions.id));
+  }
+
+  async saveAssistantSimulationSession(input: { id: string; organizationId: string; businessLineId: string; assistantProfileId: string; userId: string; state: import('../db/schema').AssistantSimulationSessionState }) {
+    const [existing] = await database.select({ id: assistantSimulationSessions.id }).from(assistantSimulationSessions)
+      .where(and(eq(assistantSimulationSessions.id, input.id), eq(assistantSimulationSessions.organizationId, input.organizationId))).limit(1);
+    if (!existing) {
+      const [collision] = await database.select({ id: assistantSimulationSessions.id }).from(assistantSimulationSessions).where(eq(assistantSimulationSessions.id, input.id)).limit(1);
+      if (collision) return null;
+      await database.insert(assistantSimulationSessions).values({ id: input.id, organizationId: input.organizationId, businessLineId: input.businessLineId, assistantProfileId: input.assistantProfileId, createdByUserId: input.userId, updatedByUserId: input.userId, state: input.state, createdAt: new Date(input.state.createdAt) });
+    } else {
+      await database.update(assistantSimulationSessions).set({ businessLineId: input.businessLineId, assistantProfileId: input.assistantProfileId, updatedByUserId: input.userId, state: input.state, updatedAt: new Date() })
+        .where(and(eq(assistantSimulationSessions.id, input.id), eq(assistantSimulationSessions.organizationId, input.organizationId)));
+    }
+    const [saved] = await database.select({ id: assistantSimulationSessions.id, businessLineId: assistantSimulationSessions.businessLineId, assistantProfileId: assistantSimulationSessions.assistantProfileId, state: assistantSimulationSessions.state, createdAt: assistantSimulationSessions.createdAt, updatedAt: assistantSimulationSessions.updatedAt }).from(assistantSimulationSessions)
+      .where(and(eq(assistantSimulationSessions.id, input.id), eq(assistantSimulationSessions.organizationId, input.organizationId))).limit(1);
+    return saved ?? null;
+  }
+
+  async deleteAssistantSimulationSession(organizationId: string, sessionId: string): Promise<boolean> {
+    const deleted = await database.delete(assistantSimulationSessions).where(and(eq(assistantSimulationSessions.id, sessionId), eq(assistantSimulationSessions.organizationId, organizationId))).returning({ id: assistantSimulationSessions.id });
+    return deleted.length > 0;
+  }
+
+  async hasReplyAssistantProfile(organizationId: string, businessLineId: string, assistantProfileId: string): Promise<boolean> {
+    const [profile] = await database.select({ id: assistantProfiles.id }).from(assistantProfiles)
+      .where(and(eq(assistantProfiles.id, assistantProfileId), eq(assistantProfiles.organizationId, organizationId), eq(assistantProfiles.businessLineId, businessLineId), eq(assistantProfiles.direction, 'inbound'), or(eq(assistantProfiles.agentType, ASSISTANT_AGENT_TYPE.reply), isNull(assistantProfiles.agentType)))).limit(1);
+    return Boolean(profile);
+  }
+
   async hasActiveBusinessLine(organizationId: string, businessLineId: string): Promise<boolean> {
     const [line] = await database.select({ id: businessLines.id }).from(businessLines)
       .where(and(eq(businessLines.organizationId, organizationId), eq(businessLines.id, businessLineId), eq(businessLines.status, 'active'))).limit(1);

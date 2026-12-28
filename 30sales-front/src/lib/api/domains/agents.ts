@@ -1,12 +1,15 @@
 import { request } from '../request';
 import { apiRequest } from '../client';
 import { z } from 'zod';
-import { assistantProfilePreviewSchema, assistantProfileSchema, assistantSettingsSchema, assistantSimulationEvaluationSchema } from '../contracts';
+import { assistantProfilePreviewSchema, assistantProfileSchema, assistantSettingsSchema, assistantSimulationEvaluationSchema, assistantSimulationSessionSchema } from '../contracts';
 import { ASSISTANT_CONVERSATION_ASSIST_MODES } from '../../agentConstants';
 
 
 export const agentsApi = {
     simulateAssistantConversation: (input: { businessLineId: string; action: 'reply' | 'evaluate'; locale: 'pt-BR' | 'en'; model: string; systemPrompt: string; observations?: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> }) => request('/api/v1/agents/assistant/simulator', z.discriminatedUnion('action', [z.object({ action: z.literal('reply'), text: z.string().min(1) }), z.object({ action: z.literal('evaluate'), evaluation: assistantSimulationEvaluationSchema })]), { method: 'POST', body: JSON.stringify(input) }),
+    listSimulatorSessions: (businessLineId: string) => request(`/api/v1/agents/assistant/simulator/sessions?businessLineId=${encodeURIComponent(businessLineId)}`, z.array(assistantSimulationSessionSchema)),
+    saveSimulatorSession: (id: string, input: { businessLineId: string; assistantProfileId: string; state: z.infer<typeof assistantSimulationSessionSchema>['state'] }) => request(`/api/v1/agents/assistant/simulator/sessions/${encodeURIComponent(id)}`, assistantSimulationSessionSchema, { method: 'PUT', body: JSON.stringify(input) }),
+    deleteSimulatorSession: (id: string) => request(`/api/v1/agents/assistant/simulator/sessions/${encodeURIComponent(id)}`, z.object({ deleted: z.literal(true) }), { method: 'DELETE' }),
     transcribeSimulatorAudio: async (file: File) => {
       const form = new FormData(); form.append('file', file);
       const response = await apiRequest('/api/v1/agents/assistant/simulator/audio-transcription', { method: 'POST', body: form, headers: { accept: 'application/json' } });

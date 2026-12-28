@@ -194,6 +194,17 @@ export const assistantSimulationEvaluationSchema = z.object({
   promptChanges: z.array(z.object({ title: z.string(), evidence: z.string(), instruction: z.string() })),
 });
 export type AssistantSimulationEvaluation = z.infer<typeof assistantSimulationEvaluationSchema>;
+export const assistantSimulationSessionStateSchema = z.object({
+  title: z.string(), opening: z.string(), createdAt: z.string(),
+  messages: z.array(z.object({ id: z.string().uuid(), role: z.enum(['user', 'assistant']), content: z.string() })),
+  observations: z.string(), evaluation: assistantSimulationEvaluationSchema.optional(),
+  evaluationMessageCount: z.number().int().optional(), evaluationObservations: z.string().optional(),
+  approvedPromptChanges: z.array(z.number().int()),
+  promptRevision: z.object({ previousPrompt: z.string(), appliedUpdatedAt: z.string() }).optional(),
+});
+export const assistantSimulationSessionSchema = z.object({ id: z.string().uuid(), businessLineId: z.string().uuid(), assistantProfileId: z.string().uuid(), state: assistantSimulationSessionStateSchema, createdAt: z.string(), updatedAt: z.string() });
+export type AssistantSimulationSessionState = z.infer<typeof assistantSimulationSessionStateSchema>;
+export type AssistantSimulationSessionDto = z.infer<typeof assistantSimulationSessionSchema>;
 export type AssistantProfileDto = z.infer<typeof assistantProfileSchema>;
 export const conversationTagSchema = z.object({ id: z.string().uuid(), name: z.string(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#dbeafe'), origin: z.enum(['local','whatsapp','both']).default('local'), providerSyncState: z.enum(['local','provider_accepted','provider_confirmed','failed']).default('local') });
 export const INBOX_REPLY_SNIPPET_CATEGORIES = ['general', 'presentation', 'qualification', 'pricing', 'scheduling', 'follow_up'] as const;

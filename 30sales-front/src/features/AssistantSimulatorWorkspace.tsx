@@ -5,24 +5,29 @@ import { z } from 'zod'
 import { Button, CheckboxField, IconButton, SelectField, TextareaField } from '../components/ui/FormControls'
 import { notifySystemAlert, SYSTEM_ALERT_KIND } from '../components/ui/SystemAlert'
 import { WorkspaceState } from '../components/ui/WorkspaceState'
-import { api, type AssistantProfileDto, type AssistantSimulationEvaluation, type BusinessLineDto } from '../lib/api'
+import { api, type AssistantProfileDto, type AssistantSimulationEvaluation, type AssistantSimulationSessionDto, type BusinessLineDto } from '../lib/api'
 import { useAudioRecorder } from './inbox/useAudioRecorder'
 import './AssistantSimulatorWorkspace.css'
 
 type SimMessage = { id: string; role: 'user' | 'assistant'; content: string }
-type SimSession = { id: string; profileId: string; businessLineId: string; title: string; opening: string; messages: SimMessage[]; createdAt: string; observations: string; evaluation?: AssistantSimulationEvaluation; evaluationMessageCount?: number; evaluationObservations?: string; approvedPromptChanges?: number[]; promptRevision?: { previousPrompt: string; appliedUpdatedAt: string } }
+type SimSession = { id: string; profileId: string; businessLineId: string; title: string; opening: string; messages: SimMessage[]; createdAt: string; observations: string; evaluation?: AssistantSimulationEvaluation; evaluationMessageCount?: number; evaluationObservations?: string; approvedPromptChanges: number[]; promptRevision?: { previousPrompt: string; appliedUpdatedAt: string } }
 const emojiChoices = ['🙂', '👋', '😊', '🙏', '👍', '🤔', '💬', '❤️']
 const makeId = () => crypto.randomUUID()
 const promptChangesSectionTitle = '## Aprendizados aprovados de simulações'
-const sessionKey = (organizationId: string, lineId: string) => `30sales:assistant-simulator:${organizationId}:${lineId}`
 const profilePrompt = (profile: AssistantProfileDto) => `${profile.systemPrompt}${profile.objectionPlaybook.length ? '\n\n## Objeções e como tratá-las:\n' + profile.objectionPlaybook.map((entry) => `- Situação: "${entry.trigger}"\n  Como tratar: ${entry.handling}`).join('\n') : ''}`
-const simSessionSchema = z.object({ id: z.string(), profileId: z.string(), businessLineId: z.string(), title: z.string(), opening: z.string(), createdAt: z.string(), messages: z.array(z.object({ id: z.string(), role: z.enum(['user', 'assistant']), content: z.string(), kind: z.literal('evaluation').optional() })), observations: z.string().default(''), evaluation: z.object({ overallRating: z.enum(['strong', 'mixed', 'needs_work']), summary: z.string(), strengths: z.array(z.string()), improvements: z.array(z.object({ issue: z.string(), evidence: z.string(), recommendation: z.string() })), suggestedReplies: z.array(z.object({ leadMessage: z.string(), originalReply: z.string(), suggestedReply: z.string(), reason: z.string() })), observationAssessment: z.string(), promptChanges: z.array(z.object({ title: z.string(), evidence: z.string(), instruction: z.string() })).default([]) }).optional(), evaluationMessageCount: z.number().int().optional(), evaluationObservations: z.string().optional(), approvedPromptChanges: z.array(z.number().int()).default([]), promptRevision: z.object({ previousPrompt: z.string(), appliedUpdatedAt: z.string() }).optional() })
-
-function readSessions(key: string): SimSession[] {
+const legacySessionKey = (organizationId: string, lineId: string) => `30sales:assistant-simulator:${organizationId}:${lineId}`
+const legacySessionSchema = z.object({ id: z.string().uuid(), profileId: z.string().uuid(), businessLineId: z.string().uuid(), title: z.string(), opening: z.string(), createdAt: z.string(), messages: z.array(z.object({ id: z.string().uuid(), role: z.enum(['user', 'assistant']), content: z.string(), kind: z.literal('evaluation').optional() })), observations: z.string().default(''), evaluation: z.object({ overallRating: z.enum(['strong', 'mixed', 'needs_work']), summary: z.string(), strengths: z.array(z.string()), improvements: z.array(z.object({ issue: z.string(), evidence: z.string(), recommendation: z.string() })), suggestedReplies: z.array(z.object({ leadMessage: z.string(), originalReply: z.string(), suggestedReply: z.string(), reason: z.string() })), observationAssessment: z.string(), promptChanges: z.array(z.object({ title: z.string(), evidence: z.string(), instruction: z.string() })).default([]) }).optional(), evaluationMessageCount: z.number().int().optional(), evaluationObservations: z.string().optional(), approvedPromptChanges: z.array(z.number().int()).default([]), promptRevision: z.object({ previousPrompt: z.string(), appliedUpdatedAt: z.string() }).optional() })
+const fromSessionDto = (session: AssistantSimulationSessionDto): SimSession => ({ id: session.id, profileId: session.assistantProfileId, businessLineId: session.businessLineId, ...session.state })
+const sessionPayload = (session: SimSession) => ({ businessLineId: session.businessLineId, assistantProfileId: session.profileId, state: { title: session.title, opening: session.opening, createdAt: session.createdAt, messages: session.messages, observations: session.observations, evaluation: session.evaluation, evaluationMessageCount: session.evaluationMessageCount, evaluationObservations: session.evaluationObservations, approvedPromptChanges: session.approvedPromptChanges, promptRevision: session.promptRevision } })
+function readLegacySessions(organizationId: string, businessLineId: string): SimSession[] {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    const raw: unknown = JSON.parse(localStorage.getItem(legacySessionKey(organizationId, businessLineId)) ?? '[]')
     if (!Array.isArray(raw)) return []
-    return raw.flatMap((value) => { const parsed = simSessionSchema.safeParse(value); return parsed.success ? [{ ...parsed.data, messages: parsed.data.messages.filter((message) => !message.kind) }] : [] })
+    return raw.flatMap((value) => {
+      const parsed = legacySessionSchema.safeParse(value)
+      if (!parsed.success) return []
+      return [{ ...parsed.data, messages: parsed.data.messages.filter((message) => !message.kind).map(({ id, role, content }) => ({ id, role, content })) }]
+    })
   } catch { return [] }
 }
 
@@ -37,16 +42,19 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [sessionSync, setSessionSync] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('loading')
   const [sending, setSending] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [evaluating, setEvaluating] = useState(false)
   const [applyingPrompt, setApplyingPrompt] = useState(false)
+  const [deletingSessionId, setDeletingSessionId] = useState('')
   const [reviewOpen, setReviewOpen] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [openingVisible, setOpeningVisible] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const loadedStorageKey = useRef('')
-  const key = sessionKey(organizationId, lineId)
+  const loadedSessionLine = useRef('')
+  const saveQueue = useRef<Promise<void>>(Promise.resolve())
+  const sessionFingerprints = useRef(new Map<string, string>())
   const replyProfiles = useMemo(() => profiles.filter((profile) => profile.agentType === 'reply'), [profiles])
   const activeSession = sessions.find((session) => session.id === activeId) ?? null
   const activeProfile = activeSession ? profiles.find((profile) => profile.id === activeSession.profileId) : replyProfiles.find((profile) => profile.id === profileId)
@@ -61,9 +69,8 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
       const active = result.data.filter((line) => line.status === 'active')
       const selectedLineId = active.some((line) => line.id === lineId) ? lineId : active[0]?.id ?? ''
       if (selectedLineId && selectedLineId !== lineId) {
-        const selectedKey = sessionKey(organizationId, selectedLineId)
-        loadedStorageKey.current = selectedKey
-        setSessions(readSessions(selectedKey))
+        loadedSessionLine.current = ''
+        setSessions([])
         setActiveId('')
       }
       setLines(active)
@@ -89,21 +96,77 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
   }, [lineId, organizationId, t])
 
   useEffect(() => {
-    if (lineId && loadedStorageKey.current === key) {
-      try { localStorage.setItem(key, JSON.stringify(sessions)) } catch { /* Current session remains usable if local storage is unavailable. */ }
-    }
-  }, [key, lineId, sessions])
+    if (!lineId) { setSessions([]); loadedSessionLine.current = ''; setSessionSync('idle'); return }
+    let cancelled = false
+    loadedSessionLine.current = ''
+    sessionFingerprints.current.clear()
+    setSessions([])
+    setActiveId('')
+    setSessionSync('loading')
+    void api.agents.listSimulatorSessions(lineId).then(async (result) => {
+      if (cancelled) return
+      const existing = result.map(fromSessionDto)
+      const existingIds = new Set(existing.map((session) => session.id))
+      const localLegacy = readLegacySessions(organizationId, lineId)
+      const legacy = localLegacy.filter((session) => !existingIds.has(session.id))
+      const migrated = await Promise.all(legacy.map(async (session) => fromSessionDto(await api.agents.saveSimulatorSession(session.id, sessionPayload(session)))))
+      if (localLegacy.length) { try { localStorage.removeItem(legacySessionKey(organizationId, lineId)) } catch { /* Database copy is already durable. */ } }
+      const loaded = [...existing, ...migrated].sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+      for (const session of loaded) sessionFingerprints.current.set(session.id, JSON.stringify(sessionPayload(session)))
+      setSessions(loaded)
+      setActiveId(loaded[0]?.id ?? '')
+      loadedSessionLine.current = lineId
+      setSessionSync('saved')
+    }).catch(() => { if (!cancelled) { loadedSessionLine.current = lineId; setSessionSync('error'); notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSimulator.sessionsLoadFailed')) } })
+    return () => { cancelled = true }
+  }, [lineId, organizationId, t])
+
+  useEffect(() => {
+    if (!lineId || loadedSessionLine.current !== lineId) return
+    const changed = sessions.filter((session) => sessionFingerprints.current.get(session.id) !== JSON.stringify(sessionPayload(session)))
+    if (!changed.length) return
+    const timer = window.setTimeout(() => {
+      setSessionSync('saving')
+      saveQueue.current = saveQueue.current.then(async () => {
+        const saved = await Promise.all(changed.map(async (session) => ({ session, result: await api.agents.saveSimulatorSession(session.id, sessionPayload(session)) })))
+        for (const item of saved) sessionFingerprints.current.set(item.session.id, JSON.stringify(sessionPayload(item.session)))
+        setSessionSync('saved')
+      }).catch(() => {
+        setSessionSync('error')
+        notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSimulator.sessionSaveFailed'))
+      })
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [sessions, lineId, organizationId, t])
 
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight }, [activeSession?.messages.length, sending, evaluating])
 
   const addSession = () => {
     if (!profileId) return
-    const session: SimSession = { id: makeId(), profileId, businessLineId: lineId, title: t('assistantSimulator.newSessionTitle'), opening: opener, createdAt: new Date().toISOString(), messages: [{ id: makeId(), role: 'assistant', content: opener }], observations: '' }
+    const session: SimSession = { id: makeId(), profileId, businessLineId: lineId, title: t('assistantSimulator.newSessionTitle'), opening: opener, createdAt: new Date().toISOString(), messages: [{ id: makeId(), role: 'assistant', content: opener }], observations: '', approvedPromptChanges: [] }
     setSessions((current) => [session, ...current])
     setActiveId(session.id)
     setDraft('')
     setOpeningVisible(true)
     setError('')
+  }
+
+  const deleteSession = (id: string) => {
+    if (deletingSessionId) return
+    if (loadedSessionLine.current === lineId) {
+      setDeletingSessionId(id)
+      saveQueue.current = saveQueue.current.then(async () => {
+        await api.agents.deleteSimulatorSession(id)
+        sessionFingerprints.current.delete(id)
+        setSessions((current) => current.filter((session) => session.id !== id))
+        setActiveId((current) => current === id ? '' : current)
+        setSessionSync('saved')
+        notifySystemAlert(SYSTEM_ALERT_KIND.success, t('assistantSimulator.sessionDeleted'))
+      }).catch(() => {
+        setSessionSync('error')
+        notifySystemAlert(SYSTEM_ALERT_KIND.error, t('assistantSimulator.sessionDeleteFailed'))
+      }).finally(() => setDeletingSessionId(''))
+    }
   }
 
   const updateSession = useCallback((id: string, transform: (session: SimSession) => SimSession) => setSessions((current) => current.map((session) => session.id === id ? transform(session) : session)), [])
@@ -262,13 +325,14 @@ export function AssistantSimulatorWorkspace({ organizationId }: { organizationId
     <header className="assistant-simulator-page-heading"><div><span><FlaskConical size={16} />{t('assistantSimulator.pageLabel')}</span><h1>{t('assistantSimulator.title')}</h1><p>{t('assistantSimulator.subtitle')}</p></div><div className="assistant-simulator-safety"><span aria-hidden="true" />{t('assistantSimulator.simulationOnly')}</div></header>
     <main className="assistant-simulator" aria-label={t('assistantSimulator.title')}>
     <aside className="assistant-simulator-sessions">
-      <div className="assistant-simulator-sessions-head"><div><span>{t('assistantSimulator.conversations')}</span><small>{t('assistantSimulator.modelCostHint')}</small></div><IconButton label={t('assistantSimulator.newSession')} onClick={addSession} disabled={!profileId}><Plus size={17} /></IconButton></div>
+      <div className="assistant-simulator-sessions-head"><div><span>{t('assistantSimulator.conversations')}</span><small>{t('assistantSimulator.modelCostHint')}</small></div><IconButton label={t('assistantSimulator.newSession')} onClick={addSession} disabled={!profileId || sessionSync === 'loading'}><Plus size={17} /></IconButton></div>
       <div className="assistant-simulator-session-tools">
-        <label><span>{t('assistantSimulator.businessLine')}</span><SelectField value={lineId} onChange={(event) => { const nextLineId = event.target.value; const nextKey = sessionKey(organizationId, nextLineId); loadedStorageKey.current = nextKey; setSessions(readSessions(nextKey)); setActiveId(''); setProfileId(''); setLineId(nextLineId) }}>{lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
+        <label><span>{t('assistantSimulator.businessLine')}</span><SelectField value={lineId} onChange={(event) => { setProfileId(''); setLineId(event.target.value) }}>{lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</SelectField></label>
         <label><span>{t('assistantSimulator.agent')}</span><SelectField value={profileId} onChange={(event) => setProfileId(event.target.value)} disabled={!replyProfiles.length}><option value="">{replyProfiles.length ? t('assistantSimulator.selectAgent') : t('assistantSimulator.noAgents')}</option>{replyProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</SelectField></label>
       </div>
       <div className="assistant-simulator-session-list" aria-label={t('assistantSimulator.title')}>
-        {sessions.map((session) => <div className={`assistant-simulator-session${session.id === activeId ? ' is-active' : ''}`} key={session.id}><Button type="button" className="assistant-simulator-session-open" onClick={() => { setActiveId(session.id); setError('') }}><MessageSquarePlus size={16} /><span>{session.title}</span><small>{session.messages.length - 1}</small></Button><IconButton label={`${t('assistantSimulator.deleteSession')}: ${session.title}`} onClick={() => { setSessions((current) => current.filter((item) => item.id !== session.id)); if (activeId === session.id) setActiveId('') }}><Trash2 size={15} /></IconButton></div>)}
+        {sessionSync !== 'idle' && <p className={`assistant-simulator-session-sync is-${sessionSync}`} role="status">{t(`assistantSimulator.session${sessionSync[0].toUpperCase()}${sessionSync.slice(1)}`)}</p>}
+        {sessions.map((session) => <div className={`assistant-simulator-session${session.id === activeId ? ' is-active' : ''}`} key={session.id}><Button type="button" className="assistant-simulator-session-open" onClick={() => { setActiveId(session.id); setError('') }} disabled={Boolean(deletingSessionId)}><MessageSquarePlus size={16} /><span>{session.title}</span><small>{session.messages.length - 1}</small></Button><IconButton label={`${t('assistantSimulator.deleteSession')}: ${session.title}`} onClick={() => deleteSession(session.id)} disabled={Boolean(deletingSessionId)}><Trash2 size={15} /></IconButton></div>)}
         {!sessions.length && <p className="assistant-simulator-list-empty">{t('assistantSimulator.emptyHint')}</p>}
       </div>
     </aside>

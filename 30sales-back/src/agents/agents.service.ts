@@ -3,7 +3,7 @@ import { hasOrganizationRole, ORGANIZATION_CLOSER_ROLES, ORGANIZATION_MANAGEMENT
 import { ApiRequestDto } from '../common/api-request.dto';
 import { env } from '../config/env';
 import { TenantAccessService } from '../common/tenant-access.service';
-import { AssistantProfileDto, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsInputDto, AssistantSettingsRepositoryDto, assistantSimulationEvaluationSchema, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantProfilePreviewInputDto, type AssistantSimulationEvaluationDto, type AssistantSimulationInputDto } from './agents.dto';
+import { AssistantProfileDto, AssistantProfileRepositoryDto, AssistantSettingsDto, AssistantSettingsInputDto, AssistantSettingsRepositoryDto, AssistantSimulationSessionDto, assistantSimulationEvaluationSchema, type AssistConversationInputDto, type AssistantProfileInputDto, type AssistantProfilePreviewInputDto, type AssistantSimulationEvaluationDto, type AssistantSimulationInputDto, type AssistantSimulationSessionInputDto } from './agents.dto';
 import { AgentsRepository } from './agents.repository';
 import { AssistantLanguageModelService, AssistantRuntimeModelError } from './assistant-language-model.service';
 import { InboxRepository } from '../inbox/inbox.repository';
@@ -77,6 +77,31 @@ export class AgentsService {
   private readonly logger = new Logger(AgentsService.name);
 
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: AgentsRepository, private readonly model: AssistantLanguageModelService, private readonly inboxRepository: InboxRepository, private readonly notifications: NotificationsRepository, private readonly audioTranscription: AssistantAudioTranscriptionService) {}
+
+  async listAssistantSimulationSessions(request: ApiRequestDto, businessLineId: string): Promise<AssistantSimulationSessionDto[]> {
+    const context = await this.tenantAccess.require(request, 'manage', 'integrations');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'BUSINESS_LINE_MANAGEMENT_REQUIRED', message: 'Only organization managers can use the assistant simulator.' });
+    if (!await this.repository.hasActiveBusinessLine(context.organizationId, businessLineId)) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'The active business line was not found in this organization.' });
+    const rows = await this.repository.listAssistantSimulationSessions(context.organizationId, businessLineId);
+    return rows.map((row) => new AssistantSimulationSessionDto(row.id, row.businessLineId, row.assistantProfileId, row.state, row.createdAt.toISOString(), row.updatedAt.toISOString()));
+  }
+
+  async saveAssistantSimulationSession(request: ApiRequestDto, sessionId: string, input: AssistantSimulationSessionInputDto): Promise<AssistantSimulationSessionDto> {
+    const context = await this.tenantAccess.require(request, 'manage', 'integrations');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'BUSINESS_LINE_MANAGEMENT_REQUIRED', message: 'Only organization managers can use the assistant simulator.' });
+    if (!await this.repository.hasActiveBusinessLine(context.organizationId, input.businessLineId)) throw new NotFoundException({ code: 'BUSINESS_LINE_NOT_FOUND', message: 'The active business line was not found in this organization.' });
+    if (!await this.repository.hasReplyAssistantProfile(context.organizationId, input.businessLineId, input.assistantProfileId)) throw new NotFoundException({ code: 'ASSISTANT_PROFILE_NOT_FOUND', message: 'The reply assistant profile was not found for this business line.' });
+    const saved = await this.repository.saveAssistantSimulationSession({ id: sessionId, organizationId: context.organizationId, businessLineId: input.businessLineId, assistantProfileId: input.assistantProfileId, userId: context.userId, state: input.state });
+    if (!saved) throw new NotFoundException({ code: 'ASSISTANT_SIMULATION_SESSION_NOT_FOUND', message: 'The simulator session was not found in this organization.' });
+    return new AssistantSimulationSessionDto(saved.id, saved.businessLineId, saved.assistantProfileId, saved.state, saved.createdAt.toISOString(), saved.updatedAt.toISOString());
+  }
+
+  async deleteAssistantSimulationSession(request: ApiRequestDto, sessionId: string): Promise<{ deleted: true }> {
+    const context = await this.tenantAccess.require(request, 'manage', 'integrations');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES)) throw new ForbiddenException({ code: 'BUSINESS_LINE_MANAGEMENT_REQUIRED', message: 'Only organization managers can use the assistant simulator.' });
+    if (!await this.repository.deleteAssistantSimulationSession(context.organizationId, sessionId)) throw new NotFoundException({ code: 'ASSISTANT_SIMULATION_SESSION_NOT_FOUND', message: 'The simulator session was not found in this organization.' });
+    return { deleted: true };
+  }
 
   async simulateAssistantConversation(request: ApiRequestDto, input: AssistantSimulationInputDto): Promise<{ action: 'reply'; text: string } | { action: 'evaluate'; evaluation: AssistantSimulationEvaluationDto }> {
     const context = await this.tenantAccess.require(request, 'manage', 'integrations');

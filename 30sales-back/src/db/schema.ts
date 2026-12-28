@@ -575,6 +575,43 @@ export const assistantProfiles = pgTable('assistant_profiles', {
   index('assistant_profiles_line_direction_enabled_idx').on(table.organizationId, table.businessLineId, table.direction, table.enabled),
 ]);
 
+export type AssistantSimulationSessionState = {
+  title: string;
+  opening: string;
+  createdAt: string;
+  messages: Array<{ id: string; role: 'user' | 'assistant'; content: string }>;
+  observations: string;
+  evaluation?: {
+    overallRating: 'strong' | 'mixed' | 'needs_work';
+    summary: string;
+    strengths: string[];
+    improvements: Array<{ issue: string; evidence: string; recommendation: string }>;
+    suggestedReplies: Array<{ leadMessage: string; originalReply: string; suggestedReply: string; reason: string }>;
+    observationAssessment: string;
+    promptChanges: Array<{ title: string; evidence: string; instruction: string }>;
+  };
+  evaluationMessageCount?: number;
+  evaluationObservations?: string;
+  approvedPromptChanges: number[];
+  promptRevision?: { previousPrompt: string; appliedUpdatedAt: string };
+};
+
+export const assistantSimulationSessions = pgTable('assistant_simulation_sessions', {
+  id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
+  organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),
+  businessLineId: uuid('business_line_id').notNull(),
+  assistantProfileId: uuid('assistant_profile_id').notNull(),
+  createdByUserId: uuid('created_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
+  updatedByUserId: uuid('updated_by_user_id').notNull().references(() => authUser.id, { onDelete: 'restrict' }),
+  state: jsonb('state').$type<AssistantSimulationSessionState>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  foreignKey({ name: 'assistant_simulation_sessions_line_tenant_fk', columns: [table.organizationId, table.businessLineId], foreignColumns: [businessLines.organizationId, businessLines.id] }).onDelete('cascade'),
+  foreignKey({ name: 'assistant_simulation_sessions_profile_scope_fk', columns: [table.assistantProfileId, table.organizationId, table.businessLineId], foreignColumns: [assistantProfiles.id, assistantProfiles.organizationId, assistantProfiles.businessLineId] }).onDelete('cascade'),
+  index('assistant_simulation_sessions_tenant_line_updated_idx').on(table.organizationId, table.businessLineId, table.updatedAt),
+]);
+
 export const messagingChannels = pgTable('messaging_channels', {
   id: uuid('id').default(sql`pg_catalog.gen_random_uuid()`).primaryKey(),
   organizationId: uuid('organization_id').notNull().references(() => authOrganization.id, { onDelete: 'cascade' }),

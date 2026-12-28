@@ -50,6 +50,26 @@ export const assistantSimulationEvaluationSchema = z.object({
   promptChanges: z.array(z.object({ title: z.string().trim().min(1), evidence: z.string().trim().min(1), instruction: z.string().trim().min(1) }).strict()).max(5),
 }).strict();
 export type AssistantSimulationEvaluationDto = z.infer<typeof assistantSimulationEvaluationSchema>;
+export const assistantSimulationSessionInputSchema = z.object({
+  businessLineId: z.string().uuid(),
+  assistantProfileId: z.string().uuid(),
+  state: z.object({
+    title: z.string().trim().min(1).max(120),
+    opening: z.string().max(16000),
+    createdAt: z.string().datetime(),
+    messages: z.array(z.object({ id: z.string().uuid(), role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(16000) }).strict()).min(1).max(80),
+    observations: z.string().max(4000),
+    evaluation: assistantSimulationEvaluationSchema.optional(),
+    evaluationMessageCount: z.number().int().min(1).max(80).optional(),
+    evaluationObservations: z.string().max(4000).optional(),
+    approvedPromptChanges: z.array(z.number().int().min(0).max(4)).max(5),
+    promptRevision: z.object({ previousPrompt: z.string().max(ASSISTANT_SYSTEM_PROMPT_MAX_LENGTH), appliedUpdatedAt: z.string().datetime() }).strict().optional(),
+  }).strict(),
+}).strict();
+export type AssistantSimulationSessionInputDto = z.infer<typeof assistantSimulationSessionInputSchema>;
+export class AssistantSimulationSessionDto {
+  constructor(readonly id: string, readonly businessLineId: string, readonly assistantProfileId: string, readonly state: AssistantSimulationSessionInputDto['state'], readonly createdAt: string, readonly updatedAt: string) {}
+}
 export class AssistantProfileDto {
   readonly availableModels = [
     { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', provider: 'Anthropic' },

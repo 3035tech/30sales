@@ -1,5 +1,11 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Persistência das sessões do simulador — 27/12/2026
+
+- O simulador agora tem fluxo de leitura, gravação automática e exclusão no backend. Sessões guardam mensagens, observações humanas, avaliação da IA, sugestões aprovadas e a revisão do prompt; tenant, linha de negócio e perfil são validados no backend. O histórico legado de `localStorage` é migrado para o banco na primeira abertura por linha.
+- Adicionada a migration Drizzle `0156_assistant_simulation_sessions.sql`; ela ainda não foi aplicada. Builds Nest e Vite passaram e `git diff --check` passou. Não foram rodados testes nem acesso ao banco.
+- Próximo: aplicar a migration no ambiente de desenvolvimento e fazer uma verificação manual de criar, reabrir, avaliar e excluir sessão; decidir a política de retenção automatizada antes de guardar esse histórico em produção.
+
 ## Seleção de lead/contato no SDR random — 16/12/2026
 
 - O worker agora procura, via consulta lateral Drizzle, leads `ready` que tenham ao menos um contato aprovado com telefone válido. Escolhe o destinatário apto priorizando contato primário e depois os mais antigos; assim um contato secundário aprovado pode ser usado se o primário não estiver apto. Filtra bloqueios/conversas antes da seleção aleatória do lead.

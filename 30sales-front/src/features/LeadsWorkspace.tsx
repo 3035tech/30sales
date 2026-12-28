@@ -279,8 +279,9 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
       setStartConversationMessage(renderFirstContactMessage(MANUAL_FIRST_CONTACT_TEMPLATES[selectedTemplateIndex], preparedLead, channel.businessLineName ?? businessLines.find((line) => line.id === lead.businessLineId)?.name ?? '', selectedContact?.name ?? lead.contactName, currentUserName))
       setStartConversationPhoneCheck(null)
       setStartConversationLead(preparedLead)
-    } catch {
-      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('leads.startConversationLoadFailed'))
+    } catch (cause) {
+      const messageKey = cause instanceof ApiError && cause.code === 'LEAD_COMPANY_NAME_PREPARATION_FAILED' ? 'leads.startConversationCompanyNameFailed' : 'leads.startConversationLoadFailed'
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t(messageKey))
     } finally {
       setStartConversationLoading(false)
       setSendingFirstMessageLeadId(null)
@@ -289,16 +290,31 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
   const sendFirstMessage = async (lead: LeadDto, leadContactId: string, channelId: string, bodyText: string, idempotencyKey: string, showInlineError: boolean): Promise<boolean> => {
     if (!leadContactId || !channelId || !bodyText.trim()) return false
     setStartConversationLoading(true); setStartConversationError('')
+    const channel = startConversationChannels.find((item) => item.id === channelId)
+    const recipientPhone = startConversationContacts.find((contact) => contact.id === leadContactId)?.phone ?? startConversationCompanyContact?.phone ?? startConversationCompanyPhone ?? lead.phone ?? ''
+    const deliveryContext = { recipient: recipientPhone || t('leads.startConversationSelectedContact'), sender: channel?.phoneNumber ?? channel?.displayName ?? t('leads.startConversationSelectedNumber') }
     try {
       const result = await api.inbox.sendLeadFirstMessage({ leadId: lead.id, leadContactId, channelId, bodyText, idempotencyKey })
       const deliveryState = result.message.deliveryState
-      notifySystemAlert(deliveryState === 'failed' ? SYSTEM_ALERT_KIND.error : deliveryState === 'unknown' ? SYSTEM_ALERT_KIND.warning : SYSTEM_ALERT_KIND.info, deliveryState === 'failed' ? t('leads.startConversationDeliveryFailed') : deliveryState === 'unknown' ? t('leads.startConversationDeliveryUnknown') : t('leads.startConversationSent'))
+      notifySystemAlert(deliveryState === 'failed' ? SYSTEM_ALERT_KIND.error : deliveryState === 'unknown' ? SYSTEM_ALERT_KIND.warning : SYSTEM_ALERT_KIND.info, deliveryState === 'failed' ? t('leads.startConversationDeliveryFailed', deliveryContext) : deliveryState === 'unknown' ? t('leads.startConversationDeliveryUnknown', deliveryContext) : t('leads.startConversationSent', deliveryContext))
       setStartConversationLead(null); setRefreshVersion((version) => version + 1); onOpenInbox(result.conversationId)
       return true
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : ''
       const ownerName = cause instanceof ApiError && typeof cause.data.ownerName === 'string' && cause.data.ownerName.trim() ? cause.data.ownerName.trim() : t('leads.unknownAssignee')
-      const message = code === 'LEAD_CONTACT_OUTREACH_BLOCKED' ? t('leads.startConversationBlocked') : code === 'LEAD_CONVERSATION_OWNED_BY_ANOTHER_USER' ? t('leads.startConversationOwnedByAnotherUser', { name: ownerName }) : code === 'LEAD_OUTREACH_PERMISSION_REQUIRED' ? t('leads.startConversationFailed') : code === 'LEAD_NOT_READY_FOR_OUTREACH' || code === 'LEAD_OUTREACH_RESERVED' ? t('leads.startConversationNotReady') : code === 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE' ? t('leads.startConversationChannelUnavailable') : code === 'RECIPIENT_PHONE_LANDLINE' ? t('leads.startConversationPhoneLandline') : t('leads.startConversationFailed')
+      const message = code === 'LEAD_CONTACT_OUTREACH_BLOCKED' ? t('leads.startConversationBlocked')
+        : code === 'LEAD_CONVERSATION_OWNED_BY_ANOTHER_USER' ? t('leads.startConversationOwnedByAnotherUser', { name: ownerName })
+          : code === 'LEAD_CONVERSATION_TARGET_NOT_FOUND' ? t('leads.startConversationTargetUnavailable')
+            : code === 'LEAD_OUTREACH_PERMISSION_REQUIRED' ? t('leads.startConversationPermissionFailed')
+              : code === 'LEAD_NOT_READY_FOR_OUTREACH' || code === 'LEAD_OUTREACH_RESERVED' ? t('leads.startConversationNotReady')
+                : code === 'LEAD_CONVERSATION_CHANNEL_UNAVAILABLE' || code === 'CHANNEL_UNAVAILABLE' ? t('leads.startConversationChannelUnavailable', deliveryContext)
+                  : code === 'CHANNEL_CREDENTIALS_MISSING' ? t('leads.startConversationChannelCredentialsMissing', deliveryContext)
+                    : code === 'CHANNEL_DAILY_MESSAGE_LIMIT_REACHED' ? t('leads.startConversationDailyLimitReached', deliveryContext)
+                      : code === 'CHANNEL_CONNECTION_UNAVAILABLE' ? t('leads.startConversationChannelDisconnected', deliveryContext)
+                        : code === 'WHATSAPP_CONTACT_BLOCKED' ? t('leads.startConversationWhatsappBlocked')
+                          : code === 'RECIPIENT_PHONE_MISSING' ? t('leads.startConversationNeedsPhone')
+                            : code === 'RECIPIENT_PHONE_LANDLINE' ? t('leads.startConversationPhoneLandline')
+                              : t('leads.startConversationFailed', deliveryContext)
       if (showInlineError) setStartConversationError(message)
       else notifySystemAlert(SYSTEM_ALERT_KIND.error, message)
       return false
@@ -307,7 +323,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
   const sendStartConversationMessage = async (showInlineError = true): Promise<boolean> => {
     if (!startConversationLead) return false
     if (startConversationPhoneCheck?.key !== startConversationPhoneCheckKey || startConversationPhoneCheck.status !== 'available') {
-      setStartConversationError(t(startConversationPhoneCheck?.status === 'not-whatsapp' ? 'leads.startConversationNumberNoWhatsapp' : 'leads.startConversationNumberCheckFailed'))
+      setStartConversationError(startConversationPhoneCheck?.status === 'not-whatsapp' ? t('leads.startConversationNumberNoWhatsapp') : t('leads.startConversationNumberCheckFailed', { recipient: selectedStartConversationPhone || t('leads.startConversationSelectedContact'), sender: startConversationChannels.find((channel) => channel.id === startConversationChannelId)?.phoneNumber ?? t('leads.startConversationSelectedNumber') }))
       return false
     }
     if (startConversationContactId === 'company-phone' && startConversationCompanyPhone) {
@@ -327,9 +343,9 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
           companyContact = await api.leads.reviewContactOutreach(startConversationLead.id, companyContact.id, { decision: CONTACT_OUTREACH_DECISION.approved, basis: CONTACT_OUTREACH_BASIS.organizationPolicy, evidence: t('leads.startConversationPreapprovedEvidence') })
         }
         setStartConversationCompanyContact(companyContact)
-      } catch {
+      } catch (cause) {
         setStartConversationLoading(false)
-        setStartConversationError(t('leads.startConversationCompanyContactFailed'))
+        setStartConversationError(cause instanceof ApiError && cause.code === LEAD_CONTACT_ERROR_CODE.duplicate ? t('leads.startConversationCompanyContactDuplicate') : t('leads.startConversationCompanyContactFailed'))
         return false
       }
       setStartConversationLoading(false)
@@ -349,7 +365,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
         setStartConversationContacts((contacts) => contacts.map((contact) => contact.id === approvedContact.id ? approvedContact : contact))
       } catch {
         setStartConversationLoading(false)
-        setStartConversationError(t('leads.startConversationFailed'))
+        setStartConversationError(t('leads.startConversationPermissionFailed'))
         return false
       }
       setStartConversationLoading(false)

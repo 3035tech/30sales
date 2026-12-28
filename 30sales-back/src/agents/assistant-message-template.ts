@@ -1,11 +1,17 @@
-export const ASSISTANT_MESSAGE_TEMPLATE_VARIABLES = ['first_name', 'company_name', 'business_line', 'sender_name'] as const;
+export const ASSISTANT_MESSAGE_TEMPLATE_VARIABLES = ['first_name', 'company_name', 'business_line', 'sender_name', 'greeting'] as const;
 
 export type AssistantMessageTemplateContext = {
   firstName: string | null;
   companyName: string;
   businessLine: string;
   senderName: string | null;
+  timeZone?: string;
 };
+
+function greetingForTimeZone(timeZone: string): string {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone }).format(new Date()));
+  return hour < 12 ? 'Bom dia' : 'Boa tarde';
+}
 
 export function invalidAssistantMessageTemplateVariables(template: string): string[] {
   const tokenPattern = /\{\{\s*([^{}\s]+)\s*\}\}/g;
@@ -23,6 +29,7 @@ export function renderAssistantMessageTemplate(template: string, context: Assist
     company_name: context.companyName.trim(),
     business_line: context.businessLine.trim(),
     sender_name: context.senderName?.trim().split(/\s+/)[0] ?? '',
+    greeting: context.timeZone ? greetingForTimeZone(context.timeZone) : 'Olá',
   };
   const rendered = template.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (_token, variable: string) => {
     switch (variable) {
@@ -30,6 +37,7 @@ export function renderAssistantMessageTemplate(template: string, context: Assist
       case 'company_name': return values.company_name;
       case 'business_line': return values.business_line;
       case 'sender_name': return values.sender_name;
+      case 'greeting': return values.greeting;
       default: return '';
     }
   });

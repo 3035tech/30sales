@@ -181,7 +181,7 @@ export class RandomProspectingRepository {
       if (!candidate) return { outcome: 'no_eligible_lead', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, localDate: sendDate, localTime: local.time, timeZone: profile.timeZone };
       if (!validPhone(candidate.phone)) return { outcome: 'invalid_phone', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, leadId: candidate.leadId, localDate: sendDate, timeZone: profile.timeZone };
       const template = profile.variants[Math.floor(Math.random() * profile.variants.length)];
-      const bodyText = renderAssistantMessageTemplate(template, { firstName: candidate.personName ?? candidate.accountName, companyName: candidate.accountName, businessLine: candidate.businessLineName, senderName: profile.senderName }).trim();
+      const bodyText = renderAssistantMessageTemplate(template, { firstName: candidate.personName ?? candidate.accountName, companyName: candidate.accountName, businessLine: candidate.businessLineName, senderName: profile.senderName, timeZone: profile.timeZone }).trim();
       if (!bodyText) return { outcome: 'empty_message_template', organizationId: profile.organizationId, assistantProfileId: profile.id, channelId: channel.id, leadId: candidate.leadId, localDate: sendDate, timeZone: profile.timeZone };
       const recipientPhone = candidate.phone;
       const idempotencyKey = `${EVENT_PREFIX}${profile.id}:${candidate.leadId}`;

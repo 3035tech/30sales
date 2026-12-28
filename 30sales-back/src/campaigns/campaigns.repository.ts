@@ -507,7 +507,7 @@ export class CampaignsRepository {
           && candidate.accountName.includes(preparedCompanyName.shortName)
           ? preparedCompanyName.shortName
           : candidate.accountName;
-        const context = { firstName: candidate.personName, companyName, businessLine: draft.businessLineName ?? '', senderName: null };
+        const context = { firstName: candidate.personName, companyName, businessLine: draft.businessLineName ?? '', senderName: null, timeZone: draft.timeZone ?? 'America/Sao_Paulo' };
         const selectedTemplate = variantIndex !== null && variants[variantIndex] ? variants[variantIndex] : draft.openingMessage;
         const bodyText = renderAssistantMessageTemplate(selectedTemplate, context) || renderAssistantMessageTemplate(draft.openingMessage, context);
         if (!bodyText || bodyText.length > CAMPAIGN_DRAFT_LIMITS.openingMessage) return 'ineligible';

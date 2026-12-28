@@ -246,7 +246,7 @@
 .inbox-advanced-filters>.inbox-channel-filter select { width: 100%; }
 .inbox-advanced-filters>.inbox-channel-filter .ui-select,.inbox-advanced-filters>.inbox-channel-filter select { min-height:38px; font-size:var(--font-size-sm); }
 .inbox-advanced-filters>.inbox-unread-filter { grid-column:1/-1; align-self:center; margin:0; padding:8px 0 0; border:0; border-top:1px solid var(--ui-control-divider,#e2e8f0); font-size:var(--font-size-sm); }
-.inbox-advanced-filters .inbox-clear-all-filters { grid-column:1/-1; justify-self:start; min-height:32px; padding:6px 9px; font-size:var(--font-size-sm); }
+.inbox-advanced-filters .inbox-clear-all-filters { grid-column:1/-1; justify-self:end; min-height:32px; padding:6px 9px; font-size:var(--font-size-sm); }
 .inbox-channel-filter { font-size:var(--font-size-sm); }
 .inbox-channel-filter input { min-height:40px; padding:8px 36px 8px 11px; font-size:var(--font-size-base); }
 .inbox-channel-filter select { min-height:38px; padding:7px 34px 7px 10px; font-size:var(--font-size-sm); }

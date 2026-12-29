@@ -1,5 +1,12 @@
 # Continuidade da configuração inicial do SDR — 07/12/2026
 
+## Autoativação do assistente em conversas inbound — 29/12/2026
+
+- Diagnóstico em produção via Chrome: o canal `inbound` (+5551989028528) estava ativo, conectado e com webhook Evolution confirmado às 14:58; o perfil `Inbound - Ads` estava habilitado, associado ao canal e disponível 00:00–23:59. O Inbox registrou a mensagem de teste às 10:41, mas a conversa permaneceu “Assistente pausado”, sem responsável.
+- Causa no backend: conversas diretas começam pausadas e `assumeConversationForAssistant` não permitia autoassumir conversa `origin=inbox` para canal `operationMode=inbound` (nem `hybrid`). O evento era encerrado antes de iniciar execução do modelo.
+- Corrigido localmente para autoassumir conversas diretas inbound/híbridas, preservando bloqueio de pausa manual e comportamentos de campanha/prospecção. Adicionados quatro testes de regressão. Jest (4 testes), build Nest e `git diff --check` passaram.
+- Não alterei configurações operacionais nem publiquei o backend. A conversa de teste existente pode exigir nova mensagem após a publicação, pois o evento original já foi processado. Próximo: obter autorização explícita para deploy e validar uma nova mensagem controlada.
+
 ## Persistência das sessões do simulador — 27/12/2026
 
 - O simulador agora tem fluxo de leitura, gravação automática e exclusão no backend. Sessões guardam mensagens, observações humanas, avaliação da IA, sugestões aprovadas e a revisão do prompt; tenant, linha de negócio e perfil são validados no backend. O histórico legado de `localStorage` é migrado para o banco na primeira abertura por linha.

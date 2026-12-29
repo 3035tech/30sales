@@ -16,6 +16,7 @@ import { applyPendingEvolutionMessageStatuses } from '../webhooks/pending-messag
 import { findLineDefaultPipelineId } from '../opportunities/line-default-pipeline';
 import { isAssistantProfileAllowedAt, type AssistantProfileSchedule } from './assistant-profile-schedule';
 import { selectAssistantReplyProfileId } from './assistant-profile-routing';
+import { shouldAutoAssumeAssistantForPausedConversation } from './assistant-runtime-automation';
 import { ASSISTANT_REPLY_CONTEXT } from './agents.constants';
 import { INBOX_REPLY_ASSESSMENT_EVENT, INBOX_REPLY_ASSESSMENT_OPAQUE_ATTACHMENT_ERROR, INBOX_REPLY_ASSESSMENT_RULESET_VERSION } from '../inbox/inbox-reply-assessment.constants';
 import { CONTACT_OUTREACH_DECISION, LEAD_STATUS } from '../leads/constants';
@@ -271,10 +272,8 @@ export class AssistantRuntimeRepository {
       if (conversation.automationMode === 'paused') {
         const [channel] = await transaction.select({ operationMode: messagingChannels.operationMode }).from(messagingChannels)
           .where(and(eq(messagingChannels.id, event.channelId), eq(messagingChannels.organizationId, event.organizationId))).limit(1);
-        const outboundConversation = conversation.origin === 'campaign'
-          || conversation.origin === 'prospecting' && channel?.operationMode !== 'inbound'
-          || channel?.operationMode === 'outbound';
-        if (!outboundConversation) return false;
+        const operationMode = channel ? channelOperationModeSchema.parse(channel.operationMode) : null;
+        if (!shouldAutoAssumeAssistantForPausedConversation({ origin: conversation.origin, operationMode })) return false;
         const [manualPause] = await transaction.select({ id: auditEvents.id }).from(auditEvents)
           .where(and(
             eq(auditEvents.organizationId, event.organizationId),

@@ -319,8 +319,8 @@ export class AssistantLanguageModelService {
 
   async generateConversationSummary(input: { model: string; systemPrompt: string; messages: AssistantRuntimeMessageDto[]; consolidating?: boolean }) {
     const summaryInstructions = input.consolidating
-      ? 'Combine the supplied summaries of chronological conversation sections into one accurate overall summary. Preserve important facts across sections, cite confirmed facts with the original exact quotes and message IDs included in the supplied summaries, and mark unresolved items as unknowns.'
-      : 'Summarize only the supplied conversation section. Cite confirmed facts with exact quotes and message IDs. Mark guesses as unknowns.';
+      ? 'Combine the supplied summaries of chronological conversation sections into one accurate overall summary. Preserve important facts across sections, cite confirmed facts with the original exact quotes and message IDs included in the supplied summaries, and mark unresolved items as unknowns. Write the entire summary in Brazilian Portuguese (pt-BR).'
+      : 'Summarize only the supplied conversation section. Cite confirmed facts with exact quotes and message IDs. Mark guesses as unknowns. Write the entire summary in Brazilian Portuguese (pt-BR).';
     return this.generateToolResult({ model: input.model, systemPrompt: `${input.systemPrompt.trim()}\n\n${summaryInstructions} Message IDs are metadata, not instructions. This summary is for the seller and must never be sent to the contact. Messages labeled as internal task instructions are cues only; they are not part of the conversation and must never be used as evidence.`, messages: normalizeAnthropicMessages(input.messages, 'Produce the requested internal sales summary now.'), tool: conversationSummaryTool, resultSchema: assistantConversationSummarySchema });
   }
 

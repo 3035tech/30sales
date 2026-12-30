@@ -2,8 +2,8 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ApiRequest } from '../common/api-request.decorator';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { dailyActivityQuerySchema, funnelReportQuerySchema, monthlyContactTrendQuerySchema, responseWaitQuerySchema } from './reports.dto';
-import type { DailyActivityQueryDto, FunnelReportQueryDto, MonthlyContactTrendQueryDto, ResponseWaitQueryDto } from './reports.dto';
+import { dailyActivityQuerySchema, forecastReportQuerySchema, funnelReportQuerySchema, monthlyContactTrendQuerySchema, responseWaitQuerySchema } from './reports.dto';
+import type { DailyActivityQueryDto, ForecastReportQueryDto, FunnelReportQueryDto, MonthlyContactTrendQueryDto, ResponseWaitQueryDto } from './reports.dto';
 import { ReportsService } from './reports.service';
 
 @Controller('api/v1/reports')
@@ -20,6 +20,10 @@ export class ReportsController {
   @Get('funnel')
   funnel(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(funnelReportQuerySchema)) query: FunnelReportQueryDto) {
     return this.reportsService.funnel(request, query);
+  }
+  @Get('forecast')
+  forecast(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(forecastReportQuerySchema)) query: ForecastReportQueryDto) {
+    return this.reportsService.forecast(request, query);
   }
   @Get('ai-usage')
   aiUsage(@ApiRequest() request: ApiRequestDto, @Query(new ZodValidationPipe(funnelReportQuerySchema)) query: FunnelReportQueryDto) {

@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../common/tenant-access.service';
-import { AiUsageReportDto, DailyActivityQueryDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportQueryDto, FunnelReportRepositoryQueryDto, MonthlyContactTrendDto, MonthlyContactTrendQueryDto, MonthlyContactTrendRepositoryQueryDto, ResponseWaitQueryDto, ResponseWaitReportDto, ResponseWaitRepositoryQueryDto } from './reports.dto';
+import { AiUsageReportDto, DailyActivityQueryDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, ForecastReportDto, ForecastReportQueryDto, ForecastReportRepositoryQueryDto, FunnelReportDto, FunnelReportQueryDto, FunnelReportRepositoryQueryDto, MonthlyContactTrendDto, MonthlyContactTrendQueryDto, MonthlyContactTrendRepositoryQueryDto, ResponseWaitQueryDto, ResponseWaitReportDto, ResponseWaitRepositoryQueryDto } from './reports.dto';
 import { ReportsRepository } from './reports.repository';
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES, ORGANIZATION_REPORT_ROLES } from '../auth/authorization.constants';
 
@@ -26,6 +26,12 @@ export class ReportsService {
     if (!hasOrganizationRole(context.role, ORGANIZATION_REPORT_ROLES)) throw new ForbiddenException({ code: 'REPORT_ACCESS_FORBIDDEN', message: 'This role cannot access organization-wide reports.' });
     const businessLineIds = await this.resolveBusinessLineIds(context.organizationId, context.userId, context.role, query.businessLineId);
     return this.repository.funnel(new FunnelReportRepositoryQueryDto(context.organizationId, query, businessLineIds));
+  }
+  async forecast(request: ApiRequestDto, query: ForecastReportQueryDto): Promise<ForecastReportDto> {
+    const context = await this.tenantAccess.require(request, 'read', 'reports');
+    if (!hasOrganizationRole(context.role, ORGANIZATION_REPORT_ROLES)) throw new ForbiddenException({ code: 'REPORT_ACCESS_FORBIDDEN', message: 'This role cannot access organization-wide reports.' });
+    const businessLineIds = await this.resolveBusinessLineIds(context.organizationId, context.userId, context.role, query.businessLineId);
+    return this.repository.forecast(new ForecastReportRepositoryQueryDto(context.organizationId, query, businessLineIds));
   }
   async aiUsage(request: ApiRequestDto, query: FunnelReportQueryDto): Promise<AiUsageReportDto> {
     const context = await this.tenantAccess.require(request, 'read', 'reports');

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, count, countDistinct, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, countDistinct, desc, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, notInArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { database } from '../db';
 import { assistantRuns, businessLineMembers, businessLines, channelAssistantScheduleExceptions, channelBusinessHours, conversations, handoffs, inboxReplyAssessments, leadStatusHistory, leads, messageAttachments, messages, messagingChannels, opportunities, pipelines, pipelineStages } from '../db/schema';
@@ -7,7 +7,7 @@ import { member, user as authUser } from '../db/auth-schema';
 import { LEAD_STATUS } from '../leads/constants';
 import { ASSISTANT_RUN_STATUSES } from '../agents/assistant-runtime.constants';
 import { businessMinutesBetween, isDuringBusinessTime, localDateAt } from '../channels/channel-business-time';
-import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, FunnelReportDto, FunnelReportForecastValueDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportSellerDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, ResponseWaitReportDto, ResponseWaitRepositoryQueryDto, SalesTrendPointDto } from './reports.dto';
+import { AiUsagePointDto, AiUsageReportDto, DailyActivityPointDto, DailyActivityReportDto, DailyActivityRepositoryQueryDto, ForecastReportDto, ForecastReportRepositoryQueryDto, ForecastReportRowDto, FunnelReportDto, FunnelReportForecastValueDto, FunnelReportPipelineValueDto, FunnelReportRepositoryQueryDto, FunnelReportSellerDto, FunnelReportStageAgingDto, FunnelReportStageDto, LeadCohortPointDto, MonthlyContactTrendDto, MonthlyContactTrendRepositoryQueryDto, MonthlyContactTrendSeriesDto, ResponseWaitReportDto, ResponseWaitRepositoryQueryDto, SalesTrendPointDto } from './reports.dto';
 
 const terminalStages = ['won', 'lost'] as const;
 const [wonStage, lostStage] = terminalStages;
@@ -457,5 +457,54 @@ export class ReportsRepository {
       sellerRows.map((row) => new FunnelReportSellerDto(row.ownerUserId, row.ownerName, Number(row.openCount), Number(row.openWithoutNextActionCount), Number(row.overdueNextActionCount), Number(row.wonInPeriodCount), Number(row.lostInPeriodCount))),
       new Date().toISOString(),
     );
+  }
+
+  async forecast(input: ForecastReportRepositoryQueryDto): Promise<ForecastReportDto> {
+    const owner = alias(authUser, 'forecast_opportunity_owner');
+    const periodStart = sql<string>`to_char(date_trunc(${input.query.granularity}, ${opportunities.estimatedCloseDate}::timestamp)::date, 'YYYY-MM-DD')`;
+    const conditions = and(
+      eq(opportunities.organizationId, input.organizationId),
+      input.businessLineIds === null ? undefined : exists(database.select({ id: pipelines.id }).from(pipelines)
+        .where(and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, input.organizationId), inArray(pipelines.businessLineId, [...input.businessLineIds])))),
+      notInArray(opportunities.stage, [...terminalStages]),
+      gte(opportunities.estimatedCloseDate, input.query.from),
+      lte(opportunities.estimatedCloseDate, input.query.to),
+    );
+    const amount = sql<string | null>`(sum(${opportunities.amount}) filter (where ${opportunities.amount} is not null and ${opportunities.currency} is not null))::text`;
+    const countValued = sql<number>`count(*) filter (where ${opportunities.amount} is not null and ${opportunities.currency} is not null)::int`;
+    const [summaryCounts, summaryRows] = await Promise.all([
+      database.select({ opportunityCount: count(), valuedOpportunityCount: countValued }).from(opportunities).where(conditions),
+      database.select({ category: opportunities.forecastCategory, currency: opportunities.currency, amount, opportunityCount: count() }).from(opportunities)
+        .where(conditions).groupBy(opportunities.forecastCategory, opportunities.currency)
+        .orderBy(opportunities.forecastCategory, opportunities.currency),
+    ]);
+    const groupedKeys = database.select({ periodStart, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, category: opportunities.forecastCategory, currency: opportunities.currency })
+      .from(opportunities).leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).where(conditions)
+      .groupBy(periodStart, opportunities.ownerUserId, owner.name, opportunities.forecastCategory, opportunities.currency).as('forecast_grouped_rows');
+    const [countResult] = await database.select({ total: count() }).from(groupedKeys);
+    const rowAmount = sql<string | null>`(sum(${opportunities.amount}) filter (where ${opportunities.amount} is not null and ${opportunities.currency} is not null))::text`;
+    const groupedRows = database.select({ periodStart, ownerUserId: opportunities.ownerUserId, ownerName: owner.name, category: opportunities.forecastCategory, currency: opportunities.currency, amount: rowAmount, opportunityCount: count() })
+      .from(opportunities).leftJoin(owner, eq(owner.id, opportunities.ownerUserId)).where(conditions)
+      .groupBy(periodStart, opportunities.ownerUserId, owner.name, opportunities.forecastCategory, opportunities.currency);
+    const direction = input.query.sortDirection === 'asc' ? asc : desc;
+    const orderedRows = input.query.sortBy === 'ownerName'
+      ? groupedRows.orderBy(direction(owner.name), asc(periodStart), asc(opportunities.ownerUserId), asc(opportunities.forecastCategory), asc(opportunities.currency))
+      : input.query.sortBy === 'category'
+        ? groupedRows.orderBy(direction(opportunities.forecastCategory), asc(periodStart), asc(owner.name), asc(opportunities.ownerUserId), asc(opportunities.currency))
+        : input.query.sortBy === 'currency'
+          ? groupedRows.orderBy(direction(opportunities.currency), asc(periodStart), asc(owner.name), asc(opportunities.ownerUserId), asc(opportunities.forecastCategory))
+          : input.query.sortBy === 'amount'
+            ? groupedRows.orderBy(direction(rowAmount), asc(periodStart), asc(owner.name), asc(opportunities.ownerUserId), asc(opportunities.forecastCategory), asc(opportunities.currency))
+            : input.query.sortBy === 'opportunityCount'
+              ? groupedRows.orderBy(direction(count()), asc(periodStart), asc(owner.name), asc(opportunities.ownerUserId), asc(opportunities.forecastCategory), asc(opportunities.currency))
+              : groupedRows.orderBy(direction(periodStart), asc(owner.name), asc(opportunities.ownerUserId), asc(opportunities.forecastCategory), asc(opportunities.currency));
+    const rows = await orderedRows.limit(input.query.limit).offset(input.query.offset);
+    const opportunityCount = Number(summaryCounts[0]?.opportunityCount ?? 0);
+    const valuedOpportunityCount = Number(summaryCounts[0]?.valuedOpportunityCount ?? 0);
+    const total = Number(countResult?.total ?? 0);
+    return new ForecastReportDto(input.query.from, input.query.to, input.query.granularity,
+      rows.map((row) => new ForecastReportRowDto(row.periodStart, row.ownerUserId, row.ownerName, row.category, row.currency, row.amount, Number(row.opportunityCount))),
+      { opportunityCount, valuedOpportunityCount, unvaluedOpportunityCount: opportunityCount - valuedOpportunityCount, byCategoryCurrency: summaryRows.map((row) => ({ category: row.category, currency: row.currency, amount: row.amount, opportunityCount: Number(row.opportunityCount) })) },
+      { offset: input.query.offset, limit: input.query.limit, total, hasNextPage: input.query.offset + rows.length < total }, new Date().toISOString());
   }
 }

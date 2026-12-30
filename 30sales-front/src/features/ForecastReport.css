@@ -1,0 +1,134 @@
+.forecast-report {
+  display: grid;
+  gap: 1rem;
+}
+
+.forecast-report-panel {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.forecast-report-heading,
+.forecast-detail-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.2rem;
+  border-bottom: 1px solid #eef2f6;
+}
+
+.forecast-report-heading h3,
+.forecast-detail-heading h3,
+.forecast-summary-wrap h4 {
+  margin: 0;
+  color: var(--brand-dark, #172033);
+  font-family: var(--brand-display-font, inherit);
+}
+
+.forecast-report-heading p,
+.forecast-detail-heading p {
+  margin: 0.4rem 0 0;
+  color: #68788c;
+  font-size: var(--font-size-sm, 0.875rem);
+  line-height: 1.5;
+}
+
+.forecast-period-switch {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.35rem;
+  padding: 0.25rem;
+  border-radius: 0.75rem;
+  background: var(--surface-muted, #f2f5f9);
+}
+
+.forecast-period-switch button[aria-pressed='true'] {
+  color: var(--text-primary, #182438);
+  background: var(--surface, #fff);
+  box-shadow: 0 1px 3px rgb(20 35 55 / 12%);
+}
+
+.forecast-report-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 1.2rem;
+}
+
+.forecast-report-metrics article {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.65rem;
+  background: #f8fafc;
+}
+
+.forecast-report-metrics span {
+  color: #64748b;
+  font-size: 0.875rem;
+}
+
+.forecast-report-metrics strong {
+  color: var(--brand-dark, #172033);
+  font-family: var(--brand-display-font, inherit);
+  font-size: 1.5rem;
+}
+
+.forecast-summary-wrap {
+  margin: 1.25rem 1.2rem 0;
+}
+
+.forecast-summary-wrap h4 {
+  margin-bottom: 0.75rem;
+  font-size: 1rem;
+}
+
+.forecast-summary-wrap .pipeline-value-table-wrap {
+  padding-inline: 0;
+}
+
+.forecast-updated {
+  margin: 0 1.2rem 1rem;
+  color: #87948c;
+  font-size: var(--font-size-xs, 0.75rem);
+}
+
+.forecast-drilldown {
+  min-width: 2rem;
+  padding-inline: 0.45rem;
+}
+
+.forecast-detail-panel {
+  overflow: hidden;
+}
+
+@media (max-width: 680px) {
+  .forecast-report-heading {
+    flex-direction: column;
+    align-items: stretch;
+    padding-inline: 1rem;
+  }
+
+  .forecast-detail-heading {
+    padding-inline: 1rem;
+  }
+
+  .forecast-period-switch {
+    width: fit-content;
+  }
+
+  .forecast-report-metrics {
+    grid-template-columns: 1fr;
+    margin-inline: 1rem;
+  }
+
+  .forecast-summary-wrap {
+    margin-inline: 1rem;
+  }
+
+  .forecast-updated {
+    margin-inline: 1rem;
+  }
+}

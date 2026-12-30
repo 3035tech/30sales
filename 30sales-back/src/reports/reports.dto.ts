@@ -13,10 +13,25 @@ export const responseWaitQuerySchema = funnelReportQuerySchema.refine((query) =>
   const to = new Date(`${query.to}T00:00:00Z`).getTime();
   return to - from <= 365 * 24 * 60 * 60 * 1000;
 }, { message: 'The selected period cannot exceed 366 days.', path: ['to'] });
+export const forecastReportQuerySchema = z.object({
+  from: z.string().date(),
+  to: z.string().date(),
+  granularity: z.enum(['week', 'month']),
+  businessLineId: z.string().uuid().optional(),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  limit: z.coerce.number().int().min(10).max(100).default(25),
+  sortBy: z.enum(['periodStart', 'ownerName', 'category', 'currency', 'amount', 'opportunityCount']).default('periodStart'),
+  sortDirection: z.enum(['asc', 'desc']).default('asc'),
+}).strict().refine((query) => query.from <= query.to, { message: 'The start date must be before or equal to the end date.', path: ['from'] }).refine((query) => {
+  const from = new Date(`${query.from}T00:00:00Z`).getTime();
+  const to = new Date(`${query.to}T00:00:00Z`).getTime();
+  return to - from <= 400 * 24 * 60 * 60 * 1000;
+}, { message: 'The forecast range cannot exceed 400 days.', path: ['to'] });
 export type DailyActivityQueryDto = z.infer<typeof dailyActivityQuerySchema>;
 export type MonthlyContactTrendQueryDto = z.infer<typeof monthlyContactTrendQuerySchema>;
 export type FunnelReportQueryDto = z.infer<typeof funnelReportQuerySchema>;
 export type ResponseWaitQueryDto = z.infer<typeof responseWaitQuerySchema>;
+export type ForecastReportQueryDto = z.infer<typeof forecastReportQuerySchema>;
 
 export class FunnelReportStageDto { constructor(readonly stage: string, readonly pipelineStageKey: string | null, readonly pipelineStageName: string | null, readonly count: number) {} }
 export class FunnelReportStageAgingDto {
@@ -41,6 +56,18 @@ export class FunnelReportPipelineValueDto {
   ) {}
 }
 export class FunnelReportForecastValueDto { constructor(readonly category: string, readonly currency: string, readonly amount: string, readonly opportunityCount: number) {} }
+export class ForecastReportRowDto { constructor(readonly periodStart: string, readonly ownerUserId: string | null, readonly ownerName: string | null, readonly category: string, readonly currency: string | null, readonly amount: string | null, readonly opportunityCount: number) {} }
+export class ForecastReportDto {
+  constructor(
+    readonly from: string,
+    readonly to: string,
+    readonly granularity: 'week' | 'month',
+    readonly rows: ForecastReportRowDto[],
+    readonly summary: { opportunityCount: number; valuedOpportunityCount: number; unvaluedOpportunityCount: number; byCategoryCurrency: Array<{ category: string; currency: string | null; amount: string | null; opportunityCount: number }> },
+    readonly pagination: { offset: number; limit: number; total: number; hasNextPage: boolean },
+    readonly generatedAt: string,
+  ) {}
+}
 export class FunnelReportSellerDto { constructor(readonly ownerUserId: string | null, readonly ownerName: string | null, readonly openCount: number, readonly openWithoutNextActionCount: number, readonly overdueNextActionCount: number, readonly wonInPeriodCount: number, readonly lostInPeriodCount: number) {} }
 export class FunnelReportDto {
   constructor(
@@ -72,6 +99,7 @@ export class FunnelReportDto {
   ) {}
 }
 export class FunnelReportRepositoryQueryDto { constructor(readonly organizationId: string, readonly query: FunnelReportQueryDto, readonly businessLineIds: readonly string[] | null) {} }
+export class ForecastReportRepositoryQueryDto { constructor(readonly organizationId: string, readonly query: ForecastReportQueryDto, readonly businessLineIds: readonly string[] | null) {} }
 export class ResponseWaitReportDto {
   constructor(readonly from: string, readonly to: string, readonly rows: Array<{ attendantUserId: string | null; attendantName: string | null; channelId: string; channelName: string; phoneNumber: string; attentionThresholdMinutes: number; overdueThresholdMinutes: number; answeredCount: number; averageWaitMinutes: number | null; medianWaitMinutes: number | null; waitingCount: number; attentionCount: number; overdueCount: number; averageCurrentWaitMinutes: number | null; oldestCurrentWaitMinutes: number | null; noBusinessHours: boolean }>, readonly generatedAt: string) {}
 }

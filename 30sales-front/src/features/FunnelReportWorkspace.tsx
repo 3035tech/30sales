@@ -12,6 +12,7 @@ import './LeadFunnelReport.css'
 import './AiUsageReport.css'
 import { DailyActivityReport } from './DailyActivityReport'
 import { ResponseWaitReport } from './ResponseWaitReport'
+import { ForecastReport } from './ForecastReport'
 import { formatOperationDate, formatOperationDateTime, operationCalendarDate, operationDateBoundary } from '../lib/dateTime'
 
 const REPORT_TAB = {
@@ -21,6 +22,7 @@ const REPORT_TAB = {
   pipeline: 'pipeline',
   ai: 'ai',
   responseWait: 'responseWait',
+  forecast: 'forecast',
 } as const
 type ReportTab = typeof REPORT_TAB[keyof typeof REPORT_TAB]
 type PipelineReportView = 'all' | 'no_next_action' | 'overdue'
@@ -121,6 +123,10 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
       setLoading(false); setError('')
       return
     }
+    if (activeTab === REPORT_TAB.forecast) {
+      setLoading(false); setError(''); setChildRefreshKey((current) => current + 1)
+      return
+    }
     setLoading(true); setError('')
     if (activeTab === REPORT_TAB.ai) {
       try {
@@ -153,6 +159,11 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
   useEffect(() => {
     const section = reportSectionForTab(activeTab)
     const queryKey = JSON.stringify([organizationId, businessLineId ?? null, from, to])
+    if (activeTab === REPORT_TAB.forecast) {
+      setLoading(false)
+      setError('')
+      return
+    }
     if (activeTab === REPORT_TAB.ai && aiUsageQueryKey === queryKey) {
       setLoading(false)
       setError('')
@@ -213,7 +224,7 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
     document.getElementById(`funnel-report-tab-${nextTab}`)?.focus()
   }
   const handleRefresh = () => {
-    if (activeTab === REPORT_TAB.activity || activeTab === REPORT_TAB.responseWait) {
+    if (activeTab === REPORT_TAB.activity || activeTab === REPORT_TAB.responseWait || activeTab === REPORT_TAB.forecast) {
       setChildRefreshKey((current) => current + 1)
       return
     }
@@ -222,7 +233,7 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
 
   return <section className="leads-page funnel-report-page">
     <header className="leads-heading"><div><p className="eyebrow">{t('funnelReport.eyebrow')}</p><h2>{t('funnelReport.title')}</h2><p className="muted">{t('funnelReport.description')}</p></div><Button className="refresh" onClick={handleRefresh} aria-label={t('funnelReport.refresh')}><RefreshCw size={16} /></Button></header>
-    {activeTab !== REPORT_TAB.activity && <form className="funnel-report-filter" onSubmit={(event) => { event.preventDefault(); if (activeTab === REPORT_TAB.responseWait) setChildRefreshKey((current) => current + 1); else void refresh() }}><label>{t('funnelReport.from')}<CalendarField mode="date" value={from} max={to} onValueChange={(value) => setFrom(value)} required /></label><label>{t('funnelReport.to')}<CalendarField mode="date" value={to} min={from} max={today} onValueChange={(value) => setTo(value)} required /></label><Button variant="primary">{t('funnelReport.apply')}</Button></form>}
+    {activeTab !== REPORT_TAB.activity && activeTab !== REPORT_TAB.forecast && <form className="funnel-report-filter" onSubmit={(event) => { event.preventDefault(); if (activeTab === REPORT_TAB.responseWait) setChildRefreshKey((current) => current + 1); else void refresh() }}><label>{t('funnelReport.from')}<CalendarField mode="date" value={from} max={to} onValueChange={(value) => setFrom(value)} required /></label><label>{t('funnelReport.to')}<CalendarField mode="date" value={to} min={from} max={today} onValueChange={(value) => setTo(value)} required /></label><Button variant="primary">{t('funnelReport.apply')}</Button></form>}
     <p className="funnel-report-scope" role="note">{t(businessLineId ? 'funnelReport.lineScope' : 'funnelReport.portfolioScope')}</p>
     <Tabs className="funnel-report-tabs" role="tablist" aria-label={t('funnelReport.sections')} aria-orientation="horizontal">
       {reportTabs.map((tab) => <Button key={tab} id={`funnel-report-tab-${tab}`} type="button" role="tab" aria-controls={`funnel-report-panel-${tab}`} aria-selected={activeTab === tab} tabIndex={activeTab === tab ? 0 : -1} onKeyDown={(event) => handleReportTabKeyDown(event, tab)} onClick={() => selectReportTab(tab)}>{t(`funnelReport.tabs.${tab}`)}</Button>)}
@@ -235,7 +246,10 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
     <div id={`funnel-report-panel-${REPORT_TAB.responseWait}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.responseWait}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.responseWait}>
       {activeTab === REPORT_TAB.responseWait && <ResponseWaitReport key={childRefreshKey} from={from} to={to} businessLineId={businessLineId} />}
     </div>
-    {loading && !report ? <div aria-hidden="true">
+    <div id={`funnel-report-panel-${REPORT_TAB.forecast}`} className="funnel-report-tab-panel" role="tabpanel" aria-labelledby={`funnel-report-tab-${REPORT_TAB.forecast}`} tabIndex={0} hidden={activeTab !== REPORT_TAB.forecast}>
+      {activeTab === REPORT_TAB.forecast && <ForecastReport businessLineId={businessLineId} refreshKey={childRefreshKey} onOpenPipeline={onOpenPipeline} />}
+    </div>
+    {loading && !report && activeTab !== REPORT_TAB.forecast ? <div aria-hidden="true">
       <div className="funnel-report-metrics funnel-sk-metrics">{Array.from({ length: 5 }, (_, i) => <article key={i}><span className="skeleton funnel-sk-label" style={{ width: `${[72, 60, 68, 55, 65][i]}%` }} /><strong className="skeleton funnel-sk-value" /></article>)}</div>
       <div className="funnel-report-panel funnel-sk-panel"><div className="funnel-report-panel-head"><div><span className="skeleton funnel-sk-panel-title" /><span className="skeleton funnel-sk-panel-sub" /></div></div><div className="funnel-sk-table">{Array.from({ length: 4 }, (_, i) => <div key={i} className="funnel-sk-row"><span className="skeleton funnel-sk-cell" style={{ width: `${[80, 68, 85, 72][i]}%` }} /></div>)}</div></div>
     </div> : report && <>

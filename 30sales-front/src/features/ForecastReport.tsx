@@ -71,12 +71,14 @@ export function ForecastReport({ businessLineId, refreshKey, onOpenPipeline }: {
     { id: 'category', label: t('funnelReport.forecastValue.category'), render: (row) => t(`funnelReport.forecastValue.categories.${row.category}`) },
     { id: 'currency', label: t('funnelReport.pipelineValue.currency'), render: (row) => row.currency ?? '—' },
     { id: 'amount', label: t('funnelReport.pipelineValue.amount'), render: (row) => row.currency && row.amount !== null ? money(row.currency, row.amount) : '—' },
-    { id: 'opportunityCount', label: t('funnelReport.forecast.columns.opportunities'), render: (row) => row.currency && row.amount !== null
-      ? <Button type="button" className="forecast-drilldown" aria-label={t('funnelReport.forecast.drilldown', { count: row.opportunityCount, owner: row.ownerName ?? t('funnelReport.forecast.unassigned'), category: t(`funnelReport.forecastValue.categories.${row.category}`), period: periodLabel(row.periodStart), currency: row.currency })} onClick={() => {
+    { id: 'opportunityCount', label: t('funnelReport.forecast.columns.opportunities'), render: (row) => {
+      if (!row.currency || row.amount === null) return row.opportunityCount
+      const currency = row.currency
+      return <Button type="button" className="forecast-drilldown" aria-label={t('funnelReport.forecast.drilldown', { count: row.opportunityCount, owner: row.ownerName ?? t('funnelReport.forecast.unassigned'), category: t(`funnelReport.forecastValue.categories.${row.category}`), period: periodLabel(row.periodStart), currency })} onClick={() => {
         const bounds = periodBounds(row.periodStart, granularity)
-        onOpenPipeline({ ownerId: row.ownerUserId, view: 'all', forecast: { forecastCategory: row.category, currency: row.currency, expectedCloseFrom: bounds.from < range.from ? range.from : bounds.from, expectedCloseTo: bounds.to > range.to ? range.to : bounds.to } })
+        onOpenPipeline({ ownerId: row.ownerUserId, view: 'all', forecast: { forecastCategory: row.category, currency, expectedCloseFrom: bounds.from < range.from ? range.from : bounds.from, expectedCloseTo: bounds.to > range.to ? range.to : bounds.to } })
       }}>{row.opportunityCount}</Button>
-      : row.opportunityCount },
+    } },
   ]
   const summaryRows = report?.summary.byCategoryCurrency ?? []
 

@@ -461,7 +461,9 @@ export class ReportsRepository {
 
   async forecast(input: ForecastReportRepositoryQueryDto): Promise<ForecastReportDto> {
     const owner = alias(authUser, 'forecast_opportunity_owner');
-    const periodStart = sql<string>`to_char(date_trunc(${input.query.granularity}, ${opportunities.estimatedCloseDate}::timestamp)::date, 'YYYY-MM-DD')`;
+    const periodStart = input.query.granularity === 'week'
+      ? sql<string>`to_char(date_trunc('week', ${opportunities.estimatedCloseDate}::timestamp)::date, 'YYYY-MM-DD')`
+      : sql<string>`to_char(date_trunc('month', ${opportunities.estimatedCloseDate}::timestamp)::date, 'YYYY-MM-DD')`;
     const conditions = and(
       eq(opportunities.organizationId, input.organizationId),
       input.businessLineIds === null ? undefined : exists(database.select({ id: pipelines.id }).from(pipelines)

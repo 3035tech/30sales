@@ -173,6 +173,7 @@ export const accounts = pgTable('accounts', {
   addressState: text('address_state'),
   addressCountry: text('address_country'),
   industry: accountIndustry('industry'),
+  primaryBank: text('primary_bank'),
   segmentId: uuid('segment_id'),
   marketSegment: accountMarketSegment('market_segment'),
   studentCount: integer('student_count'),

@@ -2,6 +2,7 @@ export const ASSISTANT_RUNTIME_PROVIDER = 'anthropic' as const;
 export const ASSISTANT_RESPONSE_BLOCK_TYPE = { toolUse: 'tool_use' } as const;
 export const ASSISTANT_TRANSCRIPTION_PROVIDER = 'openai' as const;
 export const ASSISTANT_TRANSCRIPTION_MODEL = 'gpt-transcribe' as const;
+export const ASSISTANT_IGNORED_MESSAGE_TYPES = ['secretencrypted'] as const;
 export const ASSISTANT_PRICING_VERSION = '2026-11-16' as const;
 export const ASSISTANT_RUN_OPERATIONS = { replyGeneration: 'reply_generation', audioTranscription: 'audio_transcription' } as const;
 export const ASSISTANT_RUN_OPERATION_VALUES = [ASSISTANT_RUN_OPERATIONS.replyGeneration, ASSISTANT_RUN_OPERATIONS.audioTranscription] as const;

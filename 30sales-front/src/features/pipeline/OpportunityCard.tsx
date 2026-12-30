@@ -11,7 +11,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Tabs } from '../../components/ui/TabList'
 import { displayValue } from '../../lib/formatters'
 import { isValidCnpj } from '../../lib/brazilianDocuments'
-import { ACCOUNT_INDUSTRIES, ACCOUNT_PROFILE_EMPTY_VALUE } from '../../lib/accountConstants'
+import { ACCOUNT_BANKS, ACCOUNT_INDUSTRIES, ACCOUNT_PROFILE_EMPTY_VALUE } from '../../lib/accountConstants'
 
 const ProposalRichEditor = lazy(() => import('../ProposalRichEditor').then((module) => ({ default: module.ProposalRichEditor })))
 
@@ -268,6 +268,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const [companyLegalNameDraft, setCompanyLegalNameDraft] = useState(opportunity.accountLegalName ?? '')
   const [companyTaxIdDraft, setCompanyTaxIdDraft] = useState(opportunity.accountTaxId ?? '')
   const [companyIndustryDraft, setCompanyIndustryDraft] = useState<(typeof ACCOUNT_INDUSTRIES)[number] | typeof ACCOUNT_PROFILE_EMPTY_VALUE>(opportunity.accountIndustry ?? ACCOUNT_PROFILE_EMPTY_VALUE)
+  const [companyPrimaryBankDraft, setCompanyPrimaryBankDraft] = useState<(typeof ACCOUNT_BANKS)[number] | typeof ACCOUNT_PROFILE_EMPTY_VALUE>(ACCOUNT_BANKS.find((bank) => bank === opportunity.accountPrimaryBank) ?? ACCOUNT_PROFILE_EMPTY_VALUE)
   const [companyStudentCountDraft, setCompanyStudentCountDraft] = useState<number | null>(opportunity.accountStudentCount)
   const [companyEmployeeCountDraft, setCompanyEmployeeCountDraft] = useState<number | null>(opportunity.accountEmployeeCount)
   const [companyUsedSystemDraft, setCompanyUsedSystemDraft] = useState(opportunity.accountUsedSystemBefore === null ? '' : String(opportunity.accountUsedSystemBefore))
@@ -316,6 +317,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
     setCompanyLegalNameDraft(opportunity.accountLegalName ?? '')
     setCompanyTaxIdDraft(opportunity.accountTaxId ?? '')
     setCompanyIndustryDraft(opportunity.accountIndustry ?? ACCOUNT_PROFILE_EMPTY_VALUE)
+    setCompanyPrimaryBankDraft(ACCOUNT_BANKS.find((bank) => bank === opportunity.accountPrimaryBank) ?? ACCOUNT_PROFILE_EMPTY_VALUE)
     setCompanyStudentCountDraft(opportunity.accountStudentCount)
     setCompanyEmployeeCountDraft(opportunity.accountEmployeeCount)
     setCompanyUsedSystemDraft(opportunity.accountUsedSystemBefore === null ? '' : String(opportunity.accountUsedSystemBefore))
@@ -337,6 +339,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         legalName: companyLegalNameDraft.trim() || null,
         taxId: companyTaxIdDraft.replace(/\D/g, '') || null,
         industry: companyIndustryDraft === ACCOUNT_PROFILE_EMPTY_VALUE ? null : companyIndustryDraft,
+        primaryBank: companyPrimaryBankDraft === ACCOUNT_PROFILE_EMPTY_VALUE ? null : companyPrimaryBankDraft,
         studentCount: companyStudentCountDraft,
         employeeCount: companyEmployeeCountDraft,
         usedSystemBefore: companyUsedSystemDraft === '' ? null : companyUsedSystemDraft === 'true',
@@ -744,6 +747,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         <div><dt>{t('accountProfileFields.studentCount')}</dt><dd>{opportunity.accountStudentCount === null ? t('accountProfileFields.notProvided') : opportunity.accountStudentCount.toLocaleString(i18n.language)}</dd></div>
         <div><dt>{t('accountProfileFields.employeeCount')}</dt><dd>{opportunity.accountEmployeeCount === null ? t('accountProfileFields.notProvided') : opportunity.accountEmployeeCount.toLocaleString(i18n.language)}</dd></div>
         <div><dt>{t('accountProfileFields.industry')}</dt><dd>{opportunity.accountIndustry ? t(`accountProfileFields.industries.${opportunity.accountIndustry}`) : t('accountProfileFields.notProvided')}</dd></div>
+        <div><dt>{t('accountProfileFields.primaryBank')}</dt><dd>{opportunity.accountPrimaryBank && ACCOUNT_BANKS.some((bank) => bank === opportunity.accountPrimaryBank) ? t(`accountProfileFields.banks.${opportunity.accountPrimaryBank}`) : t('accountProfileFields.notProvided')}</dd></div>
         <div><dt>{t('accountProfileFields.usedSystemBefore')}</dt><dd>{opportunity.accountUsedSystemBefore === null ? t('accountProfileFields.notProvided') : t(opportunity.accountUsedSystemBefore ? 'accountProfileFields.usedSystemYes' : 'accountProfileFields.usedSystemNo')}{opportunity.accountPreviousSystemName ? ` · ${opportunity.accountPreviousSystemName}` : ''}</dd></div>
       </dl> : <form className="opportunity-company-context-form" onSubmit={(event) => void saveCompanyContext(event)}>
         <label>{t('accountProfileFields.name')}<TextField disabled={companyContextSaving} value={companyNameDraft} onChange={(event) => setCompanyNameDraft(event.target.value)} maxLength={240} required /></label>
@@ -752,6 +756,7 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         <label>{t('accountProfileFields.studentCount')}<NumericField mode="integer" min={0} max={10000000} disabled={companyContextSaving} value={companyStudentCountDraft} onValueChange={setCompanyStudentCountDraft} /></label>
         <label>{t('accountProfileFields.employeeCount')}<NumericField mode="integer" min={0} max={10000000} disabled={companyContextSaving} value={companyEmployeeCountDraft} onValueChange={setCompanyEmployeeCountDraft} /></label>
         <label>{t('accountProfileFields.industry')}<SelectField disabled={companyContextSaving} value={companyIndustryDraft} onChange={(event) => setCompanyIndustryDraft(ACCOUNT_INDUSTRIES.find((industry) => industry === event.target.value) ?? ACCOUNT_PROFILE_EMPTY_VALUE)}><option value={ACCOUNT_PROFILE_EMPTY_VALUE}>{t('accountProfileFields.notProvided')}</option>{ACCOUNT_INDUSTRIES.map((industry) => <option key={industry} value={industry}>{t(`accountProfileFields.industries.${industry}`)}</option>)}</SelectField></label>
+        <label>{t('accountProfileFields.primaryBank')}<SelectField disabled={companyContextSaving} value={companyPrimaryBankDraft} onChange={(event) => setCompanyPrimaryBankDraft(ACCOUNT_BANKS.find((bank) => bank === event.target.value) ?? ACCOUNT_PROFILE_EMPTY_VALUE)}><option value={ACCOUNT_PROFILE_EMPTY_VALUE}>{t('accountProfileFields.notProvided')}</option>{ACCOUNT_BANKS.map((bank) => <option key={bank} value={bank}>{t(`accountProfileFields.banks.${bank}`)}</option>)}</SelectField></label>
         <label>{t('accountProfileFields.usedSystemBefore')}<SelectField disabled={companyContextSaving} value={companyUsedSystemDraft} onChange={(event) => setCompanyUsedSystemDraft(event.target.value)}><option value="">{t('accountProfileFields.notProvided')}</option><option value="true">{t('accountProfileFields.usedSystemYes')}</option><option value="false">{t('accountProfileFields.usedSystemNo')}</option></SelectField></label>
         {companyUsedSystemDraft === 'true' && <label>{t('accountProfileFields.previousSystemName')}<TextField disabled={companyContextSaving} value={companyPreviousSystemDraft} onChange={(event) => setCompanyPreviousSystemDraft(event.target.value)} maxLength={240} /></label>}
         {companyContextError && <p className="form-error" role="alert">{t('pipeline.companyContextSaveFailed')}</p>}

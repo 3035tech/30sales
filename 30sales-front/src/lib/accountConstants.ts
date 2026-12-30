@@ -1,5 +1,6 @@
 export const ACCOUNT_MARKET_SEGMENTS = ['education', 'sports', 'fitness', 'other'] as const;
-export const ACCOUNT_INDUSTRIES = ['education', 'sports', 'vehicle_rental', 'professional_services', 'retail', 'hospitality', 'nonprofit', 'other'] as const;
+export const ACCOUNT_INDUSTRIES = ['education', 'basic_education_school', 'early_childhood_education', 'dance_school', 'martial_arts', 'music_school', 'language_school', 'tutoring', 'vocational_education', 'arts_school', 'sports_school', 'sports_club', 'sports', 'court_rental', 'fitness', 'wellness', 'healthcare', 'vehicle_rental', 'property_rental', 'professional_services', 'coworking', 'condominium', 'retail', 'hospitality', 'nonprofit', 'events', 'other'] as const;
+export const ACCOUNT_BANKS = ['banco_do_brasil', 'caixa', 'bradesco', 'itau', 'santander', 'safra', 'btg_pactual', 'banco_inter', 'nubank', 'c6_bank', 'banco_pan', 'banco_bv', 'banco_original', 'banrisul', 'brb', 'banestes', 'sicoob', 'sicredi', 'unicred', 'cresol', 'pagbank', 'mercado_pago', 'stone', 'cora', 'neon', 'picpay', 'xp', 'daycoval', 'bmg', 'agibank', 'other'] as const;
 export const ACCOUNT_MARKET_FILTER = { all: 'all', unclassified: 'unclassified' } as const;
 export const ACCOUNT_PROFILE_EMPTY_VALUE = '';
 export const ACCOUNT_CONTACT_LIMITS = { pageSize: 25, offsetStart: 0, pageStart: 1 } as const;

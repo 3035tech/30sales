@@ -1,0 +1,20 @@
+ALTER TYPE "public"."account_industry" ADD VALUE 'basic_education_school' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'early_childhood_education' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'dance_school' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'martial_arts' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'music_school' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'language_school' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'tutoring' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'vocational_education' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'arts_school' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'sports_school' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'sports_club' BEFORE 'sports';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'court_rental' BEFORE 'vehicle_rental';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'fitness' BEFORE 'vehicle_rental';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'wellness' BEFORE 'vehicle_rental';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'healthcare' BEFORE 'vehicle_rental';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'property_rental' BEFORE 'professional_services';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'coworking' BEFORE 'retail';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'condominium' BEFORE 'retail';--> statement-breakpoint
+ALTER TYPE "public"."account_industry" ADD VALUE 'events' BEFORE 'other';--> statement-breakpoint
+ALTER TABLE "accounts" ADD COLUMN "primary_bank" text;--> statement-breakpoint

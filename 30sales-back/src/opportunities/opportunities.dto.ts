@@ -158,6 +158,7 @@ export class OpportunityRecordDto {
     readonly accountStudentCount: number | null,
     readonly accountEmployeeCount: number | null,
     readonly accountIndustry: (typeof ACCOUNT_INDUSTRIES)[number] | null,
+    readonly accountPrimaryBank: string | null,
     readonly accountMarketSegment: (typeof ACCOUNT_MARKET_SEGMENTS)[number] | null,
     readonly accountUsedSystemBefore: boolean | null,
     readonly accountPreviousSystemName: string | null,

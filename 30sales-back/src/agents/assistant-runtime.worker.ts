@@ -7,7 +7,7 @@ import { AssistantCloserMonitorRecoveryError, AssistantRuntimeRepository } from 
 import { assistantInboundEventSchema, type AssistantQueueEventDto, type AssistantRuntimeContextDto, type AssistantRuntimeResponseDto } from './assistant-runtime.dto';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { AssistantAudioTranscriptionService } from './assistant-audio-transcription.service';
-import { ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN, ASSISTANT_RUNTIME_FAILURE_OUTCOMES, ASSISTANT_RUNTIME_LOG_EVENTS, ASSISTANT_RUNTIME_PROCESSING_STAGES, ASSISTANT_RUNTIME_UNKNOWN_DIAGNOSTIC_ERROR_TYPE, ASSISTANT_TRANSCRIPTION_MODEL, estimateAssistantTranscriptionCostUsd, type AssistantRuntimeProcessingStage } from './assistant-runtime.constants';
+import { ASSISTANT_IGNORED_MESSAGE_TYPES, ASSISTANT_RUN_OPERATIONS, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_MAX_LENGTH, ASSISTANT_RUNTIME_DIAGNOSTIC_ERROR_NAME_PATTERN, ASSISTANT_RUNTIME_FAILURE_OUTCOMES, ASSISTANT_RUNTIME_LOG_EVENTS, ASSISTANT_RUNTIME_PROCESSING_STAGES, ASSISTANT_RUNTIME_UNKNOWN_DIAGNOSTIC_ERROR_TYPE, ASSISTANT_TRANSCRIPTION_MODEL, estimateAssistantTranscriptionCostUsd, type AssistantRuntimeProcessingStage } from './assistant-runtime.constants';
 import { isWithinBusinessHours } from '../channels/channel-assistant-schedule';
 import { NotificationsRepository } from '../notifications/notifications.repository';
 import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
@@ -78,6 +78,12 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
       }
       assistantContext = context;
       const messageType = context.event.messageType.toLowerCase();
+      const normalizedMessageType = messageType.replace(/message$/, '').replace(/[^a-z0-9]/g, '');
+      if (ASSISTANT_IGNORED_MESSAGE_TYPES.some((ignoredType) => ignoredType === normalizedMessageType)) {
+        processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
+        await this.repository.completeEvent(queueEvent);
+        return;
+      }
       if (messageType !== 'audio' && (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY)) {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
         await this.repository.completeEvent(queueEvent);

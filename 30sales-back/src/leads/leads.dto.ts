@@ -126,10 +126,7 @@ export const taskWorkloadSchema = z.object({ businessLineId: z.string().uuid().o
 export type TaskWorkloadQueryDto = z.infer<typeof taskWorkloadSchema>;
 export const taskCompletionResultSchema = z.enum(['completed', 'contacted', 'no_response', 'follow_up']);
 const taskFollowUpSchema = z.object({ title: z.string().trim().min(2).max(240), dueAt: z.string().datetime({ offset: true }) }).strict();
-export const completeTaskSchema = z.object({ result: taskCompletionResultSchema.default('completed'), resultNote: z.string().trim().max(2000).optional(), followUp: taskFollowUpSchema.optional() }).strict().superRefine((input, context) => {
-  if (input.result === 'follow_up' && !input.followUp) context.addIssue({ code: 'custom', path: ['followUp'], message: 'A follow-up task is required for this result.' });
-  if (input.result !== 'follow_up' && input.followUp) context.addIssue({ code: 'custom', path: ['followUp'], message: 'A follow-up task is only allowed for the follow-up result.' });
-}).default({ result: 'completed' });
+export const completeTaskSchema = z.object({ result: taskCompletionResultSchema.default('completed'), resultNote: z.string().trim().max(2000).optional(), followUp: taskFollowUpSchema }).strict();
 export type CompleteTaskDto = z.infer<typeof completeTaskSchema>;
 export const listTasksSchema = z.object({ taskId: z.string().uuid().optional(), businessLineId: z.string().uuid().optional(), from: z.string().datetime({ offset: true }).optional(), to: z.string().datetime({ offset: true }).optional(), assignedToUserId: z.union([z.string().uuid(), z.literal('unassigned')]).optional(), status: z.enum(['open', 'completed', 'cancelled']).optional(), type: taskTypeSchema.optional(), search: z.string().trim().max(200).optional(), sortBy: z.enum(['dueAt', 'title', 'accountName', 'contactName']).default('dueAt'), sortDirection: z.enum(['asc', 'desc']).default('asc'), limit: z.coerce.number().int().min(1).max(100).default(100), offset: z.coerce.number().int().min(0).default(0) }).strict();
 export type ListTasksQueryDto = z.infer<typeof listTasksSchema>;

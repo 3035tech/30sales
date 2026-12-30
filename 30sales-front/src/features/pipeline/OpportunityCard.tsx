@@ -1,9 +1,9 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowUpRight, CalendarClock, Check, CheckCircle2, ChevronDown, CircleDollarSign, CircleX, Copy, Download, Eye, FileText, History, Layers3, LayoutGrid, LockKeyhole, Mail, MessageSquarePlus, Paperclip, Pencil, Phone, PhoneMissed, Save, Send, Sparkles, TrendingUp, Trash2, UserRound, Video } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, CalendarClock, Check, CheckCircle2, ChevronDown, CircleDollarSign, CircleX, Copy, Download, Eye, FileText, History, Layers3, LayoutGrid, LockKeyhole, Mail, MessageSquarePlus, MessageSquareText, Paperclip, Pencil, Phone, PhoneMissed, Save, Send, Sparkles, TrendingUp, Trash2, UserRound, Video } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { api, TASK_TYPES, type ActivityDto, type ActivityType, type MessageDto, type OpportunityAssigneeDto, type OpportunityAttachmentDto, type OpportunityCommitmentDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHandoffDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode, type TaskDto } from '../../lib/api'
+import { api, TASK_TYPES, type ActivityDto, type ActivityType, type LeadAssigneeDto, type MessageDto, type OpportunityAssigneeDto, type OpportunityAttachmentDto, type OpportunityCommitmentDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHandoffDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode, type TaskDto } from '../../lib/api'
 import { ApiError } from '../../lib/api/request'
-import { OPERATION_TIME_ZONE, dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey } from '../../lib/dateTime'
+import { OPERATION_TIME_ZONE, dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey, operationDayBoundary } from '../../lib/dateTime'
 import { Button, CalendarField, CurrencyField, FileField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../../components/ui/FormControls'
 import { WorkspaceState } from '../../components/ui/WorkspaceState'
 import { Modal } from '../../components/ui/Modal'
@@ -196,7 +196,7 @@ function OpportunityAttachments({ opportunity, canAdd }: { opportunity: Opportun
   </section>
 }
 
-export function OpportunityCard({ opportunity, stages: availableStages, pipelines, canManagePipeline, assignableClosers, onUpdated, onPrepareInbox = () => undefined, onOpenTask, drop, onDropHandled }: { opportunity: OpportunityDto; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; onPrepareInbox?: (conversationId: string, draftText: string) => void; onOpenTask?: (taskId: string) => void; drop?: { opportunityId: string; stageKey: string } | null; onDropHandled?: () => void }) {
+export function OpportunityCard({ opportunity, stages: availableStages, pipelines, canManagePipeline, canManageTasks = false, currentUserId, assignableClosers, onUpdated, onPrepareInbox = () => undefined, onOpenTask, onOpenConversation, drop, onDropHandled }: { opportunity: OpportunityDto; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; canManageTasks?: boolean; currentUserId?: string; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; onPrepareInbox?: (conversationId: string, draftText: string) => void; onOpenTask?: (taskId: string) => void; onOpenConversation?: (conversationId: string) => void; drop?: { opportunityId: string; stageKey: string } | null; onDropHandled?: () => void }) {
   const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const [meetBusy, setMeetBusy] = useState(false)
@@ -222,9 +222,15 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const [commitmentTasks, setCommitmentTasks] = useState<Awaited<ReturnType<typeof api.opportunities.commitments>> | null>(null)
   const [taskToEdit, setTaskToEdit] = useState<OpportunityCommitmentDto | null>(null)
   const [taskToComplete, setTaskToComplete] = useState<OpportunityCommitmentDto | null>(null)
+  const [taskToCancel, setTaskToCancel] = useState<OpportunityCommitmentDto | null>(null)
+  const [taskAssignees, setTaskAssignees] = useState<LeadAssigneeDto[] | null>(null)
   const [taskEditTitle, setTaskEditTitle] = useState('')
   const [taskEditType, setTaskEditType] = useState<TaskDto['type']>('general')
   const [taskEditDueAt, setTaskEditDueAt] = useState('')
+  const [taskFollowUpTitle, setTaskFollowUpTitle] = useState('')
+  const [taskFollowUpDueAt, setTaskFollowUpDueAt] = useState('')
+  const [taskCompletionResult, setTaskCompletionResult] = useState<NonNullable<TaskDto['completionResult']>>('completed')
+  const [taskCompletionNote, setTaskCompletionNote] = useState('')
   const [taskEditSubmitAttempted, setTaskEditSubmitAttempted] = useState(false)
   const [taskEditSaving, setTaskEditSaving] = useState(false)
   const [taskActionBusyId, setTaskActionBusyId] = useState<string | null>(null)
@@ -383,14 +389,42 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
     } catch { setTaskActionError(true) }
     finally { setTaskEditSaving(false) }
   }
-  const completeOpportunityTask = async () => {
+  const completeOpportunityTask = async (event: React.FormEvent) => {
+    event.preventDefault()
     if (!taskToComplete) return
+    if (taskFollowUpTitle.trim().length < 2 || !taskFollowUpDueAt) return
     setTaskActionBusyId(taskToComplete.id)
     setTaskActionError(false)
     try {
-      await api.tasks.complete(taskToComplete.id, { result: 'completed' })
-      setCommitmentTasks((current) => current?.filter((task) => task.id !== taskToComplete.id) ?? null)
+      await api.tasks.complete(taskToComplete.id, { result: taskCompletionResult, resultNote: taskCompletionNote.trim() || undefined, followUp: { title: taskFollowUpTitle.trim(), dueAt: instantFromOperationDateTimeInput(taskFollowUpDueAt) } })
+      setCommitmentTasks(null)
       setTaskToComplete(null)
+      setTaskFollowUpTitle('')
+      setTaskFollowUpDueAt('')
+      setTaskCompletionNote('')
+      setTaskCompletionResult('completed')
+      onUpdated()
+    } catch { setTaskActionError(true); return false }
+    finally { setTaskActionBusyId(null) }
+  }
+  const assignOpportunityTask = async (task: OpportunityCommitmentDto, assignedToUserId: string) => {
+    setTaskActionBusyId(task.id)
+    setTaskActionError(false)
+    try {
+      const updated = await api.tasks.assign(task.id, assignedToUserId || null)
+      setCommitmentTasks((current) => current?.map((item) => item.id === updated.id ? { ...item, assignedToUserId: updated.assignedToUserId, assignedToName: updated.assignedToName } : item) ?? null)
+      onUpdated()
+    } catch { setTaskActionError(true) }
+    finally { setTaskActionBusyId(null) }
+  }
+  const cancelOpportunityTask = async () => {
+    if (!taskToCancel) return
+    setTaskActionBusyId(taskToCancel.id)
+    setTaskActionError(false)
+    try {
+      await api.tasks.cancel(taskToCancel.id)
+      setCommitmentTasks((current) => current?.filter((item) => item.id !== taskToCancel.id) ?? null)
+      setTaskToCancel(null)
       onUpdated()
     } catch { setTaskActionError(true); return false }
     finally { setTaskActionBusyId(null) }
@@ -401,6 +435,9 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   useEffect(() => {
     if (open && activeTab === OPPORTUNITY_MODAL_TAB.overview && conversationContextExpanded && commitmentTasks === null && !commitmentsLoading && !commitmentsError) void loadCommitmentActivities()
   }, [activeTab, commitmentTasks, commitmentsError, commitmentsLoading, conversationContextExpanded, loadCommitmentActivities, open])
+  useEffect(() => {
+    if (open && canManageTasks && taskAssignees === null) void api.leads.assignees().then(setTaskAssignees).catch(() => setTaskAssignees([]))
+  }, [canManageTasks, open, taskAssignees])
   const generateBriefing = useCallback(async () => {
     setBriefingLoading(true)
     setBriefingError(false)
@@ -722,8 +759,8 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         <section className="opportunity-commitments"><h4>{t('pipeline.commitmentsTitle')}</h4>
           {commitmentsLoading && <div className="opp-sk-commits" aria-hidden="true">{Array.from({ length: 2 }, (_, i) => <article key={i} className="opp-sk-commit-item"><span className="skeleton opp-sk-commit-meta" style={{ width: `${[65, 50][i]}%` }} /><span className="skeleton opp-sk-commit-title" style={{ width: `${[80, 70][i]}%` }} /></article>)}</div>}
           {commitmentsError && <WorkspaceState kind="error" compact message={t('pipeline.commitmentsLoadFailed')}><Button onClick={() => void loadCommitmentActivities()}>{t('platform.retry')}</Button></WorkspaceState>}
-          {taskActionError && !taskToEdit && !taskToComplete && <p className="error" role="alert">{t('tasks.updateFailed')}</p>}
-          {!commitmentsLoading && !commitmentsError && commitmentTasks?.map((task) => <article key={task.id} className="opportunity-commitment-item"><div className="opportunity-commitment-copy"><span>{t(`tasks.types.${task.type}`)} · {formatDate(task.dueAt)}</span><strong>{task.title}</strong>{task.assignedToName && <small>{t('pipeline.commitmentAssignedTo', { name: task.assignedToName })}</small>}</div><div className="opportunity-commitment-actions">{onOpenTask && <Button type="button" className="opportunity-commitment-open" onClick={() => onOpenTask(task.id)}><ArrowUpRight size={14} aria-hidden="true" />{t('tasks.openTask')}</Button>}{canEditDetails && <><IconButton label={t('tasks.editFor', { title: task.title })} disabled={Boolean(taskActionBusyId) || taskEditSaving} onClick={() => openTaskEditor(task)}><Pencil size={15} aria-hidden="true" /></IconButton><IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} disabled={Boolean(taskActionBusyId) || taskEditSaving} onClick={() => { setTaskActionError(false); setTaskToComplete(task) }}><Check size={16} aria-hidden="true" /></IconButton></>}</div></article>)}
+          {taskActionError && !taskToEdit && !taskToComplete && !taskToCancel && <p className="error" role="alert">{t('tasks.updateFailed')}</p>}
+          {!commitmentsLoading && !commitmentsError && commitmentTasks?.map((task) => { const canManageTask = canManageTasks || task.assignedToUserId === currentUserId; const overdue = new Date(task.dueAt).getTime() < Date.now(); return <article key={task.id} className={`opportunity-commitment-item${overdue ? ' is-overdue' : ''}`}><div className="opportunity-commitment-copy"><span className="opportunity-commitment-meta"><span className="opportunity-commitment-type">{t(`tasks.types.${task.type}`)}</span><span aria-hidden="true">·</span><span className={overdue ? 'opportunity-commitment-due overdue' : 'opportunity-commitment-due'}>{overdue && <AlertTriangle size={13} aria-hidden="true" />}{overdue && `${t('tasks.overdue')} · `}{formatDate(task.dueAt)}</span></span><strong>{task.title}</strong>{task.assignedToName && <small>{t('pipeline.commitmentAssignedTo', { name: task.assignedToName })}</small>}</div><div className="opportunity-commitment-actions"><div className="opportunity-commitment-primary-actions">{task.sourceConversationId && onOpenConversation && <Button type="button" onClick={() => { const conversationId = task.sourceConversationId; if (conversationId) onOpenConversation(conversationId) }}><MessageSquareText size={14} aria-hidden="true" />{t('tasks.openConversation')}</Button>}{onOpenTask && <Button type="button" className="opportunity-commitment-open" onClick={() => onOpenTask(task.id)}><ArrowUpRight size={14} aria-hidden="true" />{t('tasks.openTask')}</Button>}</div><div className="opportunity-commitment-secondary-actions">{canManageTasks && taskAssignees && <SelectField className="task-owner-select" aria-label={t('tasks.assignFor', { title: task.title })} value={task.assignedToUserId ?? ''} disabled={Boolean(taskActionBusyId)} onChange={(event) => void assignOpportunityTask(task, event.target.value)}><option value="">{t('tasks.unassigned')}</option>{taskAssignees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</SelectField>}{canManageTask && <><IconButton label={t('tasks.editFor', { title: task.title })} disabled={Boolean(taskActionBusyId) || taskEditSaving} onClick={() => openTaskEditor(task)}><Pencil size={15} aria-hidden="true" /></IconButton><IconButton className="task-cancel" label={t('tasks.cancelFor', { title: task.title })} disabled={Boolean(taskActionBusyId) || taskEditSaving} onClick={() => { setTaskActionError(false); setTaskToCancel(task) }}><Trash2 size={15} aria-hidden="true" /></IconButton><IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} disabled={Boolean(taskActionBusyId) || taskEditSaving} onClick={() => { setTaskActionError(false); setTaskCompletionResult('completed'); setTaskCompletionNote(''); setTaskFollowUpTitle(task.title); setTaskFollowUpDueAt(`${dateTimeInputInOperationTimeZone(operationDayBoundary(1)).slice(0, 10)}T09:00`); setTaskToComplete(task) }}><Check size={16} aria-hidden="true" /></IconButton></>}</div></div></article> })}
           {!commitmentsLoading && !commitmentsError && commitmentTasks?.length === 0 && <p className="opportunity-context-empty">{t('pipeline.commitmentsEmpty')}</p>}
         </section>
       </div>}
@@ -849,7 +886,17 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         <div className="task-edit-actions"><Button type="button" disabled={taskEditSaving} onClick={() => { setTaskToEdit(null); setTaskActionError(false); setTaskEditSubmitAttempted(false) }}>{t('common.cancel')}</Button><Button type="submit" variant="primary" disabled={taskEditSaving}>{taskEditSaving ? t('common.saving') : t('tasks.saveChanges')}</Button></div>
       </form>
     </Modal>
-    <ConfirmDialog open={taskToComplete !== null} onOpenChange={(nextOpen) => { if (!nextOpen && !taskActionBusyId) { setTaskToComplete(null); setTaskActionError(false) } }} title={t('tasks.complete')} description={t(taskActionError ? 'tasks.completeTask' : 'tasks.completeFor', { title: taskToComplete?.title ?? '' })} confirmLabel={t('tasks.complete')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive={false} onConfirm={completeOpportunityTask} />
+    <Modal open={taskToComplete !== null} onOpenChange={(nextOpen) => { if (!nextOpen && !taskActionBusyId) { setTaskToComplete(null); setTaskActionError(false) } }} title={t('tasks.complete')} description={t('taskCompletion.followUpRequired')} closeLabel={t('common.close')} className="opportunity-task-completion-modal">
+      <form className="opportunity-task-completion-form" onSubmit={(event) => void completeOpportunityTask(event)}>
+        <p className="task-completion-task-title">{taskToComplete?.title}</p>
+        <label>{t('taskCompletion.result')}<SelectField value={taskCompletionResult} onChange={(event) => setTaskCompletionResult(event.target.value as NonNullable<TaskDto['completionResult']>)} disabled={Boolean(taskActionBusyId)}><option value="completed">{t('taskCompletion.results.completed')}</option><option value="contacted">{t('taskCompletion.results.contacted')}</option><option value="no_response">{t('taskCompletion.results.no_response')}</option><option value="follow_up">{t('taskCompletion.results.follow_up')}</option></SelectField></label>
+        <label>{t('taskCompletion.resultNote')}<TextareaField value={taskCompletionNote} onChange={(event) => setTaskCompletionNote(event.target.value)} maxLength={2000} disabled={Boolean(taskActionBusyId)} /></label>
+        <section className="task-follow-up"><header><CalendarClock size={17} aria-hidden="true" /><div><h5>{t('taskCompletion.nextTask')}</h5><p>{t('taskCompletion.followUpRequired')}</p></div></header><div className="task-follow-up-fields"><label>{t('taskCompletion.followUpTitle')}<TextField value={taskFollowUpTitle} onChange={(event) => setTaskFollowUpTitle(event.target.value)} minLength={2} maxLength={240} required disabled={Boolean(taskActionBusyId)} /></label><label>{t('taskCompletion.followUpDueAt')}<CalendarField mode="datetime-local" value={taskFollowUpDueAt} onValueChange={setTaskFollowUpDueAt} min={dateTimeInputInOperationTimeZone(new Date().toISOString())} required disabled={Boolean(taskActionBusyId)} /></label></div></section>
+        {taskActionError && <p className="form-error" role="alert">{t('errors.completeTask')}</p>}
+        <div className="task-edit-actions"><Button type="button" disabled={Boolean(taskActionBusyId)} onClick={() => { setTaskToComplete(null); setTaskActionError(false) }}>{t('common.cancel')}</Button><Button type="submit" variant="primary" disabled={Boolean(taskActionBusyId) || taskFollowUpTitle.trim().length < 2 || !taskFollowUpDueAt}>{taskActionBusyId ? t('common.saving') : t('taskCompletion.saveResult')}</Button></div>
+      </form>
+    </Modal>
+    <ConfirmDialog open={taskToCancel !== null} onOpenChange={(nextOpen) => { if (!nextOpen && !taskActionBusyId) { setTaskToCancel(null); setTaskActionError(false) } }} title={t('tasks.cancelTask')} description={t(taskActionError ? 'tasks.updateFailed' : 'tasks.cancelConfirm', { title: taskToCancel?.title ?? '' })} confirmLabel={t('tasks.cancelTask')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={cancelOpportunityTask} />
     <ConfirmDialog open={activityToDelete !== null} onOpenChange={(open) => { if (!open && !activityDeleting) setActivityToDelete(null) }} title={t('pipeline.deleteActivity')} description={t('pipeline.deleteActivityConfirm', { subject: activityToDelete?.subject ?? '' })} confirmLabel={activityDeleting ? t('pipeline.deletingActivity') : t('pipeline.deleteActivity')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteActivity} />
   </>
 }

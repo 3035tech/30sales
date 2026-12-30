@@ -52,3 +52,15 @@
 .task-item-actions>.ui-select-field{flex:0 1 170px;min-width:138px}.task-item-actions .task-owner-select{height:36px;min-height:36px}.task-workload-list>.ui-button{align-content:start;min-height:82px}.task-workload-list>button span{min-width:0;line-height:1.4}.task-workload>header{flex-wrap:wrap}
 @media(max-width:1150px){.task-list-controls{grid-template-columns:minmax(0,1fr) minmax(150px,220px)}.task-list-controls label:first-child{grid-column:1/-1}.task-list-controls .task-sort-direction{justify-self:start}}
 @media(max-width:640px){.task-list-controls{grid-template-columns:minmax(0,1fr)}.task-list-controls label:first-child{grid-column:auto}.task-workload{padding-inline:12px}.task-workload-list{grid-template-columns:minmax(0,1fr)}.task-item-actions>.ui-select-field{flex:1 1 150px;max-width:220px}.task-list .task-item-actions>.ui-button{max-width:100%;white-space:normal;text-align:left}}
+.task-completion-heading{grid-column:1/-1;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:2px}
+.task-completion-heading h4,.task-follow-up h5{margin:0;color:#26364a;font-size:var(--font-size-sm);font-weight:700}
+.task-completion-heading p{margin:3px 0 0;color:#64748b;font-size:var(--font-size-sm);line-height:1.45}
+.task-follow-up{grid-column:1/-1;display:grid;gap:12px;margin:0;padding:14px;border:1px solid #cbd9ec;border-radius:10px;background:#f5f8fd}
+.task-follow-up>header{display:flex;align-items:flex-start;gap:9px;color:#215eef}
+.task-follow-up>header>svg{flex:0 0 auto;margin-top:1px}
+.task-follow-up>header>div{display:grid;gap:3px;min-width:0}
+.task-follow-up>header p{margin:0;color:#5b6c83;font-size:var(--font-size-xs);font-weight:400;line-height:1.45}
+.task-follow-up-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.task-follow-up-fields>label{display:grid;align-content:start;gap:7px;min-width:0;color:#475569;font-size:var(--font-size-xs);font-weight:650}
+.task-completion-actions>.primary{min-width:205px}
+@media(max-width:640px){.task-follow-up-fields{grid-template-columns:minmax(0,1fr)}.task-completion-actions{flex-wrap:wrap}.task-completion-actions>.ui-button{flex:1 1 135px}.task-completion-actions>.primary{min-width:0}}

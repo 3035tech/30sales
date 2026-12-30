@@ -338,12 +338,12 @@ export class OpportunitiesRepository {
       .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
       .where(and(...opportunityConditions, eq(businessLines.status, 'active'))).limit(1);
     if (!opportunity) return null;
-    const rows = await database.select({ id: tasks.id, title: tasks.title, type: tasks.type, dueAt: tasks.dueAt, assignedToName: taskOwner.name }).from(tasks)
+    const rows = await database.select({ id: tasks.id, title: tasks.title, type: tasks.type, dueAt: tasks.dueAt, assignedToUserId: tasks.assignedToUserId, assignedToName: taskOwner.name, sourceConversationId: tasks.sourceConversationId }).from(tasks)
       .innerJoin(leads, and(eq(leads.id, tasks.leadId), eq(leads.organizationId, tasks.organizationId)))
       .leftJoin(taskOwner, eq(taskOwner.id, tasks.assignedToUserId))
       .where(and(eq(tasks.organizationId, input.organizationId), eq(tasks.leadId, opportunity.leadId), eq(tasks.status, 'open')))
       .orderBy(asc(tasks.dueAt)).limit(20);
-    return rows.map((row) => new OpportunityCommitmentDto(row.id, row.title, row.type, row.dueAt.toISOString(), row.assignedToName));
+    return rows.map((row) => new OpportunityCommitmentDto(row.id, row.title, row.type, row.dueAt.toISOString(), row.assignedToUserId, row.assignedToName, row.sourceConversationId));
   }
 
   private lineMembershipCondition(organizationId: string, userId: string): SQL {

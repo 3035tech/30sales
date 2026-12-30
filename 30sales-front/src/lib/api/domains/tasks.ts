@@ -43,5 +43,5 @@ export const tasksApi = {
       return request(`/api/v1/leads/tasks/workload?${search.toString()}`, taskWorkloadSchema);
     },
     cancel: (id: string) => request(`/api/v1/leads/tasks/${encodeURIComponent(id)}`, z.object({ cancelled: z.literal(true) }), { method: 'DELETE' }),
-    complete: (id: string, input: { result: z.infer<typeof taskResult>; resultNote?: string; followUp?: { title: string; dueAt: string } }) => request(`/api/v1/leads/tasks/${encodeURIComponent(id)}/complete`, taskSchema, { method: 'PATCH', body: JSON.stringify(input) }),
+    complete: (id: string, input: { result: z.infer<typeof taskResult>; resultNote?: string; followUp: { title: string; dueAt: string } }) => request(`/api/v1/leads/tasks/${encodeURIComponent(id)}/complete`, taskSchema, { method: 'PATCH', body: JSON.stringify(input) }),
   };

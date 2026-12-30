@@ -146,7 +146,7 @@ export class LeadsService {
   async completeTask(request: ApiRequestDto, taskId: string, dto: CompleteTaskDto): Promise<TaskRecordDto> {
     const context = await this.tenantAccess.require(request, 'update');
     const completedAt = new Date();
-    if (dto.followUp && new Date(dto.followUp.dueAt) <= completedAt) throw new BadRequestException({ code: 'FOLLOW_UP_DUE_AT_INVALID', message: 'The next task must be due in the future.' });
+    if (new Date(dto.followUp.dueAt) <= completedAt) throw new BadRequestException({ code: 'FOLLOW_UP_DUE_AT_INVALID', message: 'The next task must be due in the future.' });
     const access = this.access(context.organizationId, context.userId, context.role);
     const task = await this.repository.completeTask(new TaskRepositoryCompleteDto(context.organizationId, taskId, context.userId, access, completedAt, dto, request.correlationId));
     if (!task) throw new NotFoundException({ code: 'TASK_NOT_FOUND', message: 'Open task was not found in the active organization.' });

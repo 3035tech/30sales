@@ -408,3 +408,25 @@
   .opportunity-attachments li { flex-wrap: wrap; }
   .opportunity-attachment-actions { width: 100%; justify-content: flex-end; }
 }
+.opportunity-commitment-actions .task-owner-select{max-width:150px;min-width:120px}
+.opportunity-commitment-copy .opportunity-commitment-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px;color:#64748b;font-size:var(--font-size-xs)}
+.opportunity-commitment-copy .opportunity-commitment-due{display:inline-flex;align-items:center;gap:4px}
+.opportunity-commitment-copy .opportunity-commitment-due.overdue{color:#b54708;font-weight:650}
+.opportunity-commitments .opportunity-commitment-item{gap:8px;padding:12px;border:1px solid #e2e8f0;border-radius:9px;background:#fff}
+.opportunity-commitments .opportunity-commitment-item.is-overdue{border-color:#f4c99c;background:#fffdfa}
+.opportunity-commitment-actions{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:8px;margin-top:2px}
+.opportunity-commitment-primary-actions,.opportunity-commitment-secondary-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.opportunity-commitment-secondary-actions .task-owner-select{flex:1 1 140px;width:auto;max-width:220px}
+.opportunity-task-completion-form{display:grid;gap:14px}
+.opportunity-task-completion-form>label{display:grid;align-content:start;gap:7px;color:#475569;font-size:var(--font-size-sm);font-weight:600}
+.opportunity-task-completion-form .task-completion-task-title{margin:0;padding:10px 12px;border-left:3px solid #215eef;border-radius:0 7px 7px 0;background:#f5f8fd;color:#26364a;font-size:var(--font-size-sm);font-weight:650}
+.opportunity-task-completion-form .task-follow-up{display:grid;gap:12px;margin:0;padding:14px;border:1px solid #cbd9ec;border-radius:10px;background:#f5f8fd}
+.opportunity-task-completion-form .task-follow-up>header{display:flex;align-items:flex-start;gap:9px;color:#215eef}
+.opportunity-task-completion-form .task-follow-up>header>svg{flex:0 0 auto;margin-top:1px}
+.opportunity-task-completion-form .task-follow-up>header>div{display:grid;gap:3px;min-width:0}
+.opportunity-task-completion-form .task-follow-up h5{margin:0;color:#26364a;font-size:var(--font-size-sm)}
+.opportunity-task-completion-form .task-follow-up p{margin:0;color:#5b6c83;font-size:var(--font-size-xs);line-height:1.45}
+.opportunity-task-completion-form .task-follow-up-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.opportunity-task-completion-form .task-follow-up-fields>label{display:grid;align-content:start;gap:7px;min-width:0;color:#475569;font-size:var(--font-size-xs);font-weight:650}
+.opportunity-task-completion-form .task-edit-actions>.primary{min-width:205px}
+@media(max-width:640px){.opportunity-task-completion-form .task-follow-up-fields{grid-template-columns:minmax(0,1fr)}.opportunity-task-completion-form .task-edit-actions{flex-wrap:wrap}.opportunity-task-completion-form .task-edit-actions>.ui-button{flex:1 1 135px}.opportunity-task-completion-form .task-edit-actions>.primary{min-width:0}}

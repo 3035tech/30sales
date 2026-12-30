@@ -5,7 +5,7 @@ import type { ACTIVITY_TYPES } from './activities.dto';
 type ActivityType = (typeof ACTIVITY_TYPES)[number];
 export type OpportunityLastActivityDto = { type: ActivityType; subject: string; result: string | null; occurredAt: string };
 export type OpportunityConversationContextDto = { conversationId: string; summary: string; confirmedFacts: string[]; unknowns: string[]; capturedAt: string };
-export class OpportunityCommitmentDto { constructor(readonly id: string, readonly title: string, readonly type: string, readonly dueAt: string, readonly assignedToName: string | null) {} }
+export class OpportunityCommitmentDto { constructor(readonly id: string, readonly title: string, readonly type: string, readonly dueAt: string, readonly assignedToUserId: string | null, readonly assignedToName: string | null, readonly sourceConversationId: string | null) {} }
 export class OpportunityCommitmentsQueryDto { constructor(readonly organizationId: string, readonly opportunityId: string, readonly userId: string, readonly canManageAll: boolean, readonly canViewBusinessLine = false) {} }
 
 export const PROPOSAL_BILLING_TERMS = ['monthly', 'quarterly', 'annual', 'one_time'] as const;

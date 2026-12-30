@@ -122,7 +122,7 @@
 .pipeline-activity-delete { float: right; min-width: 28px; min-height: 28px; margin: -5px -5px 0 8px; color: #b91c1c; }
 .pipeline-activity-delete:hover { background: #fef2f2; }
 
-.pipeline-opportunity-modal { height: min(760px, 82dvh); }
+.pipeline-opportunity-modal { height: min(92vh, 1120px); max-height: min(92vh, 1120px); height: min(92dvh, 1120px); max-height: min(92dvh, 1120px); }
 .pipeline-opportunity-modal .ui-modal-body { display: flex; min-height: 0; flex-direction: column; overflow: hidden; }
 .opportunity-modal-tabs {
   display: grid;

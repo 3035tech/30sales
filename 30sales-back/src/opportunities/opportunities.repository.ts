@@ -220,6 +220,24 @@ export class OpportunitiesRepository {
     await database.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: 'opportunity.attachment_downloaded', entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, afterState: { attachmentId: input.attachmentId } });
     return row;
   }
+  async deleteAttachment(input: { organizationId: string; opportunityId: string; attachmentId: string; userId: string; canManageAll: boolean; canViewBusinessLine: boolean; correlationId?: string }) {
+    return database.transaction(async (transaction) => {
+      const conditions = [eq(opportunities.id, input.opportunityId), eq(opportunities.organizationId, input.organizationId), eq(opportunityAttachments.id, input.attachmentId), eq(opportunityAttachments.opportunityId, input.opportunityId), eq(opportunityAttachments.organizationId, input.organizationId), eq(businessLines.status, 'active')];
+      if (!input.canManageAll) {
+        if (!input.canViewBusinessLine) conditions.push(eq(opportunities.ownerUserId, input.userId));
+        conditions.push(this.lineMembershipCondition(input.organizationId, input.userId));
+      }
+      const [attachment] = await transaction.select({ storageKey: opportunityAttachments.storageKey, fileName: opportunityAttachments.fileName }).from(opportunityAttachments)
+        .innerJoin(opportunities, and(eq(opportunities.id, opportunityAttachments.opportunityId), eq(opportunities.organizationId, opportunityAttachments.organizationId)))
+        .innerJoin(pipelines, and(eq(pipelines.id, opportunities.pipelineId), eq(pipelines.organizationId, opportunities.organizationId)))
+        .innerJoin(businessLines, and(eq(businessLines.id, pipelines.businessLineId), eq(businessLines.organizationId, pipelines.organizationId)))
+        .where(and(...conditions)).for('update', { of: [opportunityAttachments] }).limit(1);
+      if (!attachment) return null;
+      await transaction.delete(opportunityAttachments).where(and(eq(opportunityAttachments.id, input.attachmentId), eq(opportunityAttachments.opportunityId, input.opportunityId), eq(opportunityAttachments.organizationId, input.organizationId)));
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: 'user', action: 'opportunity.attachment_deleted', entityType: 'opportunity', entityId: input.opportunityId, correlationId: input.correlationId, afterState: { attachmentId: input.attachmentId, fileName: attachment.fileName } });
+      return attachment;
+    });
+  }
   private conditions(input: OpportunityRepositoryListDto): SQL[] {
     const conditions: SQL[] = [eq(opportunities.organizationId, input.organizationId)];
     if (input.accessibleBusinessLineIds) conditions.push(inArray(opportunities.pipelineId, database.select({ id: pipelines.id }).from(pipelines).where(and(eq(pipelines.organizationId, input.organizationId), inArray(pipelines.businessLineId, input.accessibleBusinessLineIds)))));

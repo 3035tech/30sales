@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AlertTriangle, CalendarClock, Check, CheckCircle2, ChevronDown, CircleDollarSign, CircleX, Copy, Download, Eye, FileText, History, Layers3, LayoutGrid, LockKeyhole, Mail, MessageSquarePlus, Paperclip, Phone, PhoneMissed, Save, Send, Sparkles, TrendingUp, Trash2, UserRound, Video } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, CalendarClock, Check, CheckCircle2, ChevronDown, CircleDollarSign, CircleX, Copy, Download, Eye, FileText, History, Layers3, LayoutGrid, LockKeyhole, Mail, MessageSquarePlus, Paperclip, Pencil, Phone, PhoneMissed, Save, Send, Sparkles, TrendingUp, Trash2, UserRound, Video } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { api, type ActivityDto, type ActivityType, type MessageDto, type OpportunityAssigneeDto, type OpportunityAttachmentDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHandoffDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode } from '../../lib/api'
+import { api, TASK_TYPES, type ActivityDto, type ActivityType, type MessageDto, type OpportunityAssigneeDto, type OpportunityAttachmentDto, type OpportunityCommitmentDto, type OpportunityConversationContextDto, type OpportunityDto, type OpportunityHandoffDto, type OpportunityHistoryDto, type OpportunityTimelineTaskDto, type OpportunityProposalDto, type OpportunityStage, type PipelineStageDto, type PipelinesDto, type ProposalEditorNode, type TaskDto } from '../../lib/api'
 import { ApiError } from '../../lib/api/request'
 import { OPERATION_TIME_ZONE, dateTimeInputInOperationTimeZone, formatOperationDate, formatOperationDateTime, instantFromOperationDateTimeInput, operationDateKey } from '../../lib/dateTime'
 import { Button, CalendarField, CurrencyField, FileField, IconButton, NumericField, SelectField, TextField, TextareaField } from '../../components/ui/FormControls'
@@ -155,6 +155,9 @@ function OpportunityAttachments({ opportunity, canAdd }: { opportunity: Opportun
   const [fileError, setFileError] = useState<'invalid' | 'tooLarge' | null>(null)
   const [downloadError, setDownloadError] = useState(false)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
+  const [attachmentToDelete, setAttachmentToDelete] = useState<OpportunityAttachmentDto | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState(false)
   const load = useCallback(() => { setLoadError(false); return api.opportunities.attachments.list(opportunity.id).then(setAttachments).catch(() => setLoadError(true)) }, [opportunity.id])
   useEffect(() => { void load() }, [load])
   const upload = async (event: React.FormEvent) => {
@@ -171,6 +174,16 @@ function OpportunityAttachments({ opportunity, canAdd }: { opportunity: Opportun
     catch { setDownloadError(true) }
     finally { setDownloadingId(null) }
   }
+  const deleteAttachment = async () => {
+    if (!attachmentToDelete) return
+    setDeletingId(attachmentToDelete.id); setDeleteError(false)
+    try {
+      await api.opportunities.attachments.delete(opportunity.id, attachmentToDelete.id)
+      setAttachments((current) => current?.filter((item) => item.id !== attachmentToDelete.id) ?? null)
+      setAttachmentToDelete(null)
+    } catch { setDeleteError(true); return false }
+    finally { setDeletingId(null) }
+  }
   return <section className="opportunity-attachments">
     <header><div><h3>{t('pipeline.attachments.title')}</h3><p>{t('pipeline.attachments.hint')}</p></div><Paperclip size={18} aria-hidden="true" /></header>
     {canAdd && <form className="opportunity-attachment-upload" onSubmit={(event) => void upload(event)}><label>{t('pipeline.attachments.chooseFile')}<FileField ref={fileInputRef} accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(event) => { const selected = event.target.files?.[0] ?? null; setFileError(null); if (selected && selected.size > 15 * 1024 * 1024) { setFile(null); setFileError('tooLarge'); event.target.value = ''; return } const extension = selected?.name.match(/\.(pdf|jpe?g|png)$/i)?.[1]?.toLowerCase(); const expectedType = extension === 'pdf' ? 'application/pdf' : extension === 'png' ? 'image/png' : extension ? 'image/jpeg' : null; if (selected && (!selected.size || !expectedType || selected.type && selected.type !== expectedType)) { setFile(null); setFileError('invalid'); event.target.value = ''; return } setFile(selected) }} /><small>{file?.name ?? t('pipeline.attachments.fileHint')}</small></label><Button variant="primary" type="submit" disabled={!file || busy}>{busy ? t('common.saving') : t('pipeline.attachments.add')}</Button></form>}
@@ -178,11 +191,12 @@ function OpportunityAttachments({ opportunity, canAdd }: { opportunity: Opportun
     {uploadError && <p className="error" role="alert">{t('pipeline.attachments.uploadFailed')}</p>}
     {loadError && <p className="error" role="alert">{t('pipeline.attachments.failed')} <Button type="button" onClick={() => void load()}>{t('platform.retry')}</Button></p>}
     {downloadError && <p className="error" role="alert">{t('pipeline.attachments.downloadFailed')}</p>}
-    {attachments === null && !loadError ? <ul className="opp-sk-attach-list" aria-hidden="true">{Array.from({ length: 2 }, (_, i) => <li key={i} className="opp-sk-attach-item"><div><span className="skeleton opp-sk-attach-name" style={{ width: `${[80, 65][i]}%` }} /><span className="skeleton opp-sk-attach-sub" style={{ width: `${[50, 60][i]}%` }} /></div><span className="skeleton opp-sk-attach-btn" /></li>)}</ul> : attachments && attachments.length === 0 ? <p className="opportunity-attachments-empty">{t('pipeline.attachments.empty')}</p> : attachments && <ul>{attachments.map((attachment) => <li key={attachment.id}><div><strong>{attachment.fileName}</strong><small>{new Intl.NumberFormat(i18n.language).format(attachment.fileSize / 1024)} KB · {attachment.createdByName} · {formatOperationDateTime(attachment.createdAt, i18n.language)}</small></div><Button type="button" aria-label={t('pipeline.attachments.downloadFile', { fileName: attachment.fileName })} disabled={downloadingId === attachment.id} onClick={() => void download(attachment)}><Download size={15} aria-hidden="true" />{downloadingId === attachment.id ? t('common.loading') : t('pipeline.attachments.download')}</Button></li>)}</ul>}
+    {attachments === null && !loadError ? <ul className="opp-sk-attach-list" aria-hidden="true">{Array.from({ length: 2 }, (_, i) => <li key={i} className="opp-sk-attach-item"><div><span className="skeleton opp-sk-attach-name" style={{ width: `${[80, 65][i]}%` }} /><span className="skeleton opp-sk-attach-sub" style={{ width: `${[50, 60][i]}%` }} /></div><span className="skeleton opp-sk-attach-btn" /></li>)}</ul> : attachments && attachments.length === 0 ? <p className="opportunity-attachments-empty">{t('pipeline.attachments.empty')}</p> : attachments && <ul aria-busy={Boolean(deletingId)}>{attachments.map((attachment) => <li key={attachment.id}><div><strong>{attachment.fileName}</strong><small>{new Intl.NumberFormat(i18n.language).format(attachment.fileSize / 1024)} KB · {attachment.createdByName} · {formatOperationDateTime(attachment.createdAt, i18n.language)}</small></div><div className="opportunity-attachment-actions"><Button type="button" aria-label={t('pipeline.attachments.downloadFile', { fileName: attachment.fileName })} disabled={downloadingId === attachment.id || deletingId === attachment.id} onClick={() => void download(attachment)}><Download size={15} aria-hidden="true" />{downloadingId === attachment.id ? t('common.loading') : t('pipeline.attachments.download')}</Button>{canAdd && <IconButton type="button" className="ui-button-danger" label={t('pipeline.attachments.deleteFile', { fileName: attachment.fileName })} disabled={Boolean(deletingId) || downloadingId === attachment.id} onClick={() => { setDeleteError(false); setAttachmentToDelete(attachment) }}><Trash2 size={15} aria-hidden="true" /></IconButton>}</div></li>)}</ul>}
+    <ConfirmDialog open={attachmentToDelete !== null} onOpenChange={(open) => { if (!open && !deletingId) { setAttachmentToDelete(null); setDeleteError(false) } }} title={t('pipeline.attachments.deleteTitle')} description={t(deleteError ? 'pipeline.attachments.deleteFailed' : 'pipeline.attachments.deleteConfirm', { fileName: attachmentToDelete?.fileName ?? '' })} confirmLabel={t('pipeline.attachments.delete')} pendingLabel={t('pipeline.attachments.deleting')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteAttachment} />
   </section>
 }
 
-export function OpportunityCard({ opportunity, stages: availableStages, pipelines, canManagePipeline, assignableClosers, onUpdated, onPrepareInbox = () => undefined, drop, onDropHandled }: { opportunity: OpportunityDto; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; onPrepareInbox?: (conversationId: string, draftText: string) => void; drop?: { opportunityId: string; stageKey: string } | null; onDropHandled?: () => void }) {
+export function OpportunityCard({ opportunity, stages: availableStages, pipelines, canManagePipeline, assignableClosers, onUpdated, onPrepareInbox = () => undefined, onOpenTask, drop, onDropHandled }: { opportunity: OpportunityDto; stages: PipelineStageDto[]; pipelines: PipelinesDto['pipelines']; canManagePipeline: boolean; assignableClosers: OpportunityAssigneeDto[] | null; onUpdated: () => void; onPrepareInbox?: (conversationId: string, draftText: string) => void; onOpenTask?: (taskId: string) => void; drop?: { opportunityId: string; stageKey: string } | null; onDropHandled?: () => void }) {
   const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const [meetBusy, setMeetBusy] = useState(false)
@@ -206,6 +220,15 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
   const [contextsLoading, setContextsLoading] = useState(false)
   const [contextsError, setContextsError] = useState(false)
   const [commitmentTasks, setCommitmentTasks] = useState<Awaited<ReturnType<typeof api.opportunities.commitments>> | null>(null)
+  const [taskToEdit, setTaskToEdit] = useState<OpportunityCommitmentDto | null>(null)
+  const [taskToComplete, setTaskToComplete] = useState<OpportunityCommitmentDto | null>(null)
+  const [taskEditTitle, setTaskEditTitle] = useState('')
+  const [taskEditType, setTaskEditType] = useState<TaskDto['type']>('general')
+  const [taskEditDueAt, setTaskEditDueAt] = useState('')
+  const [taskEditSubmitAttempted, setTaskEditSubmitAttempted] = useState(false)
+  const [taskEditSaving, setTaskEditSaving] = useState(false)
+  const [taskActionBusyId, setTaskActionBusyId] = useState<string | null>(null)
+  const [taskActionError, setTaskActionError] = useState(false)
   const [commitmentsLoading, setCommitmentsLoading] = useState(false)
   const [commitmentsError, setCommitmentsError] = useState(false)
   const [briefingText, setBriefingText] = useState<string | null>(null)
@@ -338,6 +361,40 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
     catch { setCommitmentsError(true) }
     finally { setCommitmentsLoading(false) }
   }, [opportunity.id])
+  const openTaskEditor = (task: OpportunityCommitmentDto) => {
+    setTaskActionError(false)
+    setTaskEditSubmitAttempted(false)
+    setTaskToEdit(task)
+    setTaskEditTitle(task.title)
+    setTaskEditType(task.type)
+    setTaskEditDueAt(localDateTime(task.dueAt))
+  }
+  const saveTaskEdit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setTaskEditSubmitAttempted(true)
+    if (!taskToEdit || taskEditTitle.trim().length < 2 || !taskEditDueAt) return
+    setTaskEditSaving(true)
+    setTaskActionError(false)
+    try {
+      const updated = await api.tasks.update(taskToEdit.id, { title: taskEditTitle.trim(), type: taskEditType, dueAt: instantFromOperationDateTimeInput(taskEditDueAt) })
+      setCommitmentTasks((current) => current?.map((task) => task.id === updated.id ? { ...task, title: updated.title, type: updated.type, dueAt: updated.dueAt } : task) ?? null)
+      setTaskToEdit(null)
+      onUpdated()
+    } catch { setTaskActionError(true) }
+    finally { setTaskEditSaving(false) }
+  }
+  const completeOpportunityTask = async () => {
+    if (!taskToComplete) return
+    setTaskActionBusyId(taskToComplete.id)
+    setTaskActionError(false)
+    try {
+      await api.tasks.complete(taskToComplete.id, { result: 'completed' })
+      setCommitmentTasks((current) => current?.filter((task) => task.id !== taskToComplete.id) ?? null)
+      setTaskToComplete(null)
+      onUpdated()
+    } catch { setTaskActionError(true); return false }
+    finally { setTaskActionBusyId(null) }
+  }
   useEffect(() => {
     if (open && activeTab === OPPORTUNITY_MODAL_TAB.overview && conversationContextExpanded && conversationContexts === null && !contextsLoading && !contextsError) void loadConversationContexts()
   }, [activeTab, open, conversationContextExpanded, conversationContexts, contextsLoading, contextsError, loadConversationContexts])
@@ -662,7 +719,13 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         {contextsError && <WorkspaceState kind="error" compact message={t('pipeline.contextLoadFailed')}><Button onClick={() => void loadConversationContexts()}>{t('platform.retry')}</Button></WorkspaceState>}
         {conversationContexts?.length === 0 && <p className="opportunity-context-empty">{t('pipeline.noConversationContext')}</p>}
         {conversationContexts?.map((context) => <article key={context.conversationId} className="opportunity-conversation-context-item"><small>{formatDate(context.capturedAt)}</small><p>{context.summary}</p>{context.confirmedFacts.length > 0 && <div><strong>{t('pipeline.confirmedFacts')}</strong><ul>{context.confirmedFacts.map((fact, index) => <li key={`${context.conversationId}-fact-${index}`}>{fact}</li>)}</ul></div>}{context.unknowns.length > 0 && <div><strong>{t('pipeline.openQuestions')}</strong><ul>{context.unknowns.map((unknown, index) => <li key={`${context.conversationId}-unknown-${index}`}>{unknown}</li>)}</ul></div>}</article>)}
-        <section className="opportunity-commitments"><h4>{t('pipeline.commitmentsTitle')}</h4>{commitmentsLoading && <div className="opp-sk-commits" aria-hidden="true">{Array.from({ length: 2 }, (_, i) => <article key={i} className="opp-sk-commit-item"><span className="skeleton opp-sk-commit-meta" style={{ width: `${[65, 50][i]}%` }} /><span className="skeleton opp-sk-commit-title" style={{ width: `${[80, 70][i]}%` }} /></article>)}</div>}{commitmentsError && <WorkspaceState kind="error" compact message={t('pipeline.commitmentsLoadFailed')}><Button onClick={() => void loadCommitmentActivities()}>{t('platform.retry')}</Button></WorkspaceState>}{!commitmentsLoading && !commitmentsError && commitmentTasks?.map((task) => <article key={task.id}><span>{t(`tasks.types.${task.type}`)} · {formatDate(task.dueAt)}</span><strong>{task.title}</strong>{task.assignedToName && <small>{t('pipeline.commitmentAssignedTo', { name: task.assignedToName })}</small>}</article>)}{!commitmentsLoading && !commitmentsError && commitmentTasks?.length === 0 && <p className="opportunity-context-empty">{t('pipeline.commitmentsEmpty')}</p>}</section>
+        <section className="opportunity-commitments"><h4>{t('pipeline.commitmentsTitle')}</h4>
+          {commitmentsLoading && <div className="opp-sk-commits" aria-hidden="true">{Array.from({ length: 2 }, (_, i) => <article key={i} className="opp-sk-commit-item"><span className="skeleton opp-sk-commit-meta" style={{ width: `${[65, 50][i]}%` }} /><span className="skeleton opp-sk-commit-title" style={{ width: `${[80, 70][i]}%` }} /></article>)}</div>}
+          {commitmentsError && <WorkspaceState kind="error" compact message={t('pipeline.commitmentsLoadFailed')}><Button onClick={() => void loadCommitmentActivities()}>{t('platform.retry')}</Button></WorkspaceState>}
+          {taskActionError && !taskToEdit && !taskToComplete && <p className="error" role="alert">{t('tasks.updateFailed')}</p>}
+          {!commitmentsLoading && !commitmentsError && commitmentTasks?.map((task) => <article key={task.id} className="opportunity-commitment-item"><div className="opportunity-commitment-copy"><span>{t(`tasks.types.${task.type}`)} · {formatDate(task.dueAt)}</span><strong>{task.title}</strong>{task.assignedToName && <small>{t('pipeline.commitmentAssignedTo', { name: task.assignedToName })}</small>}</div><div className="opportunity-commitment-actions">{onOpenTask && <Button type="button" className="opportunity-commitment-open" onClick={() => onOpenTask(task.id)}><ArrowUpRight size={14} aria-hidden="true" />{t('tasks.openTask')}</Button>}{canEditDetails && <><IconButton label={t('tasks.editFor', { title: task.title })} disabled={Boolean(taskActionBusyId) || taskEditSaving} onClick={() => openTaskEditor(task)}><Pencil size={15} aria-hidden="true" /></IconButton><IconButton className="task-complete" label={t('tasks.completeFor', { title: task.title })} disabled={Boolean(taskActionBusyId) || taskEditSaving} onClick={() => { setTaskActionError(false); setTaskToComplete(task) }}><Check size={16} aria-hidden="true" /></IconButton></>}</div></article>)}
+          {!commitmentsLoading && !commitmentsError && commitmentTasks?.length === 0 && <p className="opportunity-context-empty">{t('pipeline.commitmentsEmpty')}</p>}
+        </section>
       </div>}
     </section>
     {opportunity.lossReason && <p className="opportunity-loss">{t('pipeline.lossReason')}: {opportunity.lossReasonCategory ? `${t(`pipeline.lossReasonCategories.${opportunity.lossReasonCategory}`)} · ` : ''}{opportunity.lossReason}</p>}
@@ -777,6 +840,16 @@ export function OpportunityCard({ opportunity, stages: availableStages, pipeline
         {activeTab === OPPORTUNITY_MODAL_TAB.move && <div className="opportunity-move-panel">{moveForm}</div>}
       </section>
     </Modal>
+    <Modal open={taskToEdit !== null} onOpenChange={(nextOpen) => { if (!nextOpen && !taskEditSaving) { setTaskToEdit(null); setTaskActionError(false); setTaskEditSubmitAttempted(false) } }} title={t('tasks.edit')} description={t('tasks.editHint')} closeLabel={t('common.close')} className="task-edit-modal">
+      <form className="task-edit-form" onSubmit={(event) => void saveTaskEdit(event)}>
+        <label>{t('tasks.action')}<TextField value={taskEditTitle} onChange={(event) => { setTaskEditTitle(event.target.value); setTaskActionError(false) }} maxLength={240} error={taskEditSubmitAttempted && taskEditTitle.trim().length < 2 ? t('formControls.minimumLength', { count: 2 }) : undefined} disabled={taskEditSaving} /></label>
+        <label>{t('tasks.typeLabel')}<SelectField value={taskEditType} onChange={(event) => setTaskEditType(TASK_TYPES.find((type) => type === event.target.value) ?? 'general')} disabled={taskEditSaving}>{TASK_TYPES.map((type) => <option key={type} value={type}>{t(`tasks.types.${type}`)}</option>)}</SelectField></label>
+        <label>{t('tasks.dueAt')}<CalendarField mode="datetime-local" value={taskEditDueAt} onValueChange={setTaskEditDueAt} required disabled={taskEditSaving} /></label>
+        {taskActionError && <p className="form-error" role="alert">{t('tasks.updateFailed')}</p>}
+        <div className="task-edit-actions"><Button type="button" disabled={taskEditSaving} onClick={() => { setTaskToEdit(null); setTaskActionError(false); setTaskEditSubmitAttempted(false) }}>{t('common.cancel')}</Button><Button type="submit" variant="primary" disabled={taskEditSaving}>{taskEditSaving ? t('common.saving') : t('tasks.saveChanges')}</Button></div>
+      </form>
+    </Modal>
+    <ConfirmDialog open={taskToComplete !== null} onOpenChange={(nextOpen) => { if (!nextOpen && !taskActionBusyId) { setTaskToComplete(null); setTaskActionError(false) } }} title={t('tasks.complete')} description={t(taskActionError ? 'tasks.completeTask' : 'tasks.completeFor', { title: taskToComplete?.title ?? '' })} confirmLabel={t('tasks.complete')} pendingLabel={t('common.saving')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive={false} onConfirm={completeOpportunityTask} />
     <ConfirmDialog open={activityToDelete !== null} onOpenChange={(open) => { if (!open && !activityDeleting) setActivityToDelete(null) }} title={t('pipeline.deleteActivity')} description={t('pipeline.deleteActivityConfirm', { subject: activityToDelete?.subject ?? '' })} confirmLabel={activityDeleting ? t('pipeline.deletingActivity') : t('pipeline.deleteActivity')} cancelLabel={t('common.cancel')} closeLabel={t('common.close')} destructive onConfirm={deleteActivity} />
   </>
 }

@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, BadRequestException, PayloadTooLargeException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { ApiRequestDto } from '../common/api-request.dto';
 import { TenantAccessService } from '../common/tenant-access.service';
@@ -30,6 +30,7 @@ function toJsonValue(value: unknown): JsonValue {
 }
 @Injectable()
 export class OpportunitiesService {
+  private readonly logger = new Logger(OpportunitiesService.name);
   constructor(private readonly tenantAccess: TenantAccessService, private readonly repository: OpportunitiesRepository, private readonly activitiesRepository: OpportunityActivitiesRepository, private readonly pipelineStagesRepository: PipelineStagesRepository, private readonly pipelinesRepository: PipelinesRepository, @Inject(MEDIA_STORAGE) private readonly storage: MediaStorage) {}
   async proposalTemplate(request: ApiRequestDto, opportunityId: string): Promise<OpportunityProposalTemplateDto> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');
@@ -181,6 +182,16 @@ export class OpportunitiesService {
     if (!attachment) throw new NotFoundException({ code: 'OPPORTUNITY_ATTACHMENT_NOT_FOUND', message: 'Attachment was not found in the active business line.' });
     try { if (!await this.storage.exists(attachment.storageKey)) throw new Error('Missing attachment'); return { stream: await this.storage.read(attachment.storageKey), fileName: attachment.fileName, mimeType: attachment.mimeType }; }
     catch { throw new ServiceUnavailableException({ code: 'OPPORTUNITY_ATTACHMENT_UNAVAILABLE', message: 'The attachment content is temporarily unavailable.' }); }
+  }
+  async deleteOpportunityAttachment(request: ApiRequestDto, opportunityId: string, attachmentId: string): Promise<{ deleted: true }> {
+    const context = await this.tenantAccess.require(request, 'update', 'pipeline');
+    this.requireOpportunityRecordAccess(context.role);
+    await this.requireOpportunityLineAccess(context.organizationId, context.userId, context.role, opportunityId);
+    const attachment = await this.repository.deleteAttachment({ organizationId: context.organizationId, opportunityId, attachmentId, userId: context.userId, canManageAll: hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES), canViewBusinessLine: hasOrganizationRole(context.role, ORGANIZATION_CLOSER_ROLES), correlationId: request.correlationId ?? undefined });
+    if (!attachment) throw new NotFoundException({ code: 'OPPORTUNITY_ATTACHMENT_NOT_FOUND', message: 'Attachment was not found in the active business line.' });
+    try { await this.storage.remove(attachment.storageKey); }
+    catch { this.logger.warn(JSON.stringify({ event: 'opportunity_attachment_storage_cleanup_failed', organizationId: context.organizationId, opportunityId, attachmentId })); }
+    return { deleted: true };
   }
   async pipelines(request: ApiRequestDto): Promise<PipelinesDto> {
     const context = await this.tenantAccess.require(request, 'read', 'pipeline');

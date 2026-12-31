@@ -43,14 +43,14 @@ html { scrollbar-gutter: stable; }
 }
 
 :is(.nav:hover:not(.active)) {
-  background: #f6f8fb;
-  color: #334155;
+  background: var(--app-nav-hover-bg);
+  color: var(--app-nav-hover-color);
 }
 
 :is(.nav.active) {
-  border-color: #dbeafe;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border-color: var(--app-nav-active-border);
+  background: var(--app-nav-active-bg);
+  color: var(--app-nav-active-color);
 }
 
 :is(.notification-trigger, .data-table-page-controls button) {

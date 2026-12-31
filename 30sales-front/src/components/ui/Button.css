@@ -46,3 +46,6 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-button { transition: none; }
 }
+
+.text-button { border-color: transparent; background: transparent; box-shadow: none; color: var(--brand-primary, #2563eb); font-weight: 500; padding-inline: 4px; min-height: 0; }
+.text-button:hover:not(:disabled) { border-color: transparent; background: transparent; color: var(--brand-action-hover, #1d4ed8); text-decoration: underline; box-shadow: none; }

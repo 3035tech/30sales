@@ -1,6 +1,6 @@
 import { Button, IconButton, NumericField, SelectField, TextField } from '../components/ui/FormControls'
 import { PhoneField } from '../components/ui/PhoneField'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { ArrowRight, Building2, RefreshCw, Search, SlidersHorizontal, Tags, UserMinus, UserPlus, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
@@ -67,12 +67,16 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
   const [profileAddressState, setProfileAddressState] = useState('')
   const [profileAddressCountry, setProfileAddressCountry] = useState('')
   const [profileSaving, setProfileSaving] = useState(false)
+  const [profileTab, setProfileTab] = useState<'commercial' | 'registration'>('commercial')
+  const profileTabId = useId()
   const [contactsAccount, setContactsAccount] = useState<AccountRow | null>(null)
   const [accountContacts, setAccountContacts] = useState<Awaited<ReturnType<typeof api.accounts.contacts>> | null>(null)
   const [accountContactsOffset, setAccountContactsOffset] = useState<number>(ACCOUNT_CONTACT_LIMITS.offsetStart)
   const [accountContactsLoading, setAccountContactsLoading] = useState(false)
   const [accountContactsError, setAccountContactsError] = useState('')
   const [contactToUnlink, setContactToUnlink] = useState<{ id: string; name: string } | null>(null)
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+  const hasSecondaryFilters = marketFilter !== ACCOUNT_MARKET_FILTER.all || studentCountMin !== null || studentCountMax !== null
   const studentRangeInvalid = studentCountMin !== null && studentCountMax !== null && studentCountMin > studentCountMax
 
   useEffect(() => { const timer = window.setTimeout(() => { setSearch(query); setOffset(0) }, 250); return () => window.clearTimeout(timer) }, [query])
@@ -102,7 +106,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
       setSegmentError(caught instanceof ApiError && caught.code === ACCOUNT_SEGMENT_ERROR_CODE.alreadyExists ? t('accounts.segmentExists') : t('accounts.segmentSaveFailed'))
     } finally { setSavingSegment(false) }
   }
-  const openProfile = (row: AccountRow) => { setProfileError(''); setProfileAccount(row); setProfileMarketSegment(row.marketSegment ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileStudentCount(row.studentCount); setProfileEmployeeCount(row.employeeCount); setProfileIndustry(row.industry ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfilePrimaryBank(ACCOUNT_BANKS.find((bank) => bank === row.primaryBank) ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileLegalName(row.legalName ?? ''); setProfileTaxId(row.taxId ?? ''); setProfileTaxIdTouched(false); setProfileTaxIdSubmitAttempted(false); setProfilePhone(row.phone ?? ''); setProfileAddress(row.address ?? ''); setProfileAddressLine1(row.addressLine1 ?? ''); setProfileAddressLine2(row.addressLine2 ?? ''); setProfileAddressPostalCode(row.addressPostalCode ?? ''); setProfileAddressCity(row.addressCity ?? ''); setProfileAddressState(row.addressState ?? ''); setProfileAddressCountry(row.addressCountry ?? '') }
+  const openProfile = (row: AccountRow) => { setProfileError(''); setProfileTab('commercial'); setProfileAccount(row); setProfileMarketSegment(row.marketSegment ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileStudentCount(row.studentCount); setProfileEmployeeCount(row.employeeCount); setProfileIndustry(row.industry ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfilePrimaryBank(ACCOUNT_BANKS.find((bank) => bank === row.primaryBank) ?? ACCOUNT_PROFILE_EMPTY_VALUE); setProfileLegalName(row.legalName ?? ''); setProfileTaxId(row.taxId ?? ''); setProfileTaxIdTouched(false); setProfileTaxIdSubmitAttempted(false); setProfilePhone(row.phone ?? ''); setProfileAddress(row.address ?? ''); setProfileAddressLine1(row.addressLine1 ?? ''); setProfileAddressLine2(row.addressLine2 ?? ''); setProfileAddressPostalCode(row.addressPostalCode ?? ''); setProfileAddressCity(row.addressCity ?? ''); setProfileAddressState(row.addressState ?? ''); setProfileAddressCountry(row.addressCountry ?? '') }
   const loadAccountContacts = async (accountId: string, offset: number) => {
     setAccountContactsLoading(true)
     setAccountContactsError('')
@@ -179,10 +183,13 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
       <label className="account-search"><Search size={15} /><TextField type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('accounts.search')} aria-label={t('accounts.search')} /></label>
       <label className="account-status-filter">{t('common.status')}<SelectField value={leadStatus} onChange={(event) => { setLeadStatus(statuses.find((status) => status === event.target.value) ?? ''); setOffset(0) }}><option value="">{t('accounts.allStatuses')}</option>{statuses.map((status) => <option key={status} value={status}>{t(`leadStatuses.${status}`)}</option>)}</SelectField></label>
       <label className="account-status-filter">{t('accounts.columns.segment')}<SelectField value={segmentFilter} onChange={(event) => { setSegmentFilter(event.target.value); setOffset(0) }}><option value="">{t('accounts.allSegments')}</option><option value={ACCOUNT_SEGMENT_FILTER.unassigned}>{t('accounts.unsegmented')}</option>{segments.map((segment) => <option key={segment.id} value={segment.id}>{segment.name}</option>)}</SelectField></label>
-      <label className="account-status-filter">{t('accountProfileFields.marketSegment')}<SelectField value={marketFilter} onChange={(event) => { setMarketFilter(event.target.value); setOffset(0) }}><option value={ACCOUNT_MARKET_FILTER.all}>{t('accountProfileFields.allMarketSegments')}</option><option value={ACCOUNT_MARKET_FILTER.unclassified}>{t('accountProfileFields.unclassifiedMarketSegment')}</option>{ACCOUNT_MARKET_SEGMENTS.map((segment) => <option key={segment} value={segment}>{t(`accountProfileFields.marketSegments.${segment}`)}</option>)}</SelectField></label>
-      <label className="account-size-filter">{t('accountProfileFields.minStudents')}<NumericField mode="integer" min={0} max={10000000} value={studentCountMin} onValueChange={(value) => { setStudentCountMin(value); setOffset(0) }} /></label>
-      <label className="account-size-filter">{t('accountProfileFields.maxStudents')}<NumericField mode="integer" min={0} max={10000000} value={studentCountMax} onValueChange={(value) => { setStudentCountMax(value); setOffset(0) }} /></label>
-      {studentRangeInvalid && <small className="account-filter-error" role="alert">{t('accountProfileFields.invalidStudentRange')}</small>}
+      <Button type="button" className="text-button account-more-filters-btn" onClick={() => setShowMoreFilters((v) => !v)} aria-expanded={showMoreFilters}><SlidersHorizontal size={13} aria-hidden="true" />{showMoreFilters ? t('common.fewerFilters') : t('common.moreFilters')}</Button>
+      {(showMoreFilters || hasSecondaryFilters) && <>
+        <label className="account-status-filter">{t('accountProfileFields.marketSegment')}<SelectField value={marketFilter} onChange={(event) => { setMarketFilter(event.target.value); setOffset(0) }}><option value={ACCOUNT_MARKET_FILTER.all}>{t('accountProfileFields.allMarketSegments')}</option><option value={ACCOUNT_MARKET_FILTER.unclassified}>{t('accountProfileFields.unclassifiedMarketSegment')}</option>{ACCOUNT_MARKET_SEGMENTS.map((segment) => <option key={segment} value={segment}>{t(`accountProfileFields.marketSegments.${segment}`)}</option>)}</SelectField></label>
+        <label className="account-size-filter">{t('accountProfileFields.minStudents')}<NumericField mode="integer" min={0} max={10000000} value={studentCountMin} onValueChange={(value) => { setStudentCountMin(value); setOffset(0) }} /></label>
+        <label className="account-size-filter">{t('accountProfileFields.maxStudents')}<NumericField mode="integer" min={0} max={10000000} value={studentCountMax} onValueChange={(value) => { setStudentCountMax(value); setOffset(0) }} /></label>
+        {studentRangeInvalid && <small className="account-filter-error" role="alert">{t('accountProfileFields.invalidStudentRange')}</small>}
+      </>}
     </>} />
     <Modal open={segmentModalOpen} onOpenChange={setSegmentModalOpen} title={t('accounts.manageSegments')} description={t('accounts.segmentHelp')} closeLabel={t('common.close')}>
       {segmentError && <WorkspaceState kind="error" compact message={segmentError} />}
@@ -191,25 +198,33 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
     </Modal>
     <Modal open={profileAccount !== null} onOpenChange={(open) => { if (!open) setProfileAccount(null) }} title={t('accountProfileFields.editProfile')} description={profileAccount?.name ?? ''} closeLabel={t('common.close')} className="account-profile-modal">
       {profileError && <WorkspaceState kind="error" compact message={profileError} />}
+      <div className="account-profile-tabs" role="tablist">
+        <button type="button" role="tab" id={`${profileTabId}-commercial`} aria-controls={`${profileTabId}-commercial-panel`} aria-selected={profileTab === 'commercial'} className={profileTab === 'commercial' ? 'is-active' : ''} onClick={() => setProfileTab('commercial')}>{t('accountProfileFields.tabCommercial')}</button>
+        <button type="button" role="tab" id={`${profileTabId}-registration`} aria-controls={`${profileTabId}-registration-panel`} aria-selected={profileTab === 'registration'} className={profileTab === 'registration' ? 'is-active' : ''} onClick={() => setProfileTab('registration')}>{t('accountProfileFields.tabRegistration')}</button>
+      </div>
       <form className="account-profile-form" onSubmit={(event) => void saveProfile(event)}>
-        <div className="account-profile-context"><Building2 size={18} aria-hidden="true" /><p>{t('accountProfileFields.profileIntro')}</p></div>
-        <label>{t('accountProfileFields.industry')}<SelectField value={profileIndustry} onChange={(event) => setProfileIndustry(ACCOUNT_INDUSTRIES.find((industry) => industry === event.target.value) ?? ACCOUNT_PROFILE_EMPTY_VALUE)}><option value={ACCOUNT_PROFILE_EMPTY_VALUE}>{t('accountProfileFields.notProvided')}</option>{ACCOUNT_INDUSTRIES.map((industry) => <option key={industry} value={industry}>{t(`accountProfileFields.industries.${industry}`)}</option>)}</SelectField></label>
-        <label>{t('accountProfileFields.primaryBank')}<SelectField value={profilePrimaryBank} onChange={(event) => setProfilePrimaryBank(ACCOUNT_BANKS.find((bank) => bank === event.target.value) ?? ACCOUNT_PROFILE_EMPTY_VALUE)}><option value={ACCOUNT_PROFILE_EMPTY_VALUE}>{t('accountProfileFields.notProvided')}</option>{ACCOUNT_BANKS.map((bank) => <option key={bank} value={bank}>{t(`accountProfileFields.banks.${bank}`)}</option>)}</SelectField></label>
-        <label>{t('accountProfileFields.marketSegment')}<SelectField value={profileMarketSegment} onChange={(event) => setProfileMarketSegment(ACCOUNT_MARKET_SEGMENTS.find((segment) => segment === event.target.value) ?? ACCOUNT_PROFILE_EMPTY_VALUE)}><option value={ACCOUNT_PROFILE_EMPTY_VALUE}>{t('accountProfileFields.notProvided')}</option>{ACCOUNT_MARKET_SEGMENTS.map((segment) => <option key={segment} value={segment}>{t(`accountProfileFields.marketSegments.${segment}`)}</option>)}</SelectField><small>{t('accountProfileFields.marketSegmentHint')}</small></label>
-        {profileMarketSegment === 'education' && <label>{t('accountProfileFields.studentCount')}<NumericField mode="integer" min={0} max={10000000} value={profileStudentCount} onValueChange={setProfileStudentCount} /><small>{t('accountProfileFields.studentCountHint')}</small></label>}
-        <label>{t('accountProfileFields.employeeCount')}<NumericField mode="integer" min={0} max={10000000} value={profileEmployeeCount} onValueChange={setProfileEmployeeCount} /><small>{t('accountProfileFields.employeeCountHint')}</small></label>
-        <label>{t('accountProfileFields.legalName')}<TextField value={profileLegalName} onChange={(event) => setProfileLegalName(event.target.value)} maxLength={240} /></label>
-        <label>{t('accountProfileFields.taxId')}<TextField inputMode="numeric" pattern="[0-9]{14}" minLength={14} value={profileTaxId} error={(profileTaxIdTouched || profileTaxIdSubmitAttempted) && profileTaxId && !isValidCnpj(profileTaxId) ? t('formControls.invalidFormat') : undefined} onChange={(event) => setProfileTaxId(event.target.value.replace(/\D/g, '').slice(0, 14))} onBlur={() => setProfileTaxIdTouched(true)} onInvalid={() => setProfileTaxIdSubmitAttempted(true)} maxLength={14} /></label>
-        <label>{t('accountProfileFields.phone')}<PhoneField value={profilePhone} onValueChange={setProfilePhone} maxLength={40} /></label>
-        <label>{t('accountProfileFields.address')}<TextField value={profileAddress} onChange={(event) => setProfileAddress(event.target.value)} maxLength={1000} /></label>
-        <fieldset className="account-profile-address"><legend>{t('accountAddressFields.structuredAddress')}</legend><div className="account-profile-address-grid">
-          <label>{t('accountAddressFields.addressLine1')}<TextField value={profileAddressLine1} onChange={(event) => setProfileAddressLine1(event.target.value)} maxLength={240} /></label>
-          <label>{t('accountAddressFields.addressLine2')}<TextField value={profileAddressLine2} onChange={(event) => setProfileAddressLine2(event.target.value)} maxLength={240} /></label>
-          <label>{t('accountAddressFields.postalCode')}<TextField value={profileAddressPostalCode} onChange={(event) => setProfileAddressPostalCode(event.target.value)} maxLength={32} /></label>
-          <label>{t('accountAddressFields.city')}<TextField value={profileAddressCity} onChange={(event) => setProfileAddressCity(event.target.value)} maxLength={120} /></label>
-          <label>{t('accountAddressFields.state')}<TextField value={profileAddressState} onChange={(event) => setProfileAddressState(event.target.value)} maxLength={120} /></label>
-          <label>{t('accountAddressFields.country')}<TextField value={profileAddressCountry} onChange={(event) => setProfileAddressCountry(event.target.value)} maxLength={120} /></label>
-        </div></fieldset>
+        <div id={`${profileTabId}-commercial-panel`} role="tabpanel" aria-labelledby={`${profileTabId}-commercial`} hidden={profileTab !== 'commercial'}>
+          <div className="account-profile-context"><Building2 size={18} aria-hidden="true" /><p>{t('accountProfileFields.profileIntro')}</p></div>
+          <label>{t('accountProfileFields.industry')}<SelectField value={profileIndustry} onChange={(event) => setProfileIndustry(ACCOUNT_INDUSTRIES.find((industry) => industry === event.target.value) ?? ACCOUNT_PROFILE_EMPTY_VALUE)}><option value={ACCOUNT_PROFILE_EMPTY_VALUE}>{t('accountProfileFields.notProvided')}</option>{ACCOUNT_INDUSTRIES.map((industry) => <option key={industry} value={industry}>{t(`accountProfileFields.industries.${industry}`)}</option>)}</SelectField></label>
+          <label>{t('accountProfileFields.primaryBank')}<SelectField value={profilePrimaryBank} onChange={(event) => setProfilePrimaryBank(ACCOUNT_BANKS.find((bank) => bank === event.target.value) ?? ACCOUNT_PROFILE_EMPTY_VALUE)}><option value={ACCOUNT_PROFILE_EMPTY_VALUE}>{t('accountProfileFields.notProvided')}</option>{ACCOUNT_BANKS.map((bank) => <option key={bank} value={bank}>{t(`accountProfileFields.banks.${bank}`)}</option>)}</SelectField></label>
+          <label>{t('accountProfileFields.marketSegment')}<SelectField value={profileMarketSegment} onChange={(event) => setProfileMarketSegment(ACCOUNT_MARKET_SEGMENTS.find((segment) => segment === event.target.value) ?? ACCOUNT_PROFILE_EMPTY_VALUE)}><option value={ACCOUNT_PROFILE_EMPTY_VALUE}>{t('accountProfileFields.notProvided')}</option>{ACCOUNT_MARKET_SEGMENTS.map((segment) => <option key={segment} value={segment}>{t(`accountProfileFields.marketSegments.${segment}`)}</option>)}</SelectField><small>{t('accountProfileFields.marketSegmentHint')}</small></label>
+          {profileMarketSegment === 'education' && <label>{t('accountProfileFields.studentCount')}<NumericField mode="integer" min={0} max={10000000} value={profileStudentCount} onValueChange={setProfileStudentCount} /><small>{t('accountProfileFields.studentCountHint')}</small></label>}
+          <label>{t('accountProfileFields.employeeCount')}<NumericField mode="integer" min={0} max={10000000} value={profileEmployeeCount} onValueChange={setProfileEmployeeCount} /><small>{t('accountProfileFields.employeeCountHint')}</small></label>
+        </div>
+        <div id={`${profileTabId}-registration-panel`} role="tabpanel" aria-labelledby={`${profileTabId}-registration`} hidden={profileTab !== 'registration'}>
+          <label>{t('accountProfileFields.legalName')}<TextField value={profileLegalName} onChange={(event) => setProfileLegalName(event.target.value)} maxLength={240} /></label>
+          <label>{t('accountProfileFields.taxId')}<TextField inputMode="numeric" pattern="[0-9]{14}" minLength={14} value={profileTaxId} error={(profileTaxIdTouched || profileTaxIdSubmitAttempted) && profileTaxId && !isValidCnpj(profileTaxId) ? t('formControls.invalidFormat') : undefined} onChange={(event) => setProfileTaxId(event.target.value.replace(/\D/g, '').slice(0, 14))} onBlur={() => setProfileTaxIdTouched(true)} onInvalid={() => setProfileTaxIdSubmitAttempted(true)} maxLength={14} /></label>
+          <label>{t('accountProfileFields.phone')}<PhoneField value={profilePhone} onValueChange={setProfilePhone} maxLength={40} /></label>
+          <label>{t('accountProfileFields.address')}<TextField value={profileAddress} onChange={(event) => setProfileAddress(event.target.value)} maxLength={1000} /></label>
+          <fieldset className="account-profile-address"><legend>{t('accountAddressFields.structuredAddress')}</legend><div className="account-profile-address-grid">
+            <label>{t('accountAddressFields.addressLine1')}<TextField value={profileAddressLine1} onChange={(event) => setProfileAddressLine1(event.target.value)} maxLength={240} /></label>
+            <label>{t('accountAddressFields.addressLine2')}<TextField value={profileAddressLine2} onChange={(event) => setProfileAddressLine2(event.target.value)} maxLength={240} /></label>
+            <label>{t('accountAddressFields.postalCode')}<TextField value={profileAddressPostalCode} onChange={(event) => setProfileAddressPostalCode(event.target.value)} maxLength={32} /></label>
+            <label>{t('accountAddressFields.city')}<TextField value={profileAddressCity} onChange={(event) => setProfileAddressCity(event.target.value)} maxLength={120} /></label>
+            <label>{t('accountAddressFields.state')}<TextField value={profileAddressState} onChange={(event) => setProfileAddressState(event.target.value)} maxLength={120} /></label>
+            <label>{t('accountAddressFields.country')}<TextField value={profileAddressCountry} onChange={(event) => setProfileAddressCountry(event.target.value)} maxLength={120} /></label>
+          </div></fieldset>
+        </div>
         <div className="account-profile-actions"><Button type="button" onClick={() => setProfileAccount(null)}>{t('common.cancel')}</Button><Button variant="primary" disabled={profileSaving}>{profileSaving ? t('common.saving') : t('accountProfileFields.saveProfile')}</Button></div>
       </form>
     </Modal>

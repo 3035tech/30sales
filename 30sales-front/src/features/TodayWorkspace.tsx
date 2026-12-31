@@ -55,6 +55,7 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
   const [oldestWaitingSince, setOldestWaitingSince] = useState<string | null>(null)
   const [waitingChannel, setWaitingChannel] = useState<ChannelDto | null>(null)
   const [clockNow, setClockNow] = useState(() => Date.now())
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const refreshRevision = useRef(0)
   useEffect(() => { const timer = window.setInterval(() => setClockNow(Date.now()), 30_000); return () => window.clearInterval(timer) }, [])
 
@@ -99,6 +100,7 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
       opportunities: pipelineEnabled ? opportunities ?? previous.opportunities : [],
     }))
     setLoading(false)
+    setLastRefreshedAt(new Date())
   }, [businessLineId, handoffsEnabled, leadsEnabled, pipelineEnabled, tasksEnabled, userId])
 
   useEffect(() => { void refresh() }, [refresh])
@@ -118,6 +120,12 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
   ))
   const dateLabel = (value: string) => formatOperationDateTime(value, i18n.language)
   const greeting = formatOperationDateTime(new Date(), i18n.language, { weekday: 'long', day: 'numeric', month: 'long' })
+  const greetingSummaryParts = hasLoaded && !failed ? [
+    ...(canViewPage('tasks') && availability.overdue && data.overdue.length > 0 ? [t('today.summaryOverdue', { count: data.overdue.length })] : []),
+    ...(canViewPage('leads') && availability.responded && data.responded.length > 0 ? [t('today.summaryResponded', { count: data.responded.length })] : []),
+    ...(canViewPage('handoffs') && availability.handoffs && data.handoffs.length > 0 ? [t('today.summaryHandoffs', { count: data.handoffs.length })] : []),
+  ] : []
+  const lastRefreshedLabel = lastRefreshedAt ? formatOperationDateTime(lastRefreshedAt, i18n.language, { timeStyle: 'short' }) : null
   const totalDueCount = data.overdue.length + data.dueToday.length
   const shownDueCount = Math.min(data.overdue.length, 3) + Math.min(data.dueToday.length, 3)
   const showMetric = (available: boolean, value: number) => loading && !hasLoaded || failed || !available ? '—' : value
@@ -154,19 +162,21 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
   const queueIsUnavailable = (canViewPage('handoffs') && !availability.handoffs) || (canViewPage('leads') && (!availability.responded || !availability.unassignedResponded)) || (canViewPage('pipeline') && !availability.opportunities)
 
   return <section className="today-page">
-    <header className="today-heading"><div><p className="eyebrow">{t('today.eyebrow')}</p><h2>{t('today.title')}</h2><p className="muted">{greeting} · {t('today.description')}</p></div><Button className={`refresh${loading && hasLoaded ? ' is-refreshing' : ''}`} aria-busy={loading && hasLoaded ? 'true' : undefined} onClick={() => void refresh()} aria-label={t('today.refresh')}><RefreshCw size={16} /></Button></header>
+    <header className="today-heading">
+      <div>
+        <p className="eyebrow">{t('today.eyebrow')}</p>
+        <h2>{t('today.title')}</h2>
+        <p className="muted">{greeting}{greetingSummaryParts.length > 0 ? ` · ${greetingSummaryParts.join(' · ')}` : ` · ${t('today.description')}`}</p>
+      </div>
+      <div className="today-heading-actions">
+        {lastRefreshedLabel && <span className="today-last-refreshed" aria-live="polite">{t('today.updatedAt', { time: lastRefreshedLabel })}</span>}
+        <Button className={`refresh${loading && hasLoaded ? ' is-refreshing' : ''}`} aria-busy={loading && hasLoaded ? 'true' : undefined} onClick={() => void refresh()} aria-label={t('today.refresh')}><RefreshCw size={16} /></Button>
+      </div>
+    </header>
     {failed && <WorkspaceState kind="error" compact message={t('today.loadFailed')} />}
     {partial && <WorkspaceState kind="partial" compact message={t('today.partial')} />}
     {loading && hasLoaded && <WorkspaceState kind="stale" compact message={t('table.refreshingResults')} detail={t('table.showingPreviousResults')} />}
-    {canViewPage('reports') && <section className="today-activity" aria-labelledby="today-activity-title">
-      <header><div><Target size={18} /><div><h3 id="today-activity-title">{t('dailyActivity.title')}</h3><p>{t('dailyActivity.subtitle')}</p></div></div></header>
-      {activityLoading && !activity ? <div className="today-activity-list today-act-skeleton" aria-hidden="true"><article><div className="today-activity-channel"><span className="skeleton today-act-sk-name" /><span className="skeleton today-act-sk-phone" /></div><div className="today-activity-metrics">{Array.from({ length: 5 }, (_, i) => <div key={i} className="today-activity-metric"><span className="skeleton today-act-sk-label" /><span className="skeleton today-act-sk-value" style={{ width: `${[55, 45, 50, 60, 50][i]}%` }} /></div>)}</div></article></div> : activityFailed ? <WorkspaceState kind="error" compact message={t('dailyActivity.loadFailed')} /> : activity && activity.points.length ? <div className="today-activity-list">{activity.points.map((point) => <article key={point.channelId}>
-        <div className="today-activity-channel"><strong>{point.channelName}</strong><span>{point.phoneNumber}</span></div>
-        <div className="today-activity-metrics"><TodayActivityMetric label={t('dailyActivity.newConversationsToday')} value={point.newConversationsToday} goal={null} showGoalHint={false} emphasis /><TodayActivityMetric label={t('dailyActivity.messagesExchangedToday')} value={point.messagesExchangedToday} goal={null} showGoalHint={false} /><TodayActivityMetric label={t('dailyActivity.outboundAudioToday')} value={point.outboundAudioDurationMsToday} valueLabel={`${new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(point.outboundAudioDurationMsToday / 60000)} ${t('dailyActivity.minutes')}`} hint={point.outboundAudioCountToday === 0 ? t('dailyActivity.noAudioSent') : t('dailyActivity.audioCoverage', { known: point.outboundAudioDurationCountToday, total: point.outboundAudioCountToday })} goal={null} showGoalHint={false} /><TodayActivityMetric label={t('dailyActivity.contactsToday')} value={point.contactsToday} goal={point.dailyContactGoal} /><TodayActivityMetric label={t('dailyActivity.contactsThisMonth')} value={point.contactsThisMonth} goal={point.monthlyContactGoal} tone="monthly" /></div>
-      </article>)}</div> : <WorkspaceState kind="empty" compact message={t('dailyActivity.unassigned')} detail={t('dailyActivity.unassignedHint')} />}
-      {activity?.points.length ? <p className="today-activity-definition">{t('dailyActivity.contactsTodayHint')}</p> : null}
-    </section>}
-    {metrics.length > 0 && <div className="today-metrics">{metrics.map((metric) => <Button key={metric.key} onClick={() => metric.key === 'waitingForMyReply' ? navigate('inbox', { queue: 'awaitingMine' }) : navigate(metric.page)} className={`today-metric${metric.className}`}><span>{metric.label}</span><strong>{showMetric(metric.available, metric.value)}</strong><small>{metric.available ? metric.key === 'handoffs' ? t('today.waitingCloser') : metric.key === 'responded' ? t('today.awaitQualification') : metric.key === 'unassigned' ? t('leadAssignment.distribute') : metric.key === 'opportunities' ? t('today.riskRule') : metric.key === 'waitingForMyReply' ? oldestWaitingLabel ? t('today.oldestWaitingReply', { duration: oldestWaitingLabel }) : t('today.openWaitingReplies') : metricDescription(metric.available, metric.value) : t('today.metricsUnavailable')}</small></Button>)}</div>}
+    {metrics.length > 0 && <div className="today-metrics">{metrics.map((metric) => <Button key={metric.key} onClick={() => metric.key === 'waitingForMyReply' ? navigate('inbox', { queue: 'awaitingMine' }) : navigate(metric.page)} className={`today-metric${metric.className}`}><span>{metric.label}</span><ArrowRight size={12} className="today-metric-arrow" aria-hidden="true" /><strong>{showMetric(metric.available, metric.value)}</strong><small>{metric.available ? metric.key === 'handoffs' ? t('today.waitingCloser') : metric.key === 'responded' ? t('today.awaitQualification') : metric.key === 'unassigned' ? t('leadAssignment.distribute') : metric.key === 'opportunities' ? t('today.riskRule') : metric.key === 'waitingForMyReply' ? oldestWaitingLabel ? t('today.oldestWaitingReply', { duration: oldestWaitingLabel }) : t('today.openWaitingReplies') : metricDescription(metric.available, metric.value) : t('today.metricsUnavailable')}</small></Button>)}</div>}
     {metrics.length === 0 && !reportsEnabled && canViewPage('channels') && <section className="today-panel today-role-landing"><header><div><span className="today-icon blue"><UserRoundCheck size={16} /></span><h3>{t('common.channelsNav')}</h3></div><Button onClick={() => navigate('channels')}>{t('common.channelsNav')}<ArrowRight size={14} /></Button></header><p className="muted">{t('today.description')}</p></section>}
     <div className="today-columns">
       {canViewPage('tasks') && <section className="today-panel"><header><div><span className="today-icon red"><Clock3 size={16} /></span><h3>{t('today.attentionNow')}</h3></div><Button onClick={() => navigate('tasks')}>{t('today.openQueue')}{availability.overdue && availability.dueToday && totalDueCount > shownDueCount && <span className="today-queue-count">{totalDueCount}</span>}<ArrowRight size={14} /></Button></header>
@@ -180,5 +190,13 @@ export function TodayWorkspace({ navigate, userId, allowedPages }: { navigate: N
       </section>}
     </div>
     {canViewPage('pipeline') && <p className="today-footnote">{availability.opportunities ? t('today.scopeNote', { count: data.opportunities.length }) : t('today.metricsUnavailable')}</p>}
+    {canViewPage('reports') && <section className="today-activity" aria-labelledby="today-activity-title">
+      <header><div><Target size={18} /><div><h3 id="today-activity-title">{t('dailyActivity.title')}</h3><p>{t('dailyActivity.subtitle')}</p></div></div></header>
+      {activityLoading && !activity ? <div className="today-activity-list today-act-skeleton" aria-hidden="true"><article><div className="today-activity-channel"><span className="skeleton today-act-sk-name" /><span className="skeleton today-act-sk-phone" /></div><div className="today-activity-metrics">{Array.from({ length: 5 }, (_, i) => <div key={i} className="today-activity-metric"><span className="skeleton today-act-sk-label" /><span className="skeleton today-act-sk-value" style={{ width: `${[55, 45, 50, 60, 50][i]}%` }} /></div>)}</div></article></div> : activityFailed ? <WorkspaceState kind="error" compact message={t('dailyActivity.loadFailed')} /> : activity && activity.points.length ? <div className="today-activity-list">{activity.points.map((point) => <article key={point.channelId}>
+        <div className="today-activity-channel"><strong>{point.channelName}</strong><span>{point.phoneNumber}</span></div>
+        <div className="today-activity-metrics"><TodayActivityMetric label={t('dailyActivity.newConversationsToday')} value={point.newConversationsToday} goal={null} showGoalHint={false} emphasis /><TodayActivityMetric label={t('dailyActivity.messagesExchangedToday')} value={point.messagesExchangedToday} goal={null} showGoalHint={false} /><TodayActivityMetric label={t('dailyActivity.outboundAudioToday')} value={point.outboundAudioDurationMsToday} valueLabel={`${new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(point.outboundAudioDurationMsToday / 60000)} ${t('dailyActivity.minutes')}`} hint={point.outboundAudioCountToday === 0 ? t('dailyActivity.noAudioSent') : t('dailyActivity.audioCoverage', { known: point.outboundAudioDurationCountToday, total: point.outboundAudioCountToday })} goal={null} showGoalHint={false} /><TodayActivityMetric label={t('dailyActivity.contactsToday')} value={point.contactsToday} goal={point.dailyContactGoal} /><TodayActivityMetric label={t('dailyActivity.contactsThisMonth')} value={point.contactsThisMonth} goal={point.monthlyContactGoal} tone="monthly" /></div>
+      </article>)}</div> : <WorkspaceState kind="empty" compact message={t('dailyActivity.unassigned')} detail={t('dailyActivity.unassignedHint')} />}
+      {activity?.points.length ? <p className="today-activity-definition">{t('dailyActivity.contactsTodayHint')}</p> : null}
+    </section>}
   </section>
 }

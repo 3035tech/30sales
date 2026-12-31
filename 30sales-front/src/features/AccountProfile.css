@@ -1,6 +1,12 @@
 .account-row-actions{display:flex;align-items:center;gap:8px;min-width:220px}
 .account-name-primary{display:grid;gap:3px;min-width:0}
 .account-name-primary>small{display:flex;flex-wrap:wrap;gap:8px;color:#64748b;font-size:var(--font-size-xs)}
+.account-profile-tabs{display:flex;gap:4px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid #e2e8f0}
+.account-profile-tabs button{padding:7px 14px;border:1px solid transparent;border-radius:7px;background:transparent;color:#64748b;font:600 var(--font-size-sm) var(--brand-ui-font);cursor:pointer}
+.account-profile-tabs button:hover{background:#f1f5f9;color:#334155}
+.account-profile-tabs button.is-active{border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}
+.account-profile-tabs button:focus-visible{outline:2px solid #2563eb;outline-offset:2px;border-radius:7px}
+.account-profile-form [role="tabpanel"]{display:grid;gap:16px}
 .account-profile-form{display:grid;gap:16px}
 .account-profile-modal{width:min(640px,calc(100vw - 32px))}
 .account-profile-context{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid #dbe7f5;border-radius:10px;background:#f5f8fd;color:#475569}

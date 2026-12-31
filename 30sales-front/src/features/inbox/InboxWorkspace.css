@@ -99,7 +99,7 @@
 .inbox-message-actions details button,.inbox-emoji-picker button { display:grid; place-items:center; width:34px; height:34px; border:0; border-radius:7px; background:transparent; font-size:20px; cursor:pointer; }
 .inbox-message-actions details button:hover,.inbox-emoji-picker button:hover { background:#eef2f7; }
 .inbox-message-actions button:disabled,.inbox-emoji-picker button:disabled { opacity:.5; cursor:wait; }
-.inbox-reply-target { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-left:3px solid var(--primary,#245b9a); border-radius:6px; background:#eef5ff; color:var(--inbox-body-text); }
+.inbox-reply-target { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-left:3px solid var(--primary,#245b9a); border-radius:6px; background:var(--inbox-outbound-bg); color:var(--inbox-body-text); }
 .inbox-reply-target>span { display:grid; gap:2px; min-width:0; max-width:calc(100% - 40px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .inbox-emoji-picker { display:flex; gap:2px; }
 .inbox-message .inbox-group-author { display:block; margin-bottom:4px; color: var(--color-primary, #245a9a); font-weight: 700; }
@@ -429,6 +429,7 @@
 .inbox-message.outbound .inbox-message-reaction-menu { right:auto; left:-42px; }
 .inbox-message.outbound .inbox-message-action-menu { right:-42px; left:auto; }
 .inbox-message:hover .inbox-message-actions details,.inbox-message:focus-within .inbox-message-actions details,.inbox-message-actions details[open] { opacity:1; transform:translateY(-50%) scale(1); }
+@media (hover: none) { .inbox-message-actions details { opacity:1; transform:translateY(-50%) scale(1); } }
 .inbox-message:has(.inbox-message-reaction-menu[open]) { z-index:6; }
 .inbox-message:has(.inbox-message-action-menu[open]) { z-index:6; }
 .inbox-message-actions>button,.inbox-message-actions summary { min-width:32px; min-height:32px; justify-content:center; padding:5px; border:0; background:transparent; }
@@ -926,4 +927,6 @@
 .inbox-message.outbound.inbox-message--skeleton { background: transparent; }
 .inbox-skeleton-bubble { display: block; height: 44px; border-radius: 14px; }
 .inbox-conversation--skeleton .inbox-skeleton-name,.inbox-conversation--skeleton .inbox-skeleton-line{background:#e2e8f0;animation:skeleton-pulse 1.6s ease-in-out infinite}
+.inbox-typing-dots{display:inline-flex;align-items:center;gap:3px;vertical-align:middle;margin-right:4px}.inbox-typing-dots i{display:block;width:5px;height:5px;border-radius:50%;background:currentColor;animation:inbox-typing-dot 1.4s ease-in-out infinite;opacity:.6}.inbox-typing-dots i:nth-child(2){animation-delay:.2s}.inbox-typing-dots i:nth-child(3){animation-delay:.4s}.inbox-typing-dots--lg i{width:7px;height:7px}@keyframes inbox-typing-dot{0%,80%,100%{transform:scale(.9);opacity:.5}40%{transform:scale(1.2);opacity:.9}}@media(prefers-reduced-motion:reduce){.inbox-typing-dots i{animation:none;opacity:.8}}
+.inbox-typing-indicator{display:inline-flex;align-items:center;padding:10px 14px;margin:2px 14px 6px;border-radius:12px 12px 12px 4px;background:#f1f5f9}.inbox-typing-indicator .inbox-typing-dots{margin-right:0}.inbox-typing-indicator .inbox-typing-dots i{background:#94a3b8}
 .inbx-sk-search{pointer-events:none}.inbx-sk-option{display:block;height:36px;border-radius:7px}

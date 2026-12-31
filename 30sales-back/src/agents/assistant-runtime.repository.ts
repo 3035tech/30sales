@@ -581,8 +581,15 @@ export class AssistantRuntimeRepository {
       }
       const closerMonitor = input.result.closerMonitor;
       const monitorReason = closerMonitor?.reason ?? null;
+      const handoffAlertReason = input.result.intent === 'meeting_request'
+        ? 'Lead requested or accepted a meeting or demonstration.'
+        : 'Lead requested a proposal.';
+      const closerAlertReason = requestsCloser ? handoffAlertReason : monitorReason;
       const isMonitorableIntent = ['qualification', 'information_request', 'meeting_request', 'proposal_request'].includes(input.result.intent);
-      if (closerMonitor?.notify && monitorReason && input.result.shouldReply && isMonitorableIntent && !requestsHuman && (!requestsCloser || !closerGroupAlertQueued)
+      const shouldQueueCloserMonitor = requestsCloser
+        ? !closerGroupAlertQueued
+        : closerMonitor?.notify === true;
+      if (shouldQueueCloserMonitor && closerAlertReason && input.result.shouldReply && isMonitorableIntent && !requestsHuman
         && conversation.organizationId === CLOSER_WHATSAPP_ALERT_ORGANIZATION_ID && conversation.personId && conversation.automationMode === 'assistant'
         && !conversation.ownerUserId && channel.businessLineId) {
         const [queuedAlert] = await transaction.insert(outboxEvents).values({
@@ -591,7 +598,7 @@ export class AssistantRuntimeRepository {
           aggregateType: 'conversation',
           aggregateId: conversation.id,
           idempotencyKey: `${CLOSER_WHATSAPP_ALERT_IDEMPOTENCY_PREFIX}monitor:${conversation.id}`,
-          payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, summary: input.result.summary, reason: monitorReason, nextStep: input.result.nextStep },
+          payload: { kind: 'monitor', organizationId: conversation.organizationId, conversationId: conversation.id, summary: input.result.summary, reason: closerAlertReason, nextStep: input.result.nextStep },
           availableAt: occurredAt,
         }).onConflictDoNothing({ target: [outboxEvents.organizationId, outboxEvents.idempotencyKey] }).returning({ id: outboxEvents.id });
         if (queuedAlert) {

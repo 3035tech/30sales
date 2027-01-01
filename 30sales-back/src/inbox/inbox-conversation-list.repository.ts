@@ -245,4 +245,19 @@ export class InboxConversationListRepository {
       .innerJoin(authUser, eq(authUser.id, authMember.userId)).where(and(eq(authMember.organizationId, organizationId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') && ARRAY[${conversationAssigneeRoleValues}]::text[]`)).orderBy(asc(authUser.name));
     return rows.map((row) => new ConversationAssigneeDto(row.id, row.name, row.role));
   }
+
+  async listFollowUpAssignees(organizationId: string, conversationId: string, userId: string, isPlatformOrganizationContext = false): Promise<ConversationAssigneeDto[] | null> {
+    if (!await this.accessRepo.canAccessConversationLine(organizationId, conversationId, userId, isPlatformOrganizationContext)) return null;
+    const [conversation] = await database.select({ businessLineId: messagingChannels.businessLineId }).from(conversations)
+      .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+      .innerJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
+      .where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, organizationId), eq(businessLines.status, BUSINESS_LINE_STATUS.active))).limit(1);
+    if (!conversation?.businessLineId) return null;
+    const rows = await database.selectDistinct({ id: authUser.id, name: authUser.name, role: authMember.role }).from(authMember)
+      .innerJoin(authUser, eq(authUser.id, authMember.userId))
+      .leftJoin(businessLineMembers, and(eq(businessLineMembers.memberId, authMember.id), eq(businessLineMembers.organizationId, authMember.organizationId), eq(businessLineMembers.businessLineId, conversation.businessLineId)))
+      .where(and(eq(authMember.organizationId, organizationId), sql`(string_to_array(replace(${authMember.role}, ' ', ''), ',') && ARRAY[${conversationAssigneeRoleValues}]::text[])`, sql`(${businessLineMembers.memberId} is not null or string_to_array(replace(${authMember.role}, ' ', ''), ',') && ARRAY['owner','admin','manager']::text[])`))
+      .orderBy(asc(authUser.name));
+    return rows.map((row) => new ConversationAssigneeDto(row.id, row.name, row.role));
+  }
 }

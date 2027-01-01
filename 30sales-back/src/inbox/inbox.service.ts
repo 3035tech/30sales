@@ -246,6 +246,12 @@ export class InboxService {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     return this.repository.listAssignees(context.organizationId);
   }
+  async followUpAssignees(request: ApiRequestDto, conversationId: string) {
+    const context = await this.tenantAccess.require(request, 'read', 'inbox');
+    const assignees = await this.repository.listFollowUpAssignees(context.organizationId, conversationId, context.userId, context.isPlatformOrganizationContext);
+    if (!assignees) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization or has no active business line.' });
+    return assignees;
+  }
   async messages(request: ApiRequestDto, conversationId: string, query: { limit: number; offset: number; search: string }): Promise<MessageRecordDto[]> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     const records = await this.messageRepo.listMessages(new ConversationMessagesQueryDto(context.organizationId, conversationId, context.userId, query.limit, query.offset, query.search, context.isPlatformOrganizationContext));
@@ -439,6 +445,7 @@ export class InboxService {
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'lead_unavailable') throw new NotFoundException({ code: 'LEAD_NOT_FOUND', message: 'Link this conversation to a lead before scheduling a follow-up.' });
     if (result === 'lead_selection_required') throw new ConflictException({ code: 'LEAD_SELECTION_REQUIRED', message: 'This contact is linked to multiple leads. Resolve the correct lead before scheduling a follow-up.' });
+    if (result === 'assignee_unavailable') throw new ConflictException({ code: 'FOLLOW_UP_ASSIGNEE_UNAVAILABLE', message: 'Choose an active user assigned to this business line.' });
     return result;
   }
   async sendMessage(request: ApiRequestDto, conversationId: string, input: SendConversationMessageDto): Promise<MessageRecordDto> {

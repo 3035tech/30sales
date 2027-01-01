@@ -43,7 +43,7 @@ export const createConversationOpportunitySchema = z.object({ requestKey: z.stri
   if (new Date(input.nextActionAt).getTime() <= Date.now()) context.addIssue({ code: 'custom', path: ['nextActionAt'], message: 'Choose a future date and time for the follow-up task.' });
 });
 export type CreateConversationOpportunityInputDto = z.infer<typeof createConversationOpportunitySchema>;
-export const createConversationFollowUpSchema = z.object({ requestKey: z.string().uuid(), title: z.string().trim().min(2).max(240), dueAt: z.string().datetime({ offset: true }), conversationSummary: z.string().trim().max(8000).optional() }).strict().superRefine((input, context) => {
+export const createConversationFollowUpSchema = z.object({ requestKey: z.string().uuid(), title: z.string().trim().min(2).max(240), dueAt: z.string().datetime({ offset: true }), assignedToUserId: z.string().uuid().optional(), conversationSummary: z.string().trim().max(8000).optional() }).strict().superRefine((input, context) => {
   if (new Date(input.dueAt).getTime() <= Date.now()) context.addIssue({ code: 'custom', path: ['dueAt'], message: 'Choose a future date and time for the follow-up task.' });
 });
 export type CreateConversationFollowUpInputDto = z.infer<typeof createConversationFollowUpSchema>;

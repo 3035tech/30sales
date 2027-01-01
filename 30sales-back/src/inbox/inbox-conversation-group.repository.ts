@@ -15,6 +15,8 @@ import { selectAssistantReplyProfileId } from '../agents/assistant-profile-routi
 import { ASSISTANT_REPLY_CONTEXT } from '../agents/agents.constants';
 import { isBrazilianLandline, normalizeBrazilianPhone } from './phone-utils';
 import { isNull } from 'drizzle-orm';
+import { conversationAssigneeRoleValues } from './inbox.repository.helpers';
+import { ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
 
 @Injectable()
 export class InboxConversationGroupRepository {
@@ -155,10 +157,11 @@ export class InboxConversationGroupRepository {
     });
   }
 
-  async createConversationFollowUp(input: ConversationFollowUpCreateDto): Promise<{ taskId: string; leadId: string; created: boolean } | 'not_found' | 'lead_unavailable' | 'lead_selection_required'> {
+  async createConversationFollowUp(input: ConversationFollowUpCreateDto): Promise<{ taskId: string; leadId: string; created: boolean } | 'not_found' | 'lead_unavailable' | 'lead_selection_required' | 'assignee_unavailable'> {
     return database.transaction(async (transaction) => {
-      const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, leadId: conversations.leadId, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status })
+      const [conversation] = await transaction.select({ id: conversations.id, personId: conversations.personId, personName: people.name, personPhone: people.phone, accountId: conversations.accountId, leadId: conversations.leadId, businessLineId: messagingChannels.businessLineId, lineStatus: businessLines.status })
         .from(conversations).innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+        .leftJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
         .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
         .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update', { of: conversations }).limit(1);
       if (!conversation || !await this.accessRepo.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.actorUserId, input.isPlatformOrganizationContext)) return 'not_found';
@@ -171,6 +174,7 @@ export class InboxConversationGroupRepository {
         if (existingTask) return { taskId: previousRequest.entityId, leadId: existingTask.leadId, created: false };
       }
       let lead: { id: string; assignedToUserId: string | null } | undefined;
+      let leadCreated = false;
       if (conversation.leadId) {
         const [pinnedLead] = await transaction.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
           .where(and(eq(leads.id, conversation.leadId), eq(leads.organizationId, input.organizationId))).for('update').limit(1);
@@ -182,15 +186,54 @@ export class InboxConversationGroupRepository {
         const contactLink = exists(transaction.select({ id: leadContacts.id }).from(leadContacts).where(and(eq(leadContacts.organizationId, input.organizationId), eq(leadContacts.leadId, leads.id), eq(leadContacts.personId, personId))));
         const matchingLeads = await transaction.select({ id: leads.id, assignedToUserId: leads.assignedToUserId }).from(leads)
           .where(and(eq(leads.organizationId, input.organizationId), eq(leads.businessLineId, conversation.businessLineId), or(eq(leads.personId, personId), contactLink))).for('update').limit(2);
-        if (matchingLeads.length === 0) return 'lead_unavailable';
         if (matchingLeads.length > 1) return 'lead_selection_required';
         lead = matchingLeads[0];
       }
+      if (!lead && conversation.personId) {
+        const accountName = `Empresa a identificar · ${conversation.personName?.trim() || conversation.personPhone || conversation.id.slice(0, 8)}`;
+        let account: { id: string } | undefined;
+        if (conversation.accountId) {
+          [account] = await transaction.select({ id: accounts.id }).from(accounts)
+            .where(and(eq(accounts.id, conversation.accountId), eq(accounts.organizationId, input.organizationId))).limit(1);
+        }
+        if (!account) {
+          [account] = await transaction.insert(accounts).values({ organizationId: input.organizationId, name: accountName }).returning({ id: accounts.id });
+        }
+        if (!account) return 'lead_unavailable';
+        const [createdLead] = await transaction.insert(leads).values({
+          organizationId: input.organizationId,
+          businessLineId: conversation.businessLineId,
+          accountId: account.id,
+          personId: conversation.personId,
+          createdByUserId: input.actorUserId,
+          assignedToUserId: input.actorUserId,
+          source: 'whatsapp',
+          status: 'new',
+        }).returning({ id: leads.id });
+        if (!createdLead) return 'lead_unavailable';
+        await transaction.insert(leadContacts).values({ organizationId: input.organizationId, leadId: createdLead.id, personId: conversation.personId, isPrimary: true, createdByUserId: input.actorUserId });
+        await transaction.insert(accountPeople).values({ organizationId: input.organizationId, accountId: account.id, personId: conversation.personId, createdByUserId: input.actorUserId }).onConflictDoNothing();
+        await transaction.insert(leadStatusHistory).values({ organizationId: input.organizationId, leadId: createdLead.id, fromStatus: null, toStatus: 'new', changedByUserId: input.actorUserId });
+        await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'lead.created', entityType: 'lead', entityId: createdLead.id, correlationId: input.correlationId, afterState: { status: 'new', source: 'whatsapp', createdFromConversation: conversation.id, companyIdentified: false } });
+        await transaction.update(conversations).set({ accountId: account.id, leadId: createdLead.id, updatedAt: new Date() })
+          .where(and(eq(conversations.id, conversation.id), eq(conversations.organizationId, input.organizationId)));
+        lead = { id: createdLead.id, assignedToUserId: input.actorUserId };
+        leadCreated = true;
+      }
+      if (!lead) return 'lead_unavailable';
+      const assigneeUserId = input.input.assignedToUserId ?? input.actorUserId;
+      if (input.input.assignedToUserId) {
+        const managementRoleValues = sql.join(ORGANIZATION_MANAGEMENT_ROLES.map((role) => sql`${role}`), sql`, `);
+        const [eligibleAssignee] = await transaction.select({ id: authMember.userId }).from(authMember)
+          .leftJoin(businessLineMembers, and(eq(businessLineMembers.memberId, authMember.id), eq(businessLineMembers.organizationId, authMember.organizationId), eq(businessLineMembers.businessLineId, conversation.businessLineId)))
+          .where(and(eq(authMember.organizationId, input.organizationId), eq(authMember.userId, assigneeUserId), sql`string_to_array(replace(${authMember.role}, ' ', ''), ',') && ARRAY[${conversationAssigneeRoleValues}]::text[]`, sql`(${businessLineMembers.memberId} is not null or string_to_array(replace(${authMember.role}, ' ', ''), ',') && ARRAY[${managementRoleValues}]::text[])`)).limit(1);
+        if (!eligibleAssignee) return 'assignee_unavailable';
+      }
       const dueAt = new Date(input.input.dueAt);
       const now = new Date();
-      const [task] = await transaction.insert(tasks).values({ organizationId: input.organizationId, leadId: lead.id, sourceConversationId: conversation.id, conversationSummary: input.input.conversationSummary?.trim() || null, type: 'follow_up', createdByUserId: input.actorUserId, assignedToUserId: lead.assignedToUserId ?? input.actorUserId, title: input.input.title, dueAt }).returning({ id: tasks.id });
+      const [task] = await transaction.insert(tasks).values({ organizationId: input.organizationId, leadId: lead.id, sourceConversationId: conversation.id, conversationSummary: input.input.conversationSummary?.trim() || null, type: 'follow_up', createdByUserId: input.actorUserId, assignedToUserId: assigneeUserId, title: input.input.title, dueAt }).returning({ id: tasks.id });
       await transaction.update(leads).set({ nextActionAt: sql`least(coalesce(${leads.nextActionAt}, ${dueAt}), ${dueAt})`, updatedAt: now }).where(and(eq(leads.id, lead.id), eq(leads.organizationId, input.organizationId)));
-      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'task.created', entityType: 'task', entityId: task.id, correlationId: input.correlationId, afterState: { leadId: lead.id, conversationId: conversation.id, requestKey: input.input.requestKey, source: 'inbox_follow_up', dueAt: dueAt.toISOString() } });
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.actorUserId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'task.created', entityType: 'task', entityId: task.id, correlationId: input.correlationId, afterState: { leadId: lead.id, conversationId: conversation.id, requestKey: input.input.requestKey, source: 'inbox_follow_up', dueAt: dueAt.toISOString(), assignedToUserId: assigneeUserId, leadCreated } });
       await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: conversation.id, occurredAt: now.toISOString() })})`);
       return { taskId: task.id, leadId: lead.id, created: true };
     });

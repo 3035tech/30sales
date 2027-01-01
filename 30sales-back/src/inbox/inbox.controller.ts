@@ -44,6 +44,8 @@ export class InboxController {
   deleteReplySnippet(@ApiRequest() request: ApiRequestDto, @Param('snippetId', new ZodValidationPipe(z.string().uuid())) snippetId: string): Promise<InboxReplySnippetDeletedDto> { return this.inboxService.deleteReplySnippet(request, snippetId); }
   @Get('assignees')
   assignees(@ApiRequest() request: ApiRequestDto) { return this.inboxService.assignees(request); }
+  @Get(':id/follow-up-assignees')
+  followUpAssignees(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string) { return this.inboxService.followUpAssignees(request, conversationId); }
   @Get('tags')
   tags(@ApiRequest() request: ApiRequestDto) { return this.inboxService.tags(request); }
   @Get('link-preview')

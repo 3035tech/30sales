@@ -315,6 +315,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [followUpRequestKey, setFollowUpRequestKey] = useState('')
   const [followUpTitle, setFollowUpTitle] = useState('')
   const [followUpDueAt, setFollowUpDueAt] = useState('')
+  const [followUpAssigneeId, setFollowUpAssigneeId] = useState('')
+  const [followUpAssignees, setFollowUpAssignees] = useState<Array<{ id: string; name: string; role: string }>>([])
+  const [followUpAssigneesLoading, setFollowUpAssigneesLoading] = useState(false)
+  const [followUpAssigneesFailed, setFollowUpAssigneesFailed] = useState(false)
+  const followUpAssigneesRequestRef = useRef(0)
   const [followUpSummary, setFollowUpSummary] = useState('')
   const [followUpSummaryLoading, setFollowUpSummaryLoading] = useState(false)
   const [followUpSummaryError, setFollowUpSummaryError] = useState<'owner_required' | 'generic' | ''>('')
@@ -869,8 +874,10 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   }
   const openFollowUp = () => {
     if (!selected) return
+    const requestId = ++followUpAssigneesRequestRef.current
     setFollowUpRequestKey(crypto.randomUUID())
-    setFollowUpTitle(t('inbox.followUp.defaultTitle')); setFollowUpDueAt(''); setFollowUpSummary(''); setFollowUpSummaryError(''); setFollowUpError(''); setFollowUpOpen(true)
+    setFollowUpTitle(t('inbox.followUp.defaultTitle')); setFollowUpDueAt(''); setFollowUpAssigneeId(currentUserId); setFollowUpAssignees([]); setFollowUpAssigneesLoading(true); setFollowUpAssigneesFailed(false); setFollowUpSummary(''); setFollowUpSummaryError(''); setFollowUpError(''); setFollowUpOpen(true)
+    void api.inbox.followUpAssignees(selected.id).then((result) => { if (requestId === followUpAssigneesRequestRef.current) setFollowUpAssignees(result) }).catch(() => { if (requestId === followUpAssigneesRequestRef.current) setFollowUpAssigneesFailed(true) }).finally(() => { if (requestId === followUpAssigneesRequestRef.current) setFollowUpAssigneesLoading(false) })
   }
   useEffect(() => {
     if ((!reconcileOpen && !opportunityOpen) || leadSearch.trim().length < 2) { setLeadOptions([]); setLeadSearchLoading(false); setLeadSearchFailed(false); return }
@@ -916,11 +923,11 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     if (!selected || !followUpTitle.trim() || !followUpDueAt) return
     setFollowUpSaving(true); setFollowUpError('')
     try {
-      await api.inbox.createFollowUp(selected.id, { requestKey: followUpRequestKey || crypto.randomUUID(), title: followUpTitle.trim(), dueAt: instantFromOperationDateTimeInput(followUpDueAt), ...(followUpSummary.trim() ? { conversationSummary: followUpSummary.trim() } : {}) })
+      await api.inbox.createFollowUp(selected.id, { requestKey: followUpRequestKey || crypto.randomUUID(), title: followUpTitle.trim(), dueAt: instantFromOperationDateTimeInput(followUpDueAt), ...(followUpAssigneeId ? { assignedToUserId: followUpAssigneeId } : {}), ...(followUpSummary.trim() ? { conversationSummary: followUpSummary.trim() } : {}) })
       setFollowUpOpen(false)
       await refresh()
     } catch (error) {
-      setFollowUpError(error instanceof ApiError && error.code === 'LEAD_NOT_FOUND' ? t('inbox.followUp.leadMissing') : error instanceof ApiError && error.code === 'LEAD_SELECTION_REQUIRED' ? t('inbox.followUp.multipleLeads') : t('inbox.followUp.failed'))
+      setFollowUpError(error instanceof ApiError && error.code === 'LEAD_NOT_FOUND' ? t('inbox.followUp.leadMissing') : error instanceof ApiError && error.code === 'LEAD_SELECTION_REQUIRED' ? t('inbox.followUp.multipleLeads') : error instanceof ApiError && error.code === 'FOLLOW_UP_ASSIGNEE_UNAVAILABLE' ? t('inbox.followUp.assigneeUnavailable') : t('inbox.followUp.failed'))
     } finally { setFollowUpSaving(false) }
   }
   const saveContactReconciliation = async (event: React.FormEvent) => {
@@ -1194,13 +1201,15 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
         <Button type="submit" disabled={opportunitySaving || (!reconcileLeadId && !selected?.personName) || opportunitySummary.trim().length < 10 || opportunityNextAction.trim().length < 3 || !opportunityDueAt}>{opportunitySaving ? t('common.saving') : t('inbox.opportunityCreation.save')}</Button>
       </form>
     </Modal>
-    <Modal open={followUpOpen} onOpenChange={(open) => { if (!followUpSaving) setFollowUpOpen(open) }} title={t('inbox.followUp.title')} description={t('inbox.followUp.description')} closeLabel={t('common.close')} className="inbox-follow-up-modal">
+    <Modal open={followUpOpen} onOpenChange={(open) => { if (!followUpSaving) { if (!open) followUpAssigneesRequestRef.current += 1; setFollowUpOpen(open) } }} title={t('inbox.followUp.title')} description={t('inbox.followUp.description')} closeLabel={t('common.close')} className="inbox-follow-up-modal">
       <form className="inbox-contact-reconcile-form inbox-follow-up-form" onSubmit={(event) => void saveFollowUp(event)}>
         <p className="inbox-follow-up-note"><MessageSquareText size={17} aria-hidden="true" /><span>{t('inbox.followUp.noOpportunity')}</span></p>
         <div className="inbox-follow-up-fields">
-          <label>{t('inbox.followUp.actionLabel')}<TextField value={followUpTitle} onChange={(event) => setFollowUpTitle(event.target.value)} minLength={2} maxLength={240} required /></label>
-          <label>{t('inbox.followUp.dueAt')}<CalendarField mode="datetime-local" value={followUpDueAt} onValueChange={setFollowUpDueAt} required /></label>
+          <FormField label={t('inbox.followUp.actionLabel')} required><TextField value={followUpTitle} onChange={(event) => setFollowUpTitle(event.target.value)} minLength={2} maxLength={240} required /></FormField>
+          <FormField label={t('inbox.followUp.dueAt')} required><CalendarField mode="datetime-local" value={followUpDueAt} onValueChange={setFollowUpDueAt} required /></FormField>
+          <FormField label={t('inbox.followUp.assignee')} hint={t(followUpAssigneesLoading ? 'inbox.followUp.loadingAssignees' : 'inbox.followUp.assigneeHint')}><SelectField value={followUpAssigneeId} onChange={(event) => setFollowUpAssigneeId(event.target.value)} disabled={followUpAssigneesLoading || followUpSaving} aria-busy={followUpAssigneesLoading}><option value={currentUserId}>{followUpAssignees.find((assignee) => assignee.id === currentUserId)?.name ?? t('inbox.followUp.currentUser')}</option>{followUpAssignees.filter((assignee) => assignee.id !== currentUserId).map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name}</option>)}</SelectField></FormField>
         </div>
+        {followUpAssigneesFailed && <WorkspaceState kind="error" compact message={t('inbox.followUp.assigneesLoadFailed')} />}
         <section className="inbox-follow-up-summary" aria-label={t('inbox.followUp.summaryLabel')}>
           <div className="inbox-follow-up-summary-heading"><div><strong>{t('inbox.followUp.summaryLabel')}</strong><small>{t('inbox.followUp.summaryHint')}</small></div>{(canManageSelected || selected?.automationMode === 'assistant') && <Button type="button" disabled={followUpSummaryLoading} onClick={() => void generateFollowUpSummary()}>{followUpSummaryLoading ? <Loader2 size={14} className="inbox-spin" aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}{followUpSummaryLoading ? t('inbox.followUp.generatingSummary') : t('inbox.followUp.generateSummary')}</Button>}</div>
           <TextareaField aria-label={t('inbox.followUp.summaryLabel')} value={followUpSummary} onChange={(event) => setFollowUpSummary(event.target.value)} maxLength={8000} rows={4} />

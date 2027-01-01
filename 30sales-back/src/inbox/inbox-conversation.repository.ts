@@ -55,6 +55,9 @@ export class InboxConversationRepository {
   listAssignees(organizationId: string): Promise<ConversationAssigneeDto[]> {
     return this.listRepo.listAssignees(organizationId);
   }
+  listFollowUpAssignees(organizationId: string, conversationId: string, userId: string, isPlatformOrganizationContext = false): Promise<ConversationAssigneeDto[] | null> {
+    return this.listRepo.listFollowUpAssignees(organizationId, conversationId, userId, isPlatformOrganizationContext);
+  }
 
   // --- Control ---
   claim(input: ConversationControlDto): Promise<ConversationControlResultDto | 'owned' | 'not_found'> {
@@ -153,7 +156,7 @@ export class InboxConversationRepository {
     return this.groupRepo.startFromLead(input);
   }
 
-  createConversationFollowUp(input: ConversationFollowUpCreateDto): Promise<{ taskId: string; leadId: string; created: boolean } | 'not_found' | 'lead_unavailable' | 'lead_selection_required'> {
+  createConversationFollowUp(input: ConversationFollowUpCreateDto): Promise<{ taskId: string; leadId: string; created: boolean } | 'not_found' | 'lead_unavailable' | 'lead_selection_required' | 'assignee_unavailable'> {
     return this.groupRepo.createConversationFollowUp(input);
   }
 

@@ -153,21 +153,61 @@ export class EvolutionIncomingMessageWebhookAdapter implements IncomingMessageWe
     const contacts = record(message.contactsArrayMessage);
     const contactList = Array.isArray(contacts.contacts) ? contacts.contacts.map((entry) => string(record(entry).displayName)).filter((name): name is string => Boolean(name)) : [];
     if (contactList.length) return contactList.join(', ');
+    const interactive = record(message.interactiveMessage);
+    const interactiveHeader = record(interactive.header);
+    const interactiveBody = record(interactive.body);
+    const interactiveFooter = record(interactive.footer);
+    const interactiveText = [
+      string(interactiveHeader.title), string(interactiveHeader.text), string(interactiveHeader.subtitle),
+      string(interactiveBody.text), string(interactiveFooter.text),
+    ].map((value) => value?.trim()).filter((value): value is string => Boolean(value));
+    if (interactiveText.length) return [...new Set(interactiveText)].join('\n');
+    const nativeFlow = record(interactive.nativeFlowMessage);
+    const buttonLabels = Array.isArray(nativeFlow.buttons)
+      ? nativeFlow.buttons.slice(0, 10).map((button) => {
+        const paramsJson = string(record(button).buttonParamsJson);
+        if (!paramsJson || paramsJson.length > 4_000) return null;
+        try {
+          return string(record(JSON.parse(paramsJson)).display_text)?.trim() ?? null;
+        } catch {
+          return null;
+        }
+      }).filter((label): label is string => Boolean(label))
+      : [];
+    if (buttonLabels.length) return [...new Set(buttonLabels)].join('\n');
+    const interactiveResponse = record(message.interactiveResponseMessage);
+    const nativeFlowResponse = record(interactiveResponse.nativeFlowResponseMessage);
+    const responseText = string(record(interactiveResponse.body).text) ?? string(record(interactiveResponse.body).selectedDisplayText);
+    if (responseText?.trim()) return responseText.trim();
+    const paramsJson = string(nativeFlowResponse.paramsJson);
+    if (paramsJson && paramsJson.length <= 16_000) {
+      try {
+        const params = record(JSON.parse(paramsJson));
+        const selectedText = ['display_text', 'title', 'text', 'name', 'label', 'selected_option', 'selectedOption', 'id']
+          .map((key) => string(params[key])?.trim()).find((value) => Boolean(value));
+        if (selectedText) return selectedText;
+      } catch {
+        // Provider response parameters are untrusted and may not contain valid JSON.
+      }
+    }
     for (const key of ['imageMessage', 'videoMessage', 'documentMessage']) {
       const nested = record(message[key]); const document = record(record(nested.message).documentMessage);
       const caption = string(nested.caption) ?? string(document.caption);
       if (caption) return caption;
     }
     for (const key of ['buttonsResponseMessage', 'templateButtonReplyMessage']) {
-      const nested = record(message[key]); const text = string(nested.selectedDisplayText) ?? string(nested.selectedButtonId);
+      const nested = record(message[key]); const text = string(nested.selectedDisplayText) ?? string(nested.selectedButtonId) ?? string(nested.selectedId);
       if (text) return text;
     }
     const listResponse = record(message.listResponseMessage);
     return string(record(listResponse.singleSelectReply).title) ?? string(listResponse.title);
   }
   private extractReaction(message: JsonRecord): { targetExternalMessageId: string; emoji: string } | null {
-    const reaction = record(message.reactionMessage); const targetExternalMessageId = string(record(reaction.key).id); const emoji = string(reaction.text)?.trim();
-    return targetExternalMessageId && targetExternalMessageId.length <= 250 && emoji && [...emoji].length <= 32 ? { targetExternalMessageId, emoji } : null;
+    const reaction = record(message.reactionMessage); const targetExternalMessageId = string(record(reaction.key).id);
+    // WhatsApp represents removing a reaction with an empty text value. Keep that
+    // event so the Inbox can replace the sender's prior reaction with no emoji.
+    const emoji = typeof reaction.text === 'string' ? reaction.text.trim() : null;
+    return targetExternalMessageId && targetExternalMessageId.length <= 250 && emoji !== null && [...emoji].length <= 32 ? { targetExternalMessageId, emoji } : null;
   }
   private extractEncryptedReaction(message: JsonRecord): { targetExternalMessageId: string } | null {
     const encryptedReaction = record(message.encReactionMessage);
@@ -175,7 +215,7 @@ export class EvolutionIncomingMessageWebhookAdapter implements IncomingMessageWe
     return targetExternalMessageId && targetExternalMessageId.length <= 250 ? { targetExternalMessageId } : null;
   }
   private extractQuotedMessage(message: JsonRecord): EvolutionMessageMetadata['quotedMessage'] {
-    const contentKeys = ['extendedTextMessage', 'imageMessage', 'videoMessage', 'documentMessage', 'audioMessage', 'stickerMessage', 'buttonsResponseMessage', 'listResponseMessage', 'templateButtonReplyMessage'];
+    const contentKeys = ['extendedTextMessage', 'imageMessage', 'videoMessage', 'documentMessage', 'audioMessage', 'stickerMessage', 'buttonsResponseMessage', 'listResponseMessage', 'templateButtonReplyMessage', 'interactiveMessage', 'interactiveResponseMessage'];
     const messageContext = contentKeys.map((key) => record(record(message[key]).contextInfo)).find((context) => Object.keys(record(context.quotedMessage)).length > 0) ?? record(message.contextInfo);
     const quoted = record(messageContext.quotedMessage); if (!Object.keys(quoted).length) return null;
     const externalMessageId = string(messageContext.stanzaId); const bodyText = this.extractTextInternal(quoted)?.trim().slice(0, 2000) ?? null;

@@ -69,6 +69,39 @@ describe('EvolutionIncomingMessageWebhookAdapter', () => {
     expect(message?.evolutionMetadata?.unsupportedType).toBe('futureinteractive');
   });
 
+  it('renders WhatsApp interactive message copy and interactive replies as text', () => {
+    const prompt = normalize({
+      key: { remoteJid: '5511999999999@s.whatsapp.net', id: 'interactive-prompt', fromMe: false },
+      messageType: 'interactiveMessage', messageTimestamp: 1_795_541_400,
+      message: { interactiveMessage: {
+        header: { title: 'Confirme seus dados' },
+        body: { text: 'Escolha uma opção para continuar.' },
+        nativeFlowMessage: { buttons: [{ name: 'quick_reply', buttonParamsJson: '{"display_text":"Sim"}' }] },
+      } },
+    });
+    const reply = normalize({
+      key: { remoteJid: '5511999999999@s.whatsapp.net', id: 'interactive-reply', fromMe: false },
+      messageType: 'interactiveResponseMessage', messageTimestamp: 1_795_541_401,
+      message: { interactiveResponseMessage: { nativeFlowResponseMessage: {
+        name: 'single_select', paramsJson: '{"title":"Quero saber mais"}',
+      } } },
+    });
+    const choices = normalize({
+      key: { remoteJid: '5511999999999@s.whatsapp.net', id: 'interactive-choices', fromMe: false },
+      messageType: 'interactiveMessage', messageTimestamp: 1_795_541_402,
+      message: { interactiveMessage: { nativeFlowMessage: { buttons: [
+        { name: 'quick_reply', buttonParamsJson: '{"display_text":"Sim"}' },
+        { name: 'quick_reply', buttonParamsJson: '{"display_text":"Agora não"}' },
+      ] } } },
+    });
+
+    expect(prompt?.bodyText).toBe('Confirme seus dados\nEscolha uma opção para continuar.');
+    expect(prompt?.evolutionMetadata?.unsupportedType).toBeUndefined();
+    expect(reply?.bodyText).toBe('Quero saber mais');
+    expect(reply?.evolutionMetadata?.unsupportedType).toBeUndefined();
+    expect(choices?.bodyText).toBe('Sim\nAgora não');
+  });
+
   it.each(['javascript:alert(1)', 'https://user:password@example.test/path', `https://example.test/${'a'.repeat(2048)}`])(
     'drops unsafe external ad links (%s)', (sourceUrl) => {
       const message = normalize({

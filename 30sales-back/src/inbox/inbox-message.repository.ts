@@ -16,9 +16,11 @@ import { isBrazilianLandline, normalizeBrazilianPhone } from './phone-utils';
 import { OUTBOUND_AUDIO_TRANSCRIPTION_EVENT, outboundAudioTranscriptionIdempotencyKey } from '../agents/outbound-audio-transcription.constants';
 import { USER_NOTIFICATION_TYPE } from '../notifications/notifications.constants';
 import { InboxConversationRepository } from './inbox-conversation.repository';
+import type { QuotedMessage } from './channel-messaging-adapter';
 
 type PreparedMessageSend = { kind: 'prepared'; message: MessageRecordDto; channelId: string; recipientPhone: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; targetMessage: { externalMessageId: string; remoteJid: string | null; fromMe: boolean; participant: string | null; bodyText: string | null } | null; credentials: { ciphertext: string; iv: string; authTag: string }; firstOutreachLeadId: string | null };
 type MessageSendResult = PreparedMessageSend | { kind: 'duplicate'; message: MessageRecordDto } | 'not_found' | 'not_owner' | 'whatsapp_blocked' | 'automation_not_human' | 'channel_unavailable' | 'credentials_missing' | 'recipient_missing' | 'recipient_landline' | 'target_message_unavailable' | 'lead_outreach_reserved' | 'lead_outreach_permission_required' | typeof CHANNEL_MESSAGE_QUOTA_ERROR.dailyLimitReached | typeof CHANNEL_CONNECTION_ERROR.unavailable;
+export type PreparedMessageMutation = { channelId: string; provider: 'evolution' | 'whatsapp_cloud_api'; providerChannelId: string; recipientPhone: string; credentials: { ciphertext: string; iv: string; authTag: string }; targetMessage: QuotedMessage };
 
 @Injectable()
 export class InboxMessageRepository {
@@ -72,11 +74,60 @@ export class InboxMessageRepository {
     });
   }
 
-  async editMessageBodyText(input: { organizationId: string; conversationId: string; messageId: string; userId: string; bodyText: string; isPlatformOrganizationContext: boolean }): Promise<boolean> {
+  async prepareProviderMessageMutation(input: { organizationId: string; conversationId: string; messageId: string; userId: string; isPlatformOrganizationContext: boolean }): Promise<PreparedMessageMutation | 'not_found' | 'not_owner' | 'automation_not_human' | 'channel_unavailable' | 'credentials_missing' | 'target_message_unavailable'> {
+    return database.transaction(async (transaction) => {
+      const [conversation] = await transaction.select({ channelId: conversations.channelId, personId: conversations.personId, recipientId: conversations.providerRecipientId, ownerUserId: conversations.ownerUserId, automationMode: conversations.automationMode, conversationType: conversations.conversationType }).from(conversations)
+        .where(and(eq(conversations.id, input.conversationId), eq(conversations.organizationId, input.organizationId))).for('update').limit(1);
+      if (!conversation || !await this.convRepo.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.userId, input.isPlatformOrganizationContext)) return 'not_found';
+      if (!input.isPlatformOrganizationContext && conversation.ownerUserId !== input.userId) return 'not_owner';
+      if (conversation.automationMode !== 'human') return 'automation_not_human';
+      if (!conversation.channelId) return 'channel_unavailable';
+      const [message] = await transaction.select({ externalMessageId: messages.externalMessageId, direction: messages.direction, bodyText: messages.bodyText, isDeleted: messages.isDeleted, deliveryState: messages.deliveryState, providerMetadata: messages.providerMetadata }).from(messages)
+        .where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId))).limit(1);
+      if (!message || message.direction !== 'outbound' || message.isDeleted || message.deliveryState !== 'accepted' || !message.externalMessageId) return 'target_message_unavailable';
+      const [channel] = await transaction.select({ provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId, isActive: messagingChannels.isActive, lineStatus: businessLines.status, credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag }).from(messagingChannels)
+        .leftJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId)))
+        .where(and(eq(messagingChannels.id, conversation.channelId), eq(messagingChannels.organizationId, input.organizationId))).limit(1);
+      const channelProvider = channelProviderSchema.safeParse(channel?.provider);
+      if (!channel?.isActive || (channel.lineStatus && channel.lineStatus !== 'active') || !channelProvider.success) return 'channel_unavailable';
+      if (!channel.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag) return 'credentials_missing';
+      let recipientPhone = conversation.recipientId ?? '';
+      if (conversation.conversationType === 'direct') {
+        if (!conversation.personId) return 'channel_unavailable';
+        const [person] = await transaction.select({ phone: people.phone }).from(people).where(and(eq(people.id, conversation.personId), eq(people.organizationId, input.organizationId))).limit(1);
+        recipientPhone = normalizeBrazilianPhone((person?.phone ?? '').replace(/\D/g, ''));
+      }
+      if (!recipientPhone) return 'channel_unavailable';
+      const authorPhone = message.providerMetadata?.evolution?.author?.phone ?? null;
+      const participant = authorPhone && !authorPhone.includes('@') ? `${authorPhone}@s.whatsapp.net` : authorPhone;
+      return { channelId: conversation.channelId, provider: channelProvider.data, providerChannelId: channel.providerChannelId, recipientPhone, credentials: { ciphertext: channel.credentialsCiphertext, iv: channel.credentialsIv, authTag: channel.credentialsAuthTag }, targetMessage: { externalMessageId: message.externalMessageId, remoteJid: conversation.recipientId, fromMe: true, participant, bodyText: message.bodyText } };
+    });
+  }
+
+  async commitProviderMessageEdit(input: { organizationId: string; conversationId: string; messageId: string; externalMessageId: string; userId: string; bodyText: string; correlationId: string | null; isPlatformOrganizationContext: boolean }): Promise<boolean> {
     return database.transaction(async (transaction) => {
       if (!await this.convRepo.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.userId, input.isPlatformOrganizationContext)) return false;
-      const [updated] = await transaction.update(messages).set({ bodyText: input.bodyText }).where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), eq(messages.direction, 'outbound'), eq(messages.isDeleted, false))).returning({ id: messages.id });
-      return Boolean(updated);
+      const occurredAt = new Date();
+      const [updated] = await transaction.update(messages).set({ bodyText: input.bodyText }).where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), eq(messages.direction, 'outbound'), eq(messages.externalMessageId, input.externalMessageId), eq(messages.isDeleted, false))).returning({ id: messages.id });
+      if (!updated) return false;
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'conversation.message_edited', entityType: 'message', entityId: input.messageId, correlationId: input.correlationId, afterState: { conversationId: input.conversationId, externalMessageId: input.externalMessageId } });
+      await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: input.conversationId, occurredAt: occurredAt.toISOString() })})`);
+      return true;
+    });
+  }
+
+  async commitProviderMessageDelete(input: { organizationId: string; conversationId: string; messageId: string; externalMessageId: string; userId: string; correlationId: string | null; isPlatformOrganizationContext: boolean }): Promise<boolean> {
+    return database.transaction(async (transaction) => {
+      if (!await this.convRepo.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.userId, input.isPlatformOrganizationContext)) return false;
+      const occurredAt = new Date();
+      const [deleted] = await transaction.update(messages).set({ isDeleted: true, bodyText: null, transcriptText: null }).where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), eq(messages.direction, 'outbound'), eq(messages.externalMessageId, input.externalMessageId), eq(messages.isDeleted, false))).returning({ id: messages.id });
+      if (!deleted) {
+        const [alreadyDeleted] = await transaction.select({ id: messages.id }).from(messages).where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), eq(messages.direction, 'outbound'), eq(messages.externalMessageId, input.externalMessageId), eq(messages.isDeleted, true))).limit(1);
+        return Boolean(alreadyDeleted);
+      }
+      await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'conversation.message_deleted_for_everyone', entityType: 'message', entityId: input.messageId, correlationId: input.correlationId, afterState: { conversationId: input.conversationId, externalMessageId: input.externalMessageId } });
+      await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: input.conversationId, occurredAt: occurredAt.toISOString() })})`);
+      return true;
     });
   }
 

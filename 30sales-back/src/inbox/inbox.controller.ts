@@ -98,6 +98,9 @@ export class InboxController {
   retryMessage(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Param('messageId', new ZodValidationPipe(conversationIdSchema)) messageId: string) { return this.inboxService.retryMessage(request, conversationId, messageId); }
   @Patch(':id/messages/:messageId')
   editMessage(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Param('messageId', new ZodValidationPipe(conversationIdSchema)) messageId: string, @Body(new ZodValidationPipe(editConversationMessageSchema)) input: EditConversationMessageDto) { return this.inboxService.editMessage(request, conversationId, messageId, input.bodyText); }
+
+  @Delete(':id/messages/:messageId/delete-for-everyone')
+  deleteMessageForEveryone(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Param('messageId', new ZodValidationPipe(conversationIdSchema)) messageId: string) { return this.inboxService.deleteMessageForEveryone(request, conversationId, messageId); }
   @Delete(':id/messages/:messageId')
   hideMessage(@ApiRequest() request: ApiRequestDto, @Param('id', new ZodValidationPipe(conversationIdSchema)) conversationId: string, @Param('messageId', new ZodValidationPipe(conversationIdSchema)) messageId: string) { return this.inboxService.hideMessage(request, conversationId, messageId); }
   @Post(':id/messages/media')

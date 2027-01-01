@@ -4,6 +4,7 @@ import type { PreparedOutboundMedia } from './outbound-media';
 
 export type ChannelMessagingProvider = 'evolution' | 'whatsapp_cloud_api';
 export type ProviderSendResult = { deliveryState: 'accepted' | 'failed' | 'unknown'; externalMessageId: string | null; providerRejected?: boolean };
+export type ProviderMutationResult = 'accepted' | 'failed' | 'unknown';
 export type QuotedMessage = { externalMessageId: string; remoteJid: string | null; fromMe: boolean; participant: string | null; bodyText: string | null };
 export type ContactMessageFields = Omit<SendConversationContactDto, 'idempotencyKey'>;
 export type MessagingAdapterContext = { providerChannelId: string; recipientPhone: string; credentials: ChannelCredentialsDto; organizationId?: string; channelId?: string; messageId?: string; correlationId?: string | null };
@@ -25,6 +26,8 @@ export interface ChannelMessagingAdapter {
   sendText(input: MessagingAdapterContext & { bodyText: string; targetMessage: QuotedMessage | null; mode: 'reply' | 'reaction' }): Promise<ProviderSendResult>;
   sendMedia(input: MessagingAdapterContext & { bodyText: string; media: PreparedOutboundMedia }): Promise<ProviderSendResult>;
   sendContact(input: MessagingAdapterContext & { contact: ContactMessageFields }): Promise<ProviderSendResult>;
+  editMessage?(input: MessagingAdapterContext & { targetMessage: QuotedMessage; bodyText: string }): Promise<ProviderMutationResult>;
+  deleteMessageForEveryone?(input: MessagingAdapterContext & { targetMessage: QuotedMessage }): Promise<ProviderMutationResult>;
   sendPresence?(input: MessagingAdapterContext & { state: 'composing' | 'paused' }): Promise<void>;
   listGroupParticipants(input: { providerChannelId: string; groupJid: string; credentials: ChannelCredentialsDto }): Promise<GroupParticipantsResult>;
 }

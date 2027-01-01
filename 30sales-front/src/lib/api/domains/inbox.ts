@@ -37,6 +37,7 @@ export const inboxApi = {
     sendMessage: (conversationId: string, input: { bodyText: string; idempotencyKey: string; targetMessageId?: string; mode?: 'reply' | 'reaction' }) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages`, messageSchema, { method: 'POST', body: JSON.stringify(input) }),
     setTypingPresence: (conversationId: string, state: 'composing' | 'paused') => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/presence`, z.object({ supported: z.boolean() }), { method: 'POST', body: JSON.stringify({ state }) }),
     editMessage: (conversationId: string, messageId: string, input: { bodyText: string }) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`, z.object({ edited: z.boolean() }), { method: 'PATCH', body: JSON.stringify(input) }),
+    deleteMessageForEveryone: (conversationId: string, messageId: string) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/delete-for-everyone`, z.object({ deleted: z.boolean() }), { method: 'DELETE' }),
     hideMessage: (conversationId: string, messageId: string) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`, z.object({ hidden: z.boolean() }), { method: 'DELETE' }),
     sendMediaMessage: (conversationId: string, input: { bodyText: string; idempotencyKey: string; file: File }) => {
       const form = new FormData();

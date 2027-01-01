@@ -6,7 +6,7 @@ import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import type { ChannelCredentialsDto } from '../channels/channels.dto';
 import { OUTBOUND_MEDIA_TYPE } from './outbound-media.constants';
 import { z } from 'zod';
-import type { ChannelMessagingAdapter, ContactMessageFields, GroupParticipant, GroupParticipantsResult, MessagingAdapterContext, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
+import type { ChannelMessagingAdapter, ContactMessageFields, GroupParticipant, GroupParticipantsResult, MessagingAdapterContext, ProviderMutationResult, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
 
 const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
 const MAX_GROUP_PARTICIPANTS_RESPONSE_BYTES = 256 * 1024;
@@ -63,6 +63,18 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
     const body = { number: input.recipientPhone, contact: [{ fullName: input.contact.fullName, wuid: `${digits}@s.whatsapp.net`, phoneNumber: `+${digits}`,
       ...(input.contact.organization ? { organization: input.contact.organization } : {}), ...(input.contact.email ? { email: input.contact.email } : {}), ...(input.contact.url ? { url: input.contact.url } : {}) }] };
     return this.post(url, body, { apikey: credentials.apiKey }, 30_000, input);
+  }
+
+  async editMessage(input: MessagingAdapterContext & { targetMessage: QuotedMessage; bodyText: string }): Promise<ProviderMutationResult> {
+    const credentials = this.credentials(input.credentials);
+    const url = `${credentials.baseUrl.replace(/\/+$/, '')}/chat/updateMessage/${encodeURIComponent(input.providerChannelId)}`;
+    return this.mutate(url, { number: input.recipientPhone, text: input.bodyText, key: this.messageKey(input.recipientPhone, input.targetMessage) }, credentials.apiKey, input);
+  }
+
+  async deleteMessageForEveryone(input: MessagingAdapterContext & { targetMessage: QuotedMessage }): Promise<ProviderMutationResult> {
+    const credentials = this.credentials(input.credentials);
+    const url = `${credentials.baseUrl.replace(/\/+$/, '')}/chat/deleteMessageForEveryone/${encodeURIComponent(input.providerChannelId)}`;
+    return this.mutate(url, this.messageKey(input.recipientPhone, input.targetMessage), credentials.apiKey, input, 'DELETE');
   }
 
   async sendPresence(input: MessagingAdapterContext & { state: 'composing' | 'paused' }): Promise<void> {
@@ -174,6 +186,24 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
   private readMessageId(payload: unknown): string | null {
     if (typeof payload !== 'object' || payload === null || !('key' in payload) || typeof payload.key !== 'object' || payload.key === null || !('id' in payload.key) || typeof payload.key.id !== 'string') return null;
     return payload.key.id;
+  }
+
+  private async mutate(url: string, body: unknown, apiKey: string, context: MessagingAdapterContext, method: 'POST' | 'DELETE' = 'POST'): Promise<ProviderMutationResult> {
+    try { await assertPublicEvolutionTarget(url); } catch (error) {
+      this.logTargetPreflightFailure(url, context, error);
+      return 'failed';
+    }
+    let response: Response;
+    try {
+      response = await evolutionFetch(url, { method, headers: { apikey: apiKey, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000), redirect: 'error' });
+    } catch (error) {
+      this.logger.warn(JSON.stringify({ event: 'whatsapp_provider_mutation_transport_failure', provider: this.provider, endpoint: this.endpointName(url), errorCode: this.safeErrorCode(error), organizationId: context.organizationId, channelId: context.channelId, messageId: context.messageId, correlationId: context.correlationId }));
+      return 'unknown';
+    }
+    await response.body?.cancel();
+    if (response.ok) return 'accepted';
+    this.logger.warn(JSON.stringify({ event: 'whatsapp_provider_mutation_rejected', provider: this.provider, endpoint: this.endpointName(url), statusCode: response.status, organizationId: context.organizationId, channelId: context.channelId, messageId: context.messageId, correlationId: context.correlationId }));
+    return response.status >= 500 ? 'unknown' : 'failed';
   }
 
   private async logProviderRejection(response: Response, url: string, context?: MessagingAdapterContext): Promise<void> {

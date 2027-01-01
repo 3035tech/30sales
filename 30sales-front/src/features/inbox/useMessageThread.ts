@@ -134,14 +134,22 @@ export function useMessageThread({
     )
     const byMessageId = new Map<string, Map<string, number>>()
     const hiddenReactionIds = new Set<string>()
-    for (const reactionMessage of messages) {
+    const latestByActorAndTarget = new Map<string, { target: MessageDto; emoji: string; occurredAt: string; id: string }>()
+    for (const reactionMessage of [...messages].sort((left, right) => left.occurredAt.localeCompare(right.occurredAt) || left.id.localeCompare(right.id))) {
       const reaction = reactionMessage.providerMetadata?.evolution?.reaction
-      if (!reaction || !reaction.emoji) continue
+      if (!reaction) continue
       const target = messagesByExternalId.get(reaction.targetExternalMessageId)
       if (!target) continue
       hiddenReactionIds.add(reactionMessage.id)
+      const author = reactionMessage.providerMetadata?.evolution?.author
+      const actor = `${reactionMessage.direction}:${author?.phone ?? author?.name ?? 'direct-contact'}`
+      latestByActorAndTarget.set(`${target.id}:${actor}`, { target, emoji: reaction.emoji, occurredAt: reactionMessage.occurredAt, id: reactionMessage.id })
+    }
+    for (const latest of latestByActorAndTarget.values()) {
+      if (!latest.emoji) continue
+      const target = latest.target
       const reactions = byMessageId.get(target.id) ?? new Map<string, number>()
-      reactions.set(reaction.emoji, (reactions.get(reaction.emoji) ?? 0) + 1)
+      reactions.set(latest.emoji, (reactions.get(latest.emoji) ?? 0) + 1)
       byMessageId.set(target.id, reactions)
     }
     return { byMessageId, hiddenReactionIds }

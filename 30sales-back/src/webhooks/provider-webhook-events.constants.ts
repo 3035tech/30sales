@@ -5,6 +5,7 @@ export const EVOLUTION_WEBHOOK_EVENT = {
   logoutInstance: 'logout.instance',
   removeInstance: 'remove.instance',
   messagesSet: 'messages.set',
+  messagingHistorySet: 'messaging.history.set',
   messagesUpsert: 'messages.upsert',
   messagesUpdate: 'messages.update',
   messagesDelete: 'messages.delete',

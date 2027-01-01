@@ -287,10 +287,43 @@ export class InboxService {
   }
 
   async editMessage(request: ApiRequestDto, conversationId: string, messageId: string, bodyText: string) {
-    const context = await this.tenantAccess.require(request, 'read', 'inbox');
-    const edited = await this.messageRepo.editMessageBodyText({ organizationId: context.organizationId, conversationId, messageId, userId: context.userId, bodyText, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
-    if (!edited) throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'Message was not found or cannot be edited.' });
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    const prepared = await this.messageRepo.prepareProviderMessageMutation({ organizationId: context.organizationId, conversationId, messageId, userId: context.userId, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+    if (prepared === 'not_found') throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'Message was not found in the active conversation.' });
+    if (prepared === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_NOT_OWNED', message: 'Take ownership of the conversation before editing a message.' });
+    if (prepared === 'automation_not_human') throw new ConflictException({ code: 'CONVERSATION_NOT_HUMAN', message: 'Switch the conversation to human mode before editing a message.' });
+    if (prepared === 'target_message_unavailable') throw new ConflictException({ code: 'MESSAGE_NOT_EDITABLE', message: 'Only a confirmed outbound message can be edited.' });
+    if (prepared === 'channel_unavailable') throw new ConflictException({ code: 'CHANNEL_UNAVAILABLE', message: 'The WhatsApp channel is unavailable.' });
+    if (prepared === 'credentials_missing') throw new ConflictException({ code: 'CHANNEL_CREDENTIALS_MISSING', message: 'Configure credentials for the WhatsApp channel before editing a message.' });
+    if (prepared.provider !== CHANNEL_PROVIDER.evolution) throw new ConflictException({ code: 'MESSAGE_EDIT_UNSUPPORTED', message: 'This channel does not support editing messages.' });
+    const credentials = await this.credentialResolver.resolve(context.organizationId, prepared.channelId, prepared.credentials);
+    const result = await this.messagingAdapters.editMessage({ providerChannelId: prepared.providerChannelId, recipientPhone: prepared.recipientPhone, credentials, organizationId: context.organizationId, channelId: prepared.channelId, messageId, correlationId: request.correlationId, targetMessage: prepared.targetMessage, bodyText });
+    if (result === 'unsupported') throw new ConflictException({ code: 'MESSAGE_EDIT_UNSUPPORTED', message: 'This channel does not support editing messages.' });
+    if (result === 'unknown') throw new ServiceUnavailableException({ code: 'MESSAGE_EDIT_RESULT_UNKNOWN', message: 'The provider did not confirm the edit. Refresh the conversation before retrying.' });
+    if (result === 'failed') throw new ConflictException({ code: 'MESSAGE_EDIT_REJECTED', message: 'The WhatsApp provider rejected the edit.' });
+    const edited = await this.messageRepo.commitProviderMessageEdit({ organizationId: context.organizationId, conversationId, messageId, externalMessageId: prepared.targetMessage.externalMessageId, userId: context.userId, bodyText, correlationId: request.correlationId, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+    if (!edited) throw new ConflictException({ code: 'MESSAGE_EDIT_LOCAL_SYNC_FAILED', message: 'The provider accepted the edit. Refresh the conversation to synchronize its state.' });
     return { edited: true };
+  }
+
+  async deleteMessageForEveryone(request: ApiRequestDto, conversationId: string, messageId: string) {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    const prepared = await this.messageRepo.prepareProviderMessageMutation({ organizationId: context.organizationId, conversationId, messageId, userId: context.userId, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+    if (prepared === 'not_found') throw new NotFoundException({ code: 'MESSAGE_NOT_FOUND', message: 'Message was not found in the active conversation.' });
+    if (prepared === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_NOT_OWNED', message: 'Take ownership of the conversation before deleting a message.' });
+    if (prepared === 'automation_not_human') throw new ConflictException({ code: 'CONVERSATION_NOT_HUMAN', message: 'Switch the conversation to human mode before deleting a message.' });
+    if (prepared === 'target_message_unavailable') throw new ConflictException({ code: 'MESSAGE_NOT_DELETABLE', message: 'Only a confirmed outbound message can be deleted for everyone.' });
+    if (prepared === 'channel_unavailable') throw new ConflictException({ code: 'CHANNEL_UNAVAILABLE', message: 'The WhatsApp channel is unavailable.' });
+    if (prepared === 'credentials_missing') throw new ConflictException({ code: 'CHANNEL_CREDENTIALS_MISSING', message: 'Configure credentials for the WhatsApp channel before deleting a message.' });
+    if (prepared.provider !== CHANNEL_PROVIDER.evolution) throw new ConflictException({ code: 'MESSAGE_DELETE_UNSUPPORTED', message: 'This channel does not support deleting messages for everyone.' });
+    const credentials = await this.credentialResolver.resolve(context.organizationId, prepared.channelId, prepared.credentials);
+    const result = await this.messagingAdapters.deleteMessageForEveryone({ providerChannelId: prepared.providerChannelId, recipientPhone: prepared.recipientPhone, credentials, organizationId: context.organizationId, channelId: prepared.channelId, messageId, correlationId: request.correlationId, targetMessage: prepared.targetMessage });
+    if (result === 'unsupported') throw new ConflictException({ code: 'MESSAGE_DELETE_UNSUPPORTED', message: 'This channel does not support deleting messages for everyone.' });
+    if (result === 'unknown') throw new ServiceUnavailableException({ code: 'MESSAGE_DELETE_RESULT_UNKNOWN', message: 'The provider did not confirm deletion. Refresh the conversation before retrying.' });
+    if (result === 'failed') throw new ConflictException({ code: 'MESSAGE_DELETE_REJECTED', message: 'The WhatsApp provider rejected the deletion.' });
+    const deleted = await this.messageRepo.commitProviderMessageDelete({ organizationId: context.organizationId, conversationId, messageId, externalMessageId: prepared.targetMessage.externalMessageId, userId: context.userId, correlationId: request.correlationId, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+    if (!deleted) throw new ConflictException({ code: 'MESSAGE_DELETE_LOCAL_SYNC_FAILED', message: 'The provider accepted deletion. Refresh the conversation to synchronize its state.' });
+    return { deleted: true };
   }
   async groupParticipants(request: ApiRequestDto, conversationId: string): Promise<ConversationGroupParticipantsResultDto> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');

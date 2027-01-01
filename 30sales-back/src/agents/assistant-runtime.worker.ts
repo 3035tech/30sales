@@ -196,6 +196,16 @@ export class AssistantRuntimeWorker implements OnModuleInit, OnModuleDestroy {
           return;
         }
       }
+      if (messageType === 'text' && context.messages.at(-1)?.role !== 'user' && context.event.bodyText?.trim()) {
+        context.messages.push({ role: 'user', content: context.event.bodyText.trim() });
+        this.logger.warn(JSON.stringify({
+          event: 'assistant_context_repaired',
+          reason: 'latest_text_inbound_missing_from_history_tail',
+          organizationId: context.event.organizationId,
+          conversationId: context.event.conversationId,
+          messageId: context.event.messageId,
+        }));
+      }
       if (messageType === 'audio' && (!context.enabled || !context.systemPrompt.trim() || !context.assistantEligible || !env.ANTHROPIC_API_KEY)) {
         processingStage = ASSISTANT_RUNTIME_PROCESSING_STAGES.completeEvent;
         await this.repository.completeEvent(queueEvent);

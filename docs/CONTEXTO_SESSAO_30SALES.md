@@ -5,6 +5,12 @@
 - A decisão de alerta do closer agora considera o histórico completo: se o lead demonstrou interesse inicial no produto e depois respondeu à qualificação com dados concretos do negócio (por exemplo, nome da escola e quantidade de alunos ou volume mensal), o agente deve enfileirar um alerta de acompanhamento ao grupo mesmo sem pedido explícito de reunião, proposta ou transferência.
 - O alerta continua limitado a uma ocorrência por conversa; mensagens rotineiras isoladas não geram alerta. O código foi alterado em `assistant-language-model.service.ts`. Ainda precisa ser publicado no servidor de Dublin; nenhum deploy foi feito.
 
+## Histórico de texto incompleto no runtime do assistente — 01/01/2027
+
+- Os logs de Dublin mostraram `assistant_closer_monitor_decision` com `no_notify` para mensagens `unclear`/`information_request`; isso é uma decisão comercial do modelo e não prova falha na entrega. O alerta requer evidência de interesse comercial conforme as instruções do agente.
+- O Inbox também mostrou a nota “Assistant could not interpret this message type (text)” embora a mensagem fosse texto. O worker agora recupera o texto do próprio evento inbound quando a cauda do histórico não termina com a mensagem do lead, registra um log técnico sem conteúdo e segue para o modelo. Sem texto utilizável, o fluxo conservador de revisão humana permanece.
+- Build Nest e `git diff --check` passaram. A correção será versionada e enviada ao GitHub; ainda precisa ser publicada em Dublin para entrar em vigor.
+
 ## Criar tarefa de retorno para conversa sem lead — 01/01/2027
 
 - Ao agendar retorno pelo Inbox, se a conversa direta tiver contato mas ainda não estiver ligada a um lead, o backend agora cria conta provisória “Empresa a identificar · <nome/telefone>”, lead de origem WhatsApp e vínculos de contato, dentro da mesma transação da tarefa. A conversa fica ligada ao novo lead; a tarefa é atribuída ao usuário que agendou. Se já houver lead único para esse contato/linha, ele é reutilizado; múltiplos leads continuam exigindo resolução explícita.

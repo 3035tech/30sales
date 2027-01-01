@@ -5,8 +5,9 @@ import { readLimitedJsonResponse } from '../common/read-limited-json-response';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import type { ChannelCredentialsDto } from '../channels/channels.dto';
 import { OUTBOUND_MEDIA_TYPE } from './outbound-media.constants';
+import type { PreparedOutboundMedia } from './outbound-media';
 import { z } from 'zod';
-import type { ChannelMessagingAdapter, ContactMessageFields, GroupParticipant, GroupParticipantsResult, MessagingAdapterContext, ProviderMutationResult, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
+import type { ChannelMessagingAdapter, ContactMessageFields, LocationMessageFields, GroupParticipant, GroupParticipantsResult, MessagingAdapterContext, ProviderMutationResult, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
 
 const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
 const MAX_GROUP_PARTICIPANTS_RESPONSE_BYTES = 256 * 1024;
@@ -27,7 +28,7 @@ const groupParticipantsSchema = z.union([
 export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
   private readonly logger = new Logger(EvolutionMessagingAdapter.name);
   readonly provider = CHANNEL_PROVIDER.evolution;
-  readonly capabilities = { directMessages: true, groupReplies: true, groupParticipants: true, reactions: true, quotedReplies: true, media: true, contactCards: true } as const;
+  readonly capabilities = { directMessages: true, groupReplies: true, groupParticipants: true, reactions: true, quotedReplies: true, media: true, contactCards: true, locationMessages: true, stickerMessages: true } as const;
 
   async sendText(input: MessagingAdapterContext & { bodyText: string; targetMessage: QuotedMessage | null; mode: 'reply' | 'reaction' }): Promise<ProviderSendResult> {
     const credentials = this.credentials(input.credentials);
@@ -62,6 +63,29 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
     const url = `${credentials.baseUrl.replace(/\/+$/, '')}/message/sendContact/${encodeURIComponent(input.providerChannelId)}`;
     const body = { number: input.recipientPhone, contact: [{ fullName: input.contact.fullName, wuid: `${digits}@s.whatsapp.net`, phoneNumber: `+${digits}`,
       ...(input.contact.organization ? { organization: input.contact.organization } : {}), ...(input.contact.email ? { email: input.contact.email } : {}), ...(input.contact.url ? { url: input.contact.url } : {}) }] };
+    return this.post(url, body, { apikey: credentials.apiKey }, 30_000, input);
+  }
+
+  async sendLocation(input: MessagingAdapterContext & { location: LocationMessageFields }): Promise<ProviderSendResult> {
+    const credentials = this.credentials(input.credentials);
+    const url = `${credentials.baseUrl.replace(/\/+$/, '')}/message/sendLocation/${encodeURIComponent(input.providerChannelId)}`;
+    const body = {
+      number: input.recipientPhone,
+      location: {
+        latitude: input.location.latitude,
+        longitude: input.location.longitude,
+        ...(input.location.name ? { name: input.location.name } : {}),
+        ...(input.location.address ? { address: input.location.address } : {}),
+      },
+    };
+    return this.post(url, body, { apikey: credentials.apiKey }, 15_000, input);
+  }
+
+  async sendSticker(input: MessagingAdapterContext & { media: PreparedOutboundMedia }): Promise<ProviderSendResult> {
+    const credentials = this.credentials(input.credentials);
+    const { metadata, content } = input.media;
+    const url = `${credentials.baseUrl.replace(/\/+$/, '')}/message/sendSticker/${encodeURIComponent(input.providerChannelId)}`;
+    const body = { number: input.recipientPhone, sticker: content.toString('base64'), mimeType: metadata.mimeType };
     return this.post(url, body, { apikey: credentials.apiKey }, 30_000, input);
   }
 

@@ -6,7 +6,7 @@ import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 import { retryWithBackoff } from '../common/retry-with-backoff';
 import { LinkPreviewService } from '../common/link-preview.service';
 import { TenantAccessService } from '../common/tenant-access.service';
-import { AssignConversationDto, ConversationAssignDto, ConversationAutomationMode, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, ConversationFollowUpCreateDto, CreateConversationNoteDto, CreateConversationTagDto, LinkPreviewDto, ListConversationsQueryDto, MarkConversationReadInputDto, MessageRecordDto, SendConversationMessageDto, SendConversationMediaDto, SendConversationContactDto, type ConversationStatusUpdateInputDto, type ReconcileConversationContactInputDto, type CreateConversationOpportunityInputDto, type CreateConversationFollowUpInputDto, type ConversationTypingPresenceInputDto, type UpdateConversationContactDetailsInputDto, type StartLeadConversationInputDto, type SendLeadFirstMessageInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
+import { AssignConversationDto, ConversationAssignDto, ConversationAutomationMode, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, ConversationFollowUpCreateDto, CreateConversationNoteDto, CreateConversationTagDto, LinkPreviewDto, ListConversationsQueryDto, MarkConversationReadInputDto, MessageRecordDto, SendConversationMessageDto, SendConversationMediaDto, SendConversationContactDto, SendConversationLocationDto, type ConversationStatusUpdateInputDto, type ReconcileConversationContactInputDto, type CreateConversationOpportunityInputDto, type CreateConversationFollowUpInputDto, type ConversationTypingPresenceInputDto, type UpdateConversationContactDetailsInputDto, type StartLeadConversationInputDto, type SendLeadFirstMessageInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import { InboxRepository } from './inbox.repository';
 import { InboxTagRepository } from './inbox-tag.repository';
@@ -15,7 +15,7 @@ import { InboxMessageRepository } from './inbox-message.repository';
 import { ChannelCredentialResolverService } from '../channels/channel-credential-resolver.service';
 import { ChannelMessagingAdapterRegistry } from './channel-messaging-adapter.registry';
 import { MEDIA_STORAGE, type MediaStorage } from '../attachments/media-storage';
-import { prepareOutboundMedia, type IncomingMediaFile, type PreparedOutboundMedia } from './outbound-media';
+import { prepareOutboundMedia, prepareOutboundSticker, type IncomingMediaFile, type PreparedOutboundMedia } from './outbound-media';
 import { OUTBOUND_MEDIA_ERROR, OUTBOUND_MEDIA_TYPE } from './outbound-media.constants';
 import { InboxRealtimeService } from './inbox-realtime.service';
 import { hasOrganizationRole, ORGANIZATION_MANAGEMENT_ROLES } from '../auth/authorization.constants';
@@ -45,6 +45,7 @@ interface SendHumanMessageCommand {
   correlationId: string | null;
   media: PreparedOutboundMedia | null;
   contact: SendConversationContactDto | null;
+  location: import('./channel-messaging-adapter').LocationMessageFields | null;
   isPlatformOrganizationContext: boolean;
   targetMessageId?: string | null;
   mode?: 'reply' | 'reaction';
@@ -201,7 +202,7 @@ export class InboxService {
   async sendLeadFirstMessage(request: ApiRequestDto, input: SendLeadFirstMessageInputDto): Promise<{ conversationId: string; existing: boolean; message: MessageRecordDto }> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     const started = await this.startFromLead(request, { leadId: input.leadId, leadContactId: input.leadContactId, channelId: input.channelId });
-    const message = await this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId: started.conversationId, bodyText: input.bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext, allowLeadQueueSend: true, leadId: input.leadId, leadContactId: input.leadContactId });
+    const message = await this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId: started.conversationId, bodyText: input.bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: null, location: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext, allowLeadQueueSend: true, leadId: input.leadId, leadContactId: input.leadContactId });
     return { conversationId: started.conversationId, existing: started.existing, message };
   }
   async channels(request: ApiRequestDto) {
@@ -451,24 +452,35 @@ export class InboxService {
   async sendMessage(request: ApiRequestDto, conversationId: string, input: SendConversationMessageDto): Promise<MessageRecordDto> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     if (input.mode === 'reaction' && (!input.targetMessageId || [...new Intl.Segmenter().segment(input.bodyText)].length !== 1 || !/[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(input.bodyText))) throw new BadRequestException({ code: 'INVALID_MESSAGE_REACTION', message: 'A reaction must be a single emoji and target a message.' });
-    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText: input.bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext, targetMessageId: input.targetMessageId ?? null, mode: input.mode });
+    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText: input.bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: null, location: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext, targetMessageId: input.targetMessageId ?? null, mode: input.mode });
   }
   async sendMediaMessage(request: ApiRequestDto, conversationId: string, input: SendConversationMediaDto, file: IncomingMediaFile | undefined): Promise<MessageRecordDto> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     const media = prepareOutboundMedia(file);
     const bodyText = input.bodyText?.trim() || null;
     if (media.metadata.mediaType === OUTBOUND_MEDIA_TYPE.audio && bodyText) throw new BadRequestException({ code: OUTBOUND_MEDIA_ERROR.audioCaptionUnsupported, message: 'Audio messages cannot include a caption. Send the text separately.' });
-    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media, contact: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media, contact: null, location: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
   }
   async sendContactMessage(request: ApiRequestDto, conversationId: string, input: SendConversationContactDto): Promise<MessageRecordDto> {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
     const phoneDigits = input.phoneNumber.replace(/\D/g, '');
     if (phoneDigits.length < 8 || phoneDigits.length > 15 || phoneDigits.startsWith('0')) throw new BadRequestException({ code: 'INVALID_CONTACT_PHONE', message: 'Enter a valid international phone number, including the country code.' });
     const bodyText = [input.fullName, `+${phoneDigits}`, input.organization, input.email, input.url].filter(Boolean).join(' · ');
-    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: input, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: input, location: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+  }
+  async sendLocationMessage(request: ApiRequestDto, conversationId: string, input: SendConversationLocationDto): Promise<MessageRecordDto> {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    const parts = [input.name, input.address, `${input.latitude}, ${input.longitude}`].filter(Boolean);
+    const bodyText = `📍 ${parts.join(' · ')}`;
+    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: null, location: { latitude: input.latitude, longitude: input.longitude, name: input.name, address: input.address }, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+  }
+  async sendStickerMessage(request: ApiRequestDto, conversationId: string, file: IncomingMediaFile | undefined): Promise<MessageRecordDto> {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    const media = prepareOutboundSticker(file);
+    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText: null, idempotencyKey: crypto.randomUUID(), correlationId: request.correlationId, media, contact: null, location: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
   }
   private async sendHumanMessage(cmd: SendHumanMessageCommand): Promise<MessageRecordDto> {
-    const { organizationId, userId, conversationId, bodyText, idempotencyKey, correlationId, media, contact, isPlatformOrganizationContext } = cmd;
+    const { organizationId, userId, conversationId, bodyText, idempotencyKey, correlationId, media, contact, location, isPlatformOrganizationContext } = cmd;
     const targetMessageId = cmd.targetMessageId ?? null;
     const mode = cmd.mode ?? 'reply';
     const allowLeadQueueSend = cmd.allowLeadQueueSend ?? false;
@@ -507,11 +519,19 @@ export class InboxService {
       const credentials = await this.credentialResolver.resolve(organizationId, prepared.channelId, prepared.credentials);
       if (credentials.provider !== prepared.provider) throw new Error('CHANNEL_CREDENTIAL_PROVIDER_MISMATCH');
       const destination = { providerChannelId: prepared.providerChannelId, recipientPhone: prepared.recipientPhone, credentials, organizationId, channelId: prepared.channelId, messageId: prepared.message.id, correlationId };
-      delivery = contact
-        ? await this.messagingAdapters.sendContact({ ...destination, contact })
-        : media
-          ? await this.messagingAdapters.sendMedia({ ...destination, bodyText: bodyText ?? '', media })
-          : await this.messagingAdapters.sendText({ ...destination, bodyText: bodyText ?? '', targetMessage: prepared.targetMessage, mode });
+      if (contact) {
+        delivery = await this.messagingAdapters.sendContact({ ...destination, contact });
+      } else if (media && media.metadata.mediaType === OUTBOUND_MEDIA_TYPE.sticker) {
+        const r = await this.messagingAdapters.sendSticker({ ...destination, media });
+        delivery = r === 'unsupported' ? { deliveryState: 'failed', externalMessageId: null } : r;
+      } else if (location) {
+        const r = await this.messagingAdapters.sendLocation({ ...destination, location });
+        delivery = r === 'unsupported' ? { deliveryState: 'failed', externalMessageId: null } : r;
+      } else if (media) {
+        delivery = await this.messagingAdapters.sendMedia({ ...destination, bodyText: bodyText ?? '', media });
+      } else {
+        delivery = await this.messagingAdapters.sendText({ ...destination, bodyText: bodyText ?? '', targetMessage: prepared.targetMessage, mode });
+      }
     } catch (error) {
       this.logger.error(JSON.stringify({
         event: 'whatsapp_send_execution_failure',

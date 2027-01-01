@@ -589,6 +589,8 @@
 .inbox-inline-image.is-image .inbox-inline-image-tools { min-height:32px; padding-left:8px; }
 .inbox-inline-image-tools { display:flex; align-items:center; justify-content:space-between; min-height:36px; padding:0 8px 0 14px; color:var(--app-muted); font-size:var(--font-size-xs); }
 .inbox-inline-image-tools>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.inbox-inline-image.is-sticker { background: transparent; width: auto; }
+.inbox-sticker-img { display: block; max-width: 180px; max-height: 180px; object-fit: contain; }
 .inbox-inline-audio { min-width:0; width:min(420px,100%); max-width:100%; overflow:visible; }
 .inbox-inline-audio-row { display:flex; align-items:center; gap:4px; padding:6px 8px; }
 .inbox-inline-audio-row .inbox-audio-player.is-compact { flex:1; width:auto; min-width:0; padding:0 2px; gap:6px; }
@@ -916,6 +918,33 @@
 .inbox-quick-snippet-list article small { margin-top: 3px; color: var(--app-muted); }
 .inbox-quick-snippet-list article p { margin: 7px 0 0; color: var(--inbox-body-text); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media(max-width:640px) { .inbox-quick-snippet-list article { flex-direction: column; } .inbox-quick-snippet-list article .inbox-quick-snippet-actions { width: 100%; } }
+
+/* View-once badge */
+.inbox-view-once-badge { display:inline-flex; align-items:center; gap:5px; margin:4px 0 2px; padding:3px 9px; border-radius:999px; background:#fef9c3; color:#854d0e; font-size:var(--font-size-xs); font-weight:600; cursor:default; }
+.inbox-view-once-badge svg { flex:none; }
+
+/* Location card (inbound/outbound message) */
+.inbox-message .inbox-location-card { display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid #c9dbef; border-radius: 10px; background: var(--inbox-bg-subtle); color: #1e4169; text-decoration: none; font-size: var(--font-size-sm); font-weight: 600; transition: background 0.15s, border-color 0.15s; }
+.inbox-message .inbox-location-card:hover { border-color: #7da7d8; background: #e8f1fa; }
+.inbox-message .inbox-location-card:focus-visible { outline: 2px solid #1769aa; outline-offset: 2px; }
+.inbox-message .inbox-location-card svg { flex: none; color: #3b82f6; }
+.inbox-message .inbox-location-card span { overflow-wrap: anywhere; }
+.inbox-message.outbound .inbox-location-card { background: #f4f8fc; border-color: #9bb5d3; color: #1e3a5f; }
+.inbox-message.outbound .inbox-location-card:hover { border-color: #7da7d8; background: #e8f1fa; }
+
+/* Call event message */
+.inbox-message .inbox-call-message { display: inline-flex; align-items: center; gap: 7px; margin: 2px 0; padding: 7px 11px; border: 1px solid #dce7dc; border-radius: 10px; background: #f5faf5; color: #3d6b45; font-size: var(--font-size-sm); font-weight: 600; }
+.inbox-message .inbox-call-message svg { flex: none; }
+
+/* emoji-picker-element web component container (composer) */
+.inbox-composer-emoji-picker .inbox-emoji-picker-element { position: absolute; z-index: 45; bottom: calc(100% + 8px); left: 0; }
+.inbox-composer-emoji-picker .inbox-emoji-picker-element emoji-picker { --border-radius: 10px; --box-shadow: 0 12px 28px #0f172a1c; --border-color: var(--line, #dce4ec); width: min(340px, calc(100vw - 40px)); }
+
+/* Location send modal */
+.inbox-location-modal .ui-modal-body { padding-top: 4px; }
+.inbox-location-form { display: grid; gap: 12px; }
+.inbox-location-form label { display: grid; gap: 5px; color: var(--inbox-body-text); font-size: var(--font-size-sm); font-weight: 600; }
+.inbox-location-error { margin: 0; color: #a83a35; font-size: var(--font-size-sm); }
 
 /* Skeleton loaders */
 .inbox-conversation--skeleton { pointer-events: none; }

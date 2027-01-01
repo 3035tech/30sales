@@ -66,7 +66,9 @@ export class EvolutionIncomingMessageWebhookAdapter implements IncomingMessageWe
     const senderPhone = phoneDigits(selectedJid.split('@')[0].split(':')[0]);
     const externalMessageId = string(key.id);
     if ((!isGroup && !isValidPhone(senderPhone)) || !externalMessageId || externalMessageId.length > 250) return null;
-    const messageContent = this.unwrap(record(data.message));
+    const rawMessage = record(data.message);
+    const isViewOnce = 'viewOnceMessage' in rawMessage || 'viewOnceMessageV2' in rawMessage;
+    const messageContent = this.unwrap(rawMessage);
     const rawMessageType = string(data.messageType) ?? this.inferType(messageContent);
     const directMediaType = asMediaType(rawMessageType);
     let messageType = rawMessageType.slice(0, 80);
@@ -94,9 +96,9 @@ export class EvolutionIncomingMessageWebhookAdapter implements IncomingMessageWe
     const unsupportedType = !bodyText && !media && !richContent && !reaction && !encryptedReaction ? messageType.replace(/[^a-z0-9_-]/gi, '').slice(0, 80) || 'unknown' : null;
     const occurredAt = toDate(data.messageTimestamp);
     const groupName = string(data.groupName) ?? string(data.subject);
-    const hasEvolutionMetadata = reaction || encryptedReaction || quotedMessage || richContent || isGroup || unsupportedType;
+    const hasEvolutionMetadata = reaction || encryptedReaction || quotedMessage || richContent || isGroup || unsupportedType || isViewOnce;
     const normalizedEvolutionMetadata: EvolutionMessageMetadata | null = hasEvolutionMetadata
-      ? { ...(evolutionMetadata ?? { reaction: null, quotedMessage: null }), ...(unsupportedType ? { unsupportedType } : {}) }
+      ? { ...(evolutionMetadata ?? { reaction: null, quotedMessage: null }), ...(unsupportedType ? { unsupportedType } : {}), ...(isViewOnce ? { isViewOnce: true as const } : {}) }
       : null;
     return new IncomingWhatsappMessageDto(input.organizationId, input.channelId, this.provider, externalMessageId, `${input.channelId}:${isGroup ? remoteJid : senderPhone}`, isGroup ? (isValidPhone(senderPhone) ? senderPhone : null) : senderPhone, null, authorName, messageType, isGroup || isFromMe ? null : input.classifyCloserSignal(bodyText), bodyText, occurredAt, input.payloadHash, media, normalizedEvolutionMetadata, isGroup ? 'group' : 'direct', isGroup ? groupName?.trim().slice(0, 160) || remoteJid : null, isGroup ? remoteJid : null, isFromMe);
   }

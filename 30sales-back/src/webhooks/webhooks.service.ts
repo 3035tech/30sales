@@ -128,6 +128,9 @@ export class WebhooksService {
           const label = (await getLabels()).find((candidate) => candidate.id === labelId);
           if (label && await this.inboxRepository.syncEvolutionLabelAssociation({ organizationId: channel.organizationId, channelId: channel.id, externalConversationId: `${channel.id}:${phoneDigits}`, labelId, labelName: label.name, color: label.color, action })) processed += 1;
         }
+      } else if (eventName === EVOLUTION_WEBHOOK_EVENT.call) {
+        const callMessage = this.normalizeEvolutionCallEvent(channel.id, channel.organizationId, item, payloadHash);
+        if (callMessage && await this.repository.recordIncomingMessage(callMessage) === 'created') processed += 1;
       } else {
         const safeEventName = eventName.replace(/[^a-z0-9._-]/g, '_').slice(0, 120);
         const normalizedEventName = this.isKnownEvolutionEvent(safeEventName) ? safeEventName : `unknown.${safeEventName || 'event'}`;
@@ -367,6 +370,24 @@ export class WebhooksService {
       ? this.evolutionMessageAdapter.extractText(this.evolutionMessageAdapter.unwrap(Object.keys(content).length > 0 ? content : editedContent))?.slice(0, 16000) ?? null
       : null;
     return new EvolutionMessageMutationDto(organizationId, channelId, rawMessageId, externalEventId, eventType, bodyText, payloadHash);
+  }
+
+  private normalizeEvolutionCallEvent(channelId: string, organizationId: string, value: unknown, payloadHash: string): IncomingWhatsappMessageDto | null {
+    const data = this.record(value);
+    const from = this.string(data.from) ?? this.string(data.fromNumber);
+    if (!from) return null;
+    const phoneDigits = this.phoneDigits(from.split('@')[0].split(':')[0]);
+    if (!this.isValidPhone(phoneDigits)) return null;
+    const rawStatus = this.string(data.status)?.toLowerCase() ?? 'received';
+    const callStatus = rawStatus === 'missed' || rawStatus === 'rejected' || rawStatus === 'ringing' || rawStatus === 'completed' ? rawStatus : 'received';
+    const externalMessageId = this.string(data.id) ?? createHash('sha256').update(`${channelId}:call:${phoneDigits}:${payloadHash}`).digest('hex');
+    if (externalMessageId.length > 250) return null;
+    return new IncomingWhatsappMessageDto(
+      organizationId, channelId, 'evolution', externalMessageId,
+      `${channelId}:${phoneDigits}`, phoneDigits, null, null, 'call', null, null,
+      new Date(), payloadHash, null,
+      { reaction: null, quotedMessage: null, callStatus },
+    );
   }
 
   private isKnownEvolutionEvent(eventName: string): boolean {

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { ChannelCredentialsDto } from '../channels/channels.dto';
 import { EvolutionMessagingAdapter } from './evolution-messaging.adapter';
 import { MetaCloudMessagingAdapter } from './meta-cloud-messaging.adapter';
-import type { ChannelMessagingAdapter, ChannelMessagingCapabilities, ChannelMessagingProvider, ContactMessageFields, GroupParticipantsResult, MessagingAdapterContext, ProviderMutationResult, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
+import type { ChannelMessagingAdapter, ChannelMessagingCapabilities, ChannelMessagingProvider, ContactMessageFields, LocationMessageFields, GroupParticipantsResult, MessagingAdapterContext, ProviderMutationResult, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
 import type { PreparedOutboundMedia } from './outbound-media';
 
 @Injectable()
@@ -23,6 +23,16 @@ export class ChannelMessagingAdapterRegistry {
 
   sendContact(input: MessagingAdapterContext & { contact: ContactMessageFields }): Promise<ProviderSendResult> {
     return this.adapter(input.credentials).sendContact(input);
+  }
+
+  sendLocation(input: MessagingAdapterContext & { location: LocationMessageFields }): Promise<ProviderSendResult | 'unsupported'> {
+    const adapter = this.adapter(input.credentials);
+    return adapter.sendLocation ? adapter.sendLocation(input) : Promise.resolve('unsupported');
+  }
+
+  sendSticker(input: MessagingAdapterContext & { media: PreparedOutboundMedia }): Promise<ProviderSendResult | 'unsupported'> {
+    const adapter = this.adapter(input.credentials);
+    return adapter.sendSticker ? adapter.sendSticker(input) : Promise.resolve('unsupported');
   }
 
   editMessage(input: MessagingAdapterContext & { targetMessage: QuotedMessage; bodyText: string }): Promise<ProviderMutationResult | 'unsupported'> {

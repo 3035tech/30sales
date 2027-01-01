@@ -92,6 +92,14 @@ export const sendConversationContactSchema = z.object({
   idempotencyKey: z.string().uuid(),
 }).strict();
 export type SendConversationContactDto = z.infer<typeof sendConversationContactSchema>;
+export const sendConversationLocationSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  name: z.string().trim().max(160).optional(),
+  address: z.string().trim().max(500).optional(),
+  idempotencyKey: z.string().uuid(),
+}).strict();
+export type SendConversationLocationDto = z.infer<typeof sendConversationLocationSchema>;
 export type OutboundMediaInputDto = { readonly id: string; readonly mediaType: typeof OUTBOUND_MEDIA_TYPE[keyof typeof OUTBOUND_MEDIA_TYPE]; readonly mimeType: string; readonly fileName: string; readonly sizeBytes: number; readonly sha256: string };
 export const createConversationNoteSchema = z.object({ bodyText: z.string().trim().min(1).max(4096), idempotencyKey: z.string().uuid() }).strict();
 export type CreateConversationNoteDto = z.infer<typeof createConversationNoteSchema>;

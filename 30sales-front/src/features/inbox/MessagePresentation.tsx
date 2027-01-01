@@ -1,7 +1,7 @@
 import { Modal } from '../../components/ui/Modal'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Check, CheckCheck, ChevronDown, ChevronUp, CircleHelp, CircleX, Clock3, MessageSquareText } from 'lucide-react'
+import { Check, CheckCheck, ChevronDown, ChevronUp, CircleHelp, CircleX, Clock3, MapPin, MessageSquareText, Phone, PhoneMissed } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../lib/api'
 import { operationDateKey } from '../../lib/dateTime'
@@ -200,4 +200,49 @@ export function InboxLinkPreview({ url }: { url: string }) {
       {preview.description && <p className="inbox-link-preview-desc">{preview.description}</p>}
     </div>
   </a>
+}
+
+export function InboxLocationCard({ bodyText }: { bodyText: string }) {
+  const { t } = useTranslation()
+  const address = bodyText.replace(/^📍\s*/, '')
+  const mapsUrl = `https://maps.google.com/?q=${encodeURIComponent(address)}`
+  return <a className="inbox-location-card" href={mapsUrl} target="_blank" rel="noopener noreferrer" aria-label={t('inbox.locationMessage')}>
+    <MapPin size={16} aria-hidden="true" />
+    <span>{address}</span>
+  </a>
+}
+
+export function InboxCallMessage({ callStatus }: { callStatus: string }) {
+  const { t } = useTranslation()
+  const isMissed = callStatus === 'missed' || callStatus === 'rejected'
+  const label = t(`inbox.call.${callStatus}`, { defaultValue: t('inbox.call.received') })
+  return <p className="inbox-call-message">
+    {isMissed ? <PhoneMissed size={15} aria-hidden="true" /> : <Phone size={15} aria-hidden="true" />}
+    <span>{label}</span>
+  </p>
+}
+
+export function InboxEmojiPicker({ onEmojiSelect }: { onEmojiSelect: (emoji: string) => void }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    let picker: HTMLElement | null = null
+    void import('emoji-picker-element').then(({ Picker }) => {
+      if (!containerRef.current) return
+      picker = new Picker() as unknown as HTMLElement
+      container.appendChild(picker)
+      const handleClick = (event: Event) => {
+        const emoji = (event as CustomEvent<{ unicode?: string }>).detail.unicode
+        if (emoji) onEmojiSelect(emoji)
+      }
+      picker.addEventListener('emoji-click', handleClick)
+    })
+    return () => {
+      if (picker && container.contains(picker)) picker.remove()
+    }
+  // onEmojiSelect is stable (useCallback at call site), intentionally no dep
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return <div ref={containerRef} className="inbox-emoji-picker-element" />
 }

@@ -13,7 +13,7 @@ const groupInfoSchema = z.object({ participants: z.array(z.object({ wa_id: z.str
 @Injectable()
 export class MetaCloudMessagingAdapter implements ChannelMessagingAdapter {
   readonly provider = CHANNEL_PROVIDER.whatsappCloudApi;
-  readonly capabilities = { directMessages: true, groupReplies: false, groupParticipants: true, reactions: true, quotedReplies: true, media: true, contactCards: true } as const;
+  readonly capabilities = { directMessages: true, groupReplies: false, groupParticipants: true, reactions: true, quotedReplies: true, media: true, contactCards: true, locationMessages: false, stickerMessages: false } as const;
 
   async sendText(input: MessagingAdapterContext & { bodyText: string; targetMessage: QuotedMessage | null; mode: 'reply' | 'reaction' }): Promise<ProviderSendResult> {
     const credentials = this.credentials(input.credentials);

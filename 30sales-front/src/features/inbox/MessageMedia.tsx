@@ -151,13 +151,15 @@ export function InboxMediaAttachment({ attachment, label, sent, load, onOpen, on
     return () => { cancelled = true; observer.disconnect() }
   }, [attachment.id, attachment.status, failed, load, src])
   useEffect(() => () => { if (src) URL.revokeObjectURL(src) }, [src])
+  const isSticker = attachment.mediaType === 'sticker'
   const isAudio = attachment.mediaType === 'audio'
-  const isImage = attachment.mediaType === 'image' || attachment.mimeType?.toLowerCase().startsWith('image/') === true
-  return <div className={`inbox-inline-image${isImage ? ' is-image' : ''}${isAudio ? ' inbox-inline-audio' : ''}${sent ? ' is-sent' : ''}`} ref={containerRef}>
-    {src && isImage ? <button type="button" className="inbox-inline-image-preview" onClick={() => onOpen(attachment)} aria-label={t('inbox.openAttachment', { name: attachment.fileName ?? label })}><img src={src} alt={attachment.fileName ?? label} loading="lazy" /><span className="inbox-inline-image-open"><Eye size={15} aria-hidden="true" />{t('inbox.viewAttachment')}</span></button>
+  const isImage = !isSticker && (attachment.mediaType === 'image' || attachment.mimeType?.toLowerCase().startsWith('image/') === true)
+  return <div className={`inbox-inline-image${isImage ? ' is-image' : ''}${isSticker ? ' is-sticker' : ''}${isAudio ? ' inbox-inline-audio' : ''}${sent ? ' is-sent' : ''}`} ref={containerRef}>
+    {src && isSticker ? <img className="inbox-sticker-img" src={src} alt={label} loading="lazy" />
+      : src && isImage ? <button type="button" className="inbox-inline-image-preview" onClick={() => onOpen(attachment)} aria-label={t('inbox.openAttachment', { name: attachment.fileName ?? label })}><img src={src} alt={attachment.fileName ?? label} loading="lazy" /><span className="inbox-inline-image-open"><Eye size={15} aria-hidden="true" />{t('inbox.viewAttachment')}</span></button>
       : src && attachment.mediaType === 'video' ? <video className="inbox-inline-video" src={src} controls preload="metadata" aria-label={attachment.fileName ?? label} />
       : src && isAudio ? <div className="inbox-inline-audio-row"><InboxAudioPlayer src={src} label={t('inbox.mediaTypes.audio')} compact /><a className="inbox-audio-download" href={src} download={attachment.fileName ?? 'audio'} aria-label={t('inbox.downloadAttachment', { name: t('inbox.mediaTypes.audio') })} title={t('inbox.download')}><Download size={15} aria-hidden="true" /></a></div>
       : <span className="inbox-inline-image-placeholder">{isAudio ? failed ? t('inbox.attachmentDownloadFailed') : t('inbox.mediaTypes.audio') : failed ? label : attachment.fileName ?? label}</span>}
-    {!isAudio && <div className="inbox-inline-image-tools"><span>{attachment.fileName ?? label}</span><div className="inbox-inline-image-actions">{sent && <span className="inbox-attachment-sent"><Check size={12} aria-hidden="true" />{t('inbox.attachmentSent')}</span>}<IconButton label={t('inbox.downloadAttachment', { name: attachment.fileName ?? label })} onClick={() => onDownload(attachment)}><Download size={14} aria-hidden="true" /></IconButton></div></div>}
+    {!isAudio && !isSticker && <div className="inbox-inline-image-tools"><span>{attachment.fileName ?? label}</span><div className="inbox-inline-image-actions">{sent && <span className="inbox-attachment-sent"><Check size={12} aria-hidden="true" />{t('inbox.attachmentSent')}</span>}<IconButton label={t('inbox.downloadAttachment', { name: attachment.fileName ?? label })} onClick={() => onDownload(attachment)}><Download size={14} aria-hidden="true" /></IconButton></div></div>}
   </div>
 }

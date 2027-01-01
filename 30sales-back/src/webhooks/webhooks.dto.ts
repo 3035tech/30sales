@@ -121,6 +121,8 @@ export type EvolutionMessageMetadata = {
   quotedMessage: { externalMessageId: string | null; bodyText: string | null } | null;
   richContent?: { kind: 'poll'; title: string; options: string[]; resultsStatus?: EvolutionPollResultsStatus; results?: EvolutionPollResults } | { kind: 'card'; title: string | null; body: string | null; buttonLabel: string | null; buttonUrl: string | null } | null;
   author?: { name: string | null; phone: string | null } | null;
+  callStatus?: 'missed' | 'ringing' | 'rejected' | 'completed' | string;
+  isViewOnce?: true;
 };
 
 export class InboundMediaDto {

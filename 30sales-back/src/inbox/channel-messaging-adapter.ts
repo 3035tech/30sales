@@ -7,6 +7,7 @@ export type ProviderSendResult = { deliveryState: 'accepted' | 'failed' | 'unkno
 export type ProviderMutationResult = 'accepted' | 'failed' | 'unknown';
 export type QuotedMessage = { externalMessageId: string; remoteJid: string | null; fromMe: boolean; participant: string | null; bodyText: string | null };
 export type ContactMessageFields = Omit<SendConversationContactDto, 'idempotencyKey'>;
+export type LocationMessageFields = { latitude: number; longitude: number; name?: string; address?: string };
 export type MessagingAdapterContext = { providerChannelId: string; recipientPhone: string; credentials: ChannelCredentialsDto; organizationId?: string; channelId?: string; messageId?: string; correlationId?: string | null };
 export type GroupParticipant = { readonly id: string; readonly phone: string | null; readonly name: string | null; readonly isAdmin: boolean };
 export type GroupParticipantsResult = { readonly supported: boolean; readonly participants: GroupParticipant[] };
@@ -18,6 +19,8 @@ export type ChannelMessagingCapabilities = {
   readonly quotedReplies: boolean;
   readonly media: boolean;
   readonly contactCards: boolean;
+  readonly locationMessages: boolean;
+  readonly stickerMessages: boolean;
 };
 
 export interface ChannelMessagingAdapter {
@@ -26,6 +29,8 @@ export interface ChannelMessagingAdapter {
   sendText(input: MessagingAdapterContext & { bodyText: string; targetMessage: QuotedMessage | null; mode: 'reply' | 'reaction' }): Promise<ProviderSendResult>;
   sendMedia(input: MessagingAdapterContext & { bodyText: string; media: PreparedOutboundMedia }): Promise<ProviderSendResult>;
   sendContact(input: MessagingAdapterContext & { contact: ContactMessageFields }): Promise<ProviderSendResult>;
+  sendLocation?(input: MessagingAdapterContext & { location: LocationMessageFields }): Promise<ProviderSendResult>;
+  sendSticker?(input: MessagingAdapterContext & { media: PreparedOutboundMedia }): Promise<ProviderSendResult>;
   editMessage?(input: MessagingAdapterContext & { targetMessage: QuotedMessage; bodyText: string }): Promise<ProviderMutationResult>;
   deleteMessageForEveryone?(input: MessagingAdapterContext & { targetMessage: QuotedMessage }): Promise<ProviderMutationResult>;
   sendPresence?(input: MessagingAdapterContext & { state: 'composing' | 'paused' }): Promise<void>;

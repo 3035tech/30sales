@@ -5,6 +5,7 @@ export const OUTBOUND_MEDIA_TYPE = {
   video: 'video',
   audio: 'audio',
   document: 'document',
+  sticker: 'sticker',
 } as const;
 
 export const OUTBOUND_MEDIA_ATTACHMENT_STATUS = {
@@ -31,6 +32,8 @@ export const OUTBOUND_MEDIA_MIME_TYPE = {
 
 export const OUTBOUND_MEDIA_ALLOWED_MIME_TYPES = Object.values(OUTBOUND_MEDIA_MIME_TYPE);
 
+export const OUTBOUND_MEDIA_STICKER_LIMIT_BYTES = 500 * 1024;
+
 export const OUTBOUND_MEDIA_ERROR = {
   missing: 'MEDIA_FILE_REQUIRED',
   tooLarge: 'MEDIA_SIZE_LIMIT_EXCEEDED',
@@ -38,4 +41,5 @@ export const OUTBOUND_MEDIA_ERROR = {
   invalidContent: 'MEDIA_CONTENT_INVALID',
   storageFailed: 'MEDIA_STORAGE_FAILED',
   audioCaptionUnsupported: 'MEDIA_AUDIO_CAPTION_UNSUPPORTED',
+  stickerTypeMismatch: 'STICKER_MUST_BE_WEBP',
 } as const;

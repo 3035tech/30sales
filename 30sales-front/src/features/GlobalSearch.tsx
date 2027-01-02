@@ -117,7 +117,7 @@ export function GlobalSearch({ open, onOpenChange, onNavigate }: GlobalSearchPro
     } else if (result.kind === 'conversation') {
       onNavigate('inbox', { conversationId: result.id })
     } else if (result.kind === 'account') {
-      onNavigate('leads', { search: result.primary })
+      onNavigate('accounts', {})
     } else {
       onNavigate('leads', { search: result.primary })
     }

@@ -152,6 +152,13 @@ export function useNotifications({
   const openNotification = async (notification: UserNotificationDto) => {
     const scopeRevision = notificationScopeRevision.current
     setNotificationOpenError(false)
+    const isQuotaNotification = notification.notificationType === USER_NOTIFICATION_TYPE.assistantOpenAiQuotaExhausted || notification.notificationType === USER_NOTIFICATION_TYPE.assistantAnthropicQuotaExhausted
+    if (isQuotaNotification) {
+      setNotificationsOpen(false)
+      onNavigateRef.current('assistant', { businessLineId: null })
+      try { await api.notifications.markRead(notification.id); if (scopeRevision !== notificationScopeRevision.current) return; notificationRefreshRevision.current += 1; setNotifications((items) => items.filter((item) => item.id !== notification.id)); setUnreadNotificationCount((count) => Math.max(0, count - 1)) } catch { if (scopeRevision === notificationScopeRevision.current) setNotificationOpenError(true) }
+      return
+    }
     const hasDestination = Boolean(notification.taskId || notification.handoffId || notification.opportunityId || notification.channelId || notification.conversationId)
     if (!hasDestination) { setNotificationOpenError(true); return }
     setNotificationsOpen(false)

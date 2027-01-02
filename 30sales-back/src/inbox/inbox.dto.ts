@@ -113,6 +113,30 @@ export const sendConversationPollSchema = z.object({
   idempotencyKey: z.string().uuid(),
 }).strict();
 export type SendConversationPollDto = z.infer<typeof sendConversationPollSchema>;
+export const sendConversationInteractiveSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('buttons'),
+    bodyText: z.string().trim().min(1).max(1024),
+    footer: z.string().trim().max(60).optional(),
+    buttons: z.array(z.string().trim().min(1).max(20)).min(1).max(3),
+    idempotencyKey: z.string().uuid(),
+  }).strict(),
+  z.object({
+    kind: z.literal('list'),
+    bodyText: z.string().trim().min(1).max(1024),
+    buttonText: z.string().trim().min(1).max(20),
+    footer: z.string().trim().max(60).optional(),
+    sections: z.array(z.object({
+      title: z.string().trim().max(24).optional(),
+      rows: z.array(z.object({
+        title: z.string().trim().min(1).max(24),
+        description: z.string().trim().max(72).optional(),
+      })).min(1).max(10),
+    })).min(1).max(10),
+    idempotencyKey: z.string().uuid(),
+  }).strict(),
+]);
+export type SendConversationInteractiveDto = z.infer<typeof sendConversationInteractiveSchema>;
 export type OutboundMediaInputDto = { readonly id: string; readonly mediaType: typeof OUTBOUND_MEDIA_TYPE[keyof typeof OUTBOUND_MEDIA_TYPE]; readonly mimeType: string; readonly fileName: string; readonly sizeBytes: number; readonly sha256: string };
 export const createConversationNoteSchema = z.object({ bodyText: z.string().trim().min(1).max(4096), idempotencyKey: z.string().uuid() }).strict();
 export type CreateConversationNoteDto = z.infer<typeof createConversationNoteSchema>;

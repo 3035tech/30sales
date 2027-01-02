@@ -1227,6 +1227,8 @@ export const outboxEvents = pgTable('outbox_events', {
   unique('outbox_events_org_idempotency_unique').on(table.organizationId, table.idempotencyKey),
   index('outbox_events_org_status_available_idx').on(table.organizationId, table.status, table.availableAt),
   index('outbox_events_org_aggregate_idx').on(table.organizationId, table.aggregateType, table.aggregateId),
+  index('outbox_events_org_event_type_status_idx').on(table.organizationId, table.eventType, table.status),
+  index('outbox_events_event_type_status_available_idx').on(table.eventType, table.status, table.availableAt),
 ]);
 
 export const inboxReplyAssessments = pgTable('inbox_reply_assessments', {

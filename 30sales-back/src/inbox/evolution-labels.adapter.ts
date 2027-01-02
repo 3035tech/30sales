@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { evolutionFetch } from '../common/evolution-http-client';
 import { assertPublicEvolutionTarget, UnsafeExternalTargetError } from '../common/assert-public-evolution-target';
 import { readLimitedJsonResponse } from '../common/read-limited-json-response';
@@ -9,6 +9,8 @@ const RESPONSE_LIMIT = 64 * 1024;
 
 @Injectable()
 export class EvolutionLabelsAdapter {
+  private readonly logger = new Logger(EvolutionLabelsAdapter.name);
+
   async setContactBlocked(instanceName: string, number: string, blocked: boolean, credentials: Extract<ChannelCredentialsDto, { provider: 'evolution' }>): Promise<void> {
     try { await assertPublicEvolutionTarget(credentials.baseUrl); }
     catch (error) { throw new ServiceUnavailableException({ code: 'WHATSAPP_BLOCK_UNAVAILABLE', message: error instanceof UnsafeExternalTargetError ? 'The Evolution API host is unavailable.' : 'The Evolution API could not be reached.' }); }
@@ -17,8 +19,13 @@ export class EvolutionLabelsAdapter {
     try {
       const url = new URL(`/chat/updateBlockStatus/${encodeURIComponent(instanceName)}`, `${credentials.baseUrl.replace(/\/+$/, '')}/`);
       const response = await evolutionFetch(url, { method: 'POST', signal: controller.signal, headers: { accept: 'application/json', apikey: credentials.apiKey, 'content-type': 'application/json' }, body: JSON.stringify({ number, status: blocked ? 'block' : 'unblock' }) });
-      if (!response.ok) throw new Error('EVOLUTION_BLOCK_REJECTED');
-    } catch {
+      if (!response.ok) {
+        const body = await response.text().catch(() => '');
+        this.logger.warn(`Evolution block rejected: HTTP ${response.status} instance=${instanceName} body=${body.slice(0, 512)}`);
+        throw new Error('EVOLUTION_BLOCK_REJECTED');
+      }
+    } catch (error) {
+      if ((error as Error)?.message !== 'EVOLUTION_BLOCK_REJECTED') this.logger.warn(`Evolution block network error: instance=${instanceName} error=${String(error)}`);
       throw new ServiceUnavailableException({ code: 'WHATSAPP_BLOCK_UNAVAILABLE', message: 'The WhatsApp block operation could not be completed.' });
     } finally { clearTimeout(timeout); }
   }

@@ -59,6 +59,14 @@ export class MetaCloudMessagingAdapter implements ChannelMessagingAdapter {
     return this.post(this.messageUrl(input.providerChannelId), { messaging_product: 'whatsapp', recipient_type: 'individual', to: input.recipientPhone, type: 'contacts', contacts: [contact] }, credentials.accessToken, 30_000);
   }
 
+  async sendReadReceipt(input: { providerChannelId: string; externalConversationId: string; externalMessageId: string; credentials: ChannelCredentialsDto }): Promise<void> {
+    const credentials = this.credentials(input.credentials);
+    try {
+      const response = await fetch(this.messageUrl(input.providerChannelId), { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${credentials.accessToken}` }, body: JSON.stringify({ messaging_product: 'whatsapp', status: 'read', message_id: input.externalMessageId }), signal: AbortSignal.timeout(8_000), redirect: 'error' });
+      await response.body?.cancel();
+    } catch { /* fire-and-forget */ }
+  }
+
   async listGroupParticipants(input: { providerChannelId: string; groupJid: string; credentials: ChannelCredentialsDto }): Promise<GroupParticipantsResult> {
     const credentials = this.credentials(input.credentials);
     if (!input.groupJid || input.groupJid.length > 300 || input.groupJid.includes('/')) throw new Error('GROUP_IDENTIFIER_INVALID');

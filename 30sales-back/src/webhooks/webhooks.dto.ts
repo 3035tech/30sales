@@ -123,6 +123,7 @@ export type EvolutionMessageMetadata = {
   author?: { name: string | null; phone: string | null } | null;
   callStatus?: 'missed' | 'ringing' | 'rejected' | 'completed' | string;
   isViewOnce?: true;
+  isEdited?: true;
 };
 
 export class InboundMediaDto {
@@ -186,6 +187,9 @@ const evolutionMessageMetadataSchema = z.object({
   quotedMessage: z.object({ externalMessageId: z.string().max(250).nullable(), bodyText: z.string().max(2000).nullable() }).nullable(),
   richContent: z.union([z.object({ kind: z.literal('poll'), title: z.string().max(4096), options: z.array(z.string().max(200)).max(20), resultsStatus: z.enum(['pending', 'available', 'unsupported', 'failed', 'unavailable']).optional(), results: z.object({ updatedAt: z.string().datetime(), options: z.array(z.object({ name: z.string().max(200), count: z.number().int().min(0).max(10000), voters: z.array(z.object({ id: z.string().max(250), name: z.string().max(160).nullable(), phone: z.string().max(20).nullable() }).strict()).max(1000) }).strict()).max(20) }).strict().optional() }).strict(), z.object({ kind: z.literal('card'), title: z.string().max(500).nullable(), body: z.string().max(4096).nullable(), buttonLabel: z.string().max(120).nullable(), buttonUrl: z.string().url().max(2048).nullable() }).strict()]).nullable().optional(),
   author: z.object({ name: z.string().max(160).nullable(), phone: z.string().max(20).nullable() }).nullable().optional(),
+  callStatus: z.string().min(1).max(40).optional(),
+  isViewOnce: z.literal(true).optional(),
+  isEdited: z.literal(true).optional(),
 }).strict();
 
 export const evolutionHistoryMessageSchema = z.object({

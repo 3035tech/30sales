@@ -37,6 +37,7 @@ function phoneDigits(value: string): string { return value.split('@')[0].split('
 function isValidPhone(value: string): boolean { return value.length >= 8 && value.length <= 15 && value[0] !== '0'; }
 function asMediaType(value: string): InboundMediaType | null {
   const normalized = value.toLowerCase().replace(/message$/, '');
+  if (normalized === 'gif') return 'video';
   return normalized === 'image' || normalized === 'video' || normalized === 'audio' || normalized === 'document' || normalized === 'sticker' ? normalized : null;
 }
 function normalizeExternalIdentity(value: string | null): string | null {

@@ -359,8 +359,21 @@ export class InboxService {
     const result = await this.messageRepo.markRead(new ConversationReadDto(context.organizationId, conversationId, context.userId, input.lastInboundMessageId, request.correlationId, context.isPlatformOrganizationContext));
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'invalid_message') throw new BadRequestException({ code: 'INVALID_READ_CURSOR', message: 'The read cursor must reference an inbound message in this conversation.' });
+    if (result.advanced && result.cursorExternalMessageId) void this.syncReadReceipt(context.organizationId, conversationId, result.cursorExternalMessageId, request.correlationId);
     return result;
   }
+
+  private async syncReadReceipt(organizationId: string, conversationId: string, externalMessageId: string, correlationId: string | null) {
+    try {
+      const target = await this.messageRepo.getReadReceiptTarget(organizationId, conversationId, externalMessageId);
+      if (!target) return;
+      const credentials = await this.credentialResolver.resolve(organizationId, target.channelId, target.credentials);
+      await this.messagingAdapters.sendReadReceipt({ providerChannelId: target.providerChannelId, externalConversationId: target.externalConversationId, externalMessageId: target.externalMessageId, credentials });
+    } catch (error: unknown) {
+      this.logger.warn(JSON.stringify({ event: 'inbox_read_receipt_sync_failed', organizationId, conversationId, correlationId, reason: error instanceof Error ? error.name : 'unknown_error' }));
+    }
+  }
+
   async getLinkPreview(request: ApiRequestDto, rawUrl: string): Promise<LinkPreviewDto | null> {
     await this.tenantAccess.require(request, 'read', 'inbox');
     return this.linkPreview.getLinkPreview(rawUrl);

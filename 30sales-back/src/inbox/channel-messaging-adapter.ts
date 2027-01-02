@@ -34,5 +34,6 @@ export interface ChannelMessagingAdapter {
   editMessage?(input: MessagingAdapterContext & { targetMessage: QuotedMessage; bodyText: string }): Promise<ProviderMutationResult>;
   deleteMessageForEveryone?(input: MessagingAdapterContext & { targetMessage: QuotedMessage }): Promise<ProviderMutationResult>;
   sendPresence?(input: MessagingAdapterContext & { state: 'composing' | 'paused' }): Promise<void>;
+  sendReadReceipt?(input: { providerChannelId: string; externalConversationId: string; externalMessageId: string; credentials: ChannelCredentialsDto }): Promise<void>;
   listGroupParticipants(input: { providerChannelId: string; groupJid: string; credentials: ChannelCredentialsDto }): Promise<GroupParticipantsResult>;
 }

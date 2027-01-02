@@ -113,6 +113,18 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
     if (!response.ok) throw new Error('EVOLUTION_PRESENCE_REJECTED');
   }
 
+  async sendReadReceipt(input: { providerChannelId: string; externalConversationId: string; externalMessageId: string; credentials: ChannelCredentialsDto }): Promise<void> {
+    const credentials = this.credentials(input.credentials);
+    const url = `${credentials.baseUrl.replace(/\/+$/, '')}/chat/markMessageAsRead/${encodeURIComponent(input.providerChannelId)}`;
+    try { await assertPublicEvolutionTarget(url); } catch { return; }
+    try {
+      const rawJid = input.externalConversationId.slice(input.externalConversationId.indexOf(':') + 1);
+      const remoteJid = rawJid.includes('@') ? rawJid : `${rawJid}@s.whatsapp.net`;
+      const response = await evolutionFetch(url, { method: 'PUT', headers: { apikey: credentials.apiKey, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ readMessages: [{ key: { remoteJid, fromMe: false, id: input.externalMessageId } }] }), signal: AbortSignal.timeout(8_000), redirect: 'error' });
+      await response.body?.cancel();
+    } catch { /* fire-and-forget */ }
+  }
+
   async listGroupParticipants(input: { providerChannelId: string; groupJid: string; credentials: ChannelCredentialsDto }): Promise<GroupParticipantsResult> {
     const credentials = this.credentials(input.credentials);
     if (!input.groupJid.endsWith('@g.us') || input.groupJid.length > 250) throw new Error('GROUP_IDENTIFIER_INVALID');

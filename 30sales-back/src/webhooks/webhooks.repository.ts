@@ -809,7 +809,7 @@ export class WebhooksRepository {
       }).onConflictDoNothing({ target: [inboxEvents.organizationId, inboxEvents.provider, inboxEvents.externalEventId] }).returning({ id: inboxEvents.id });
       if (!event) return 'duplicate';
 
-      const [message] = await transaction.select({ id: messages.id, conversationId: messages.conversationId, isDeleted: messages.isDeleted })
+      const [message] = await transaction.select({ id: messages.id, conversationId: messages.conversationId, isDeleted: messages.isDeleted, bodyText: messages.bodyText, providerMetadata: messages.providerMetadata })
         .from(messages)
         .innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.organizationId, messages.organizationId)))
         .where(and(eq(messages.organizationId, input.organizationId), eq(messages.externalMessageId, input.externalMessageId), eq(conversations.provider, 'evolution'), eq(conversations.channelId, input.channelId)))
@@ -825,7 +825,9 @@ export class WebhooksRepository {
           .where(and(eq(messages.id, message.id), eq(messages.organizationId, input.organizationId)));
       } else {
         if (!input.bodyText || message.isDeleted) return 'unchanged';
-        await transaction.update(messages).set({ bodyText: input.bodyText })
+        if (input.bodyText === message.bodyText && message.providerMetadata?.evolution?.isEdited) return 'unchanged';
+        const providerMetadata = { ...message.providerMetadata, evolution: { ...message.providerMetadata?.evolution, isEdited: true as const } };
+        await transaction.update(messages).set({ bodyText: input.bodyText, providerMetadata })
           .where(and(eq(messages.id, message.id), eq(messages.organizationId, input.organizationId)));
       }
       await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: message.conversationId, occurredAt: new Date().toISOString() })})`);

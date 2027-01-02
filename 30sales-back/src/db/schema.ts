@@ -54,11 +54,15 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | { [key:
 export type MessageProviderMetadata = {
   evolution?: {
     source?: 'provider_echo';
+    unsupportedType?: string;
     reaction?: { targetExternalMessageId: string; emoji: string } | null;
     encryptedReaction?: { targetExternalMessageId: string } | null;
     quotedMessage?: { externalMessageId: string | null; bodyText: string | null } | null;
     richContent?: { kind: 'poll'; title: string; options: string[]; resultsStatus?: 'pending' | 'available' | 'unsupported' | 'failed' | 'unavailable'; results?: { updatedAt: string; options: Array<{ name: string; count: number; voters: Array<{ id: string; name: string | null; phone: string | null }> }> } } | { kind: 'card'; title: string | null; body: string | null; buttonLabel: string | null; buttonUrl: string | null } | null;
     author?: { name: string | null; phone: string | null } | null;
+    callStatus?: 'missed' | 'ringing' | 'rejected' | 'completed' | string;
+    isViewOnce?: true;
+    isEdited?: true;
   } | null;
 };
 

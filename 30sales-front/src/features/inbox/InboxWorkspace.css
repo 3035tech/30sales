@@ -412,6 +412,7 @@
 .inbox-message:has(.inbox-message-reactions) { margin-bottom:8px; }
 .inbox-message:has(.inbox-inline-message-meta) > .inbox-message-meta time,.inbox-message:has(.inbox-inline-message-meta) .inbox-outbound-status { display:none; }
 .inbox-inline-message-meta { display:inline-flex; align-items:baseline; gap:3px; margin:0 0 0 8px; color:#667781; font-size:11px; font-variant-numeric:tabular-nums; line-height:inherit; white-space:nowrap; vertical-align:baseline; }
+.inbox-inline-edited { font-style:italic; }
 .inbox-inline-message-status { display:inline-flex; flex:none; align-items:center; gap:2px; color:#667781; }
 .inbox-inline-message-status.is-read { color:#36a9e7; }
 .inbox-inline-message-status[data-delivery-state="failed"] { color:#b42318; }
@@ -922,6 +923,9 @@
 /* View-once badge */
 .inbox-view-once-badge { display:inline-flex; align-items:center; gap:5px; margin:4px 0 2px; padding:3px 9px; border-radius:999px; background:#fef9c3; color:#854d0e; font-size:var(--font-size-xs); font-weight:600; cursor:default; }
 .inbox-view-once-badge svg { flex:none; }
+
+/* Edited badge */
+.inbox-message-edited { display:inline-block; margin:3px 0 2px; color:var(--inbox-icon-color); font-size:var(--font-size-xs); font-style:italic; opacity:0.75; cursor:default; }
 
 /* Location card (inbound/outbound message) */
 .inbox-message .inbox-location-card { display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid #c9dbef; border-radius: 10px; background: var(--inbox-bg-subtle); color: #1e4169; text-decoration: none; font-size: var(--font-size-sm); font-weight: 600; transition: background 0.15s, border-color 0.15s; }

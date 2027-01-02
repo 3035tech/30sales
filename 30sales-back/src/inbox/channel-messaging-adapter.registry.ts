@@ -50,6 +50,11 @@ export class ChannelMessagingAdapterRegistry {
     return adapter.sendPresence ? adapter.sendPresence(input) : Promise.resolve();
   }
 
+  sendReadReceipt(input: { providerChannelId: string; externalConversationId: string; externalMessageId: string; credentials: ChannelCredentialsDto }): Promise<void> {
+    const adapter = this.adapter(input.credentials);
+    return adapter.sendReadReceipt ? adapter.sendReadReceipt(input) : Promise.resolve();
+  }
+
   listGroupParticipants(input: { providerChannelId: string; groupJid: string; credentials: ChannelCredentialsDto }): Promise<GroupParticipantsResult> {
     return this.adapter(input.credentials).listGroupParticipants(input);
   }

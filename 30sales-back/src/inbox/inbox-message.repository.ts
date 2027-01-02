@@ -108,8 +108,11 @@ export class InboxMessageRepository {
     return database.transaction(async (transaction) => {
       if (!await this.convRepo.canAccessConversationLineInTransaction(transaction, input.organizationId, input.conversationId, input.userId, input.isPlatformOrganizationContext)) return false;
       const occurredAt = new Date();
-      const [updated] = await transaction.update(messages).set({ bodyText: input.bodyText }).where(and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), eq(messages.direction, 'outbound'), eq(messages.externalMessageId, input.externalMessageId), eq(messages.isDeleted, false))).returning({ id: messages.id });
-      if (!updated) return false;
+      const msgWhere = and(eq(messages.id, input.messageId), eq(messages.conversationId, input.conversationId), eq(messages.organizationId, input.organizationId), eq(messages.direction, 'outbound'), eq(messages.externalMessageId, input.externalMessageId), eq(messages.isDeleted, false));
+      const [existing] = await transaction.select({ id: messages.id, providerMetadata: messages.providerMetadata }).from(messages).where(msgWhere).for('update').limit(1);
+      if (!existing) return false;
+      const providerMetadata = { ...existing.providerMetadata, evolution: { ...existing.providerMetadata?.evolution, isEdited: true as const } };
+      await transaction.update(messages).set({ bodyText: input.bodyText, providerMetadata }).where(eq(messages.id, existing.id));
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'conversation.message_edited', entityType: 'message', entityId: input.messageId, correlationId: input.correlationId, afterState: { conversationId: input.conversationId, externalMessageId: input.externalMessageId } });
       await transaction.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: input.conversationId, occurredAt: occurredAt.toISOString() })})`);
       return true;
@@ -149,7 +152,7 @@ export class InboxMessageRepository {
           return new ConversationReadResultDto(input.conversationId, current?.lastReadAt?.toISOString() ?? null);
         }
       }
-      const [message] = await transaction.select({ occurredAt: messages.occurredAt }).from(messages)
+      const [message] = await transaction.select({ occurredAt: messages.occurredAt, externalMessageId: messages.externalMessageId }).from(messages)
         .where(and(eq(messages.id, lastInboundMessageId), eq(messages.organizationId, input.organizationId), eq(messages.conversationId, input.conversationId), eq(messages.direction, 'inbound'))).limit(1);
       if (!message) return 'invalid_message';
       const [current] = await transaction.select({ id: conversationReads.id, lastReadAt: conversationReads.lastReadAt, lastReadMessageId: conversationReads.lastReadMessageId }).from(conversationReads)
@@ -174,8 +177,24 @@ export class InboxMessageRepository {
         await transaction.insert(conversationReads).values({ organizationId: input.organizationId, conversationId: input.conversationId, userId: input.userId, lastReadAt, lastReadMessageId: lastInboundMessageId });
       }
       await transaction.insert(auditEvents).values({ organizationId: input.organizationId, actorUserId: input.userId, actorType: input.isPlatformOrganizationContext ? 'platform' : 'user', action: 'conversation.marked_read', entityType: 'conversation', entityId: input.conversationId, correlationId: input.correlationId, afterState: { lastReadAt: lastReadAt.toISOString(), lastInboundMessageId } });
-      return new ConversationReadResultDto(input.conversationId, lastReadAt.toISOString());
+      return new ConversationReadResultDto(input.conversationId, lastReadAt.toISOString(), true, message.externalMessageId);
     });
+  }
+
+  async getReadReceiptTarget(organizationId: string, conversationId: string, externalMessageId: string) {
+    const [conv] = await database.select({
+      channelId: conversations.channelId,
+      externalConversationId: conversations.externalConversationId,
+      providerChannelId: messagingChannels.providerChannelId,
+      channelActive: messagingChannels.isActive,
+      credentialsCiphertext: messagingChannels.credentialsCiphertext,
+      credentialsIv: messagingChannels.credentialsIv,
+      credentialsAuthTag: messagingChannels.credentialsAuthTag,
+    }).from(conversations)
+      .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
+      .where(and(eq(conversations.id, conversationId), eq(conversations.organizationId, organizationId))).limit(1);
+    if (!conv?.channelId || !conv.channelActive || !conv.credentialsCiphertext || !conv.credentialsIv || !conv.credentialsAuthTag) return null;
+    return { channelId: conv.channelId, providerChannelId: conv.providerChannelId, externalConversationId: conv.externalConversationId, externalMessageId, credentials: { ciphertext: conv.credentialsCiphertext, iv: conv.credentialsIv, authTag: conv.credentialsAuthTag } };
   }
 
   async addNote(input: ConversationNoteCreateDto): Promise<MessageRecordDto | 'not_found' | 'not_owner'> {

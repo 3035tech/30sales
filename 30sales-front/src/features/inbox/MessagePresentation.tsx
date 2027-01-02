@@ -91,14 +91,16 @@ export function InboxMessageBody({ text, trailingContent }: { text: string; trai
   })}{trailingContent && <span className="inbox-inline-message-meta">{trailingContent}</span>}</p>
 }
 
-export function InboxInlineMessageMeta({ occurredAt, timeLabel, direction, deliveryState, deliveryLabel }: {
+export function InboxInlineMessageMeta({ occurredAt, timeLabel, direction, deliveryState, deliveryLabel, isEdited, editedLabel }: {
   occurredAt: string
   timeLabel: string
   direction: 'inbound' | 'outbound'
   deliveryState: 'received' | 'requested' | 'accepted' | 'delivered' | 'read' | 'failed' | 'unknown'
   deliveryLabel: string
+  isEdited?: boolean
+  editedLabel?: string
 }) {
-  return <><time dateTime={occurredAt}>{timeLabel}</time>{direction === 'outbound' && <span className={`inbox-inline-message-status${deliveryState === 'read' ? ' is-read' : ''}`} aria-label={deliveryLabel} data-delivery-state={deliveryState}>
+  return <>{isEdited && editedLabel && <span className="inbox-inline-edited">{editedLabel}</span>}<time dateTime={occurredAt}>{timeLabel}</time>{direction === 'outbound' && <span className={`inbox-inline-message-status${deliveryState === 'read' ? ' is-read' : ''}`} aria-label={deliveryLabel} data-delivery-state={deliveryState}>
     {deliveryState === 'requested' ? <Clock3 size={12} aria-hidden="true" /> : deliveryState === 'failed' ? <CircleX size={12} aria-hidden="true" /> : deliveryState === 'unknown' ? <CircleHelp size={12} aria-hidden="true" /> : deliveryState === 'delivered' || deliveryState === 'read' ? <CheckCheck size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
     {(deliveryState === 'failed' || deliveryState === 'unknown') && <span>{deliveryLabel}</span>}
   </span>}</>

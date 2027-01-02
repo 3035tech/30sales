@@ -2,14 +2,12 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import type { MessageEvent } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { ApiRequestDto } from '../common/api-request.dto';
-import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
-import { retryWithBackoff } from '../common/retry-with-backoff';
 import { LinkPreviewService } from '../common/link-preview.service';
 import { TenantAccessService } from '../common/tenant-access.service';
 import { AssignConversationDto, ConversationAssignDto, ConversationAutomationMode, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, ConversationFollowUpCreateDto, CreateConversationNoteDto, CreateConversationTagDto, LinkPreviewDto, ListConversationsQueryDto, MarkConversationReadInputDto, MessageRecordDto, SendConversationMessageDto, SendConversationMediaDto, SendConversationContactDto, SendConversationLocationDto, SendConversationPollDto, SendConversationInteractiveDto, type ConversationStatusUpdateInputDto, type ReconcileConversationContactInputDto, type CreateConversationOpportunityInputDto, type CreateConversationFollowUpInputDto, type ConversationTypingPresenceInputDto, type UpdateConversationContactDetailsInputDto, type StartLeadConversationInputDto, type SendLeadFirstMessageInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import { InboxRepository } from './inbox.repository';
-import { InboxTagRepository } from './inbox-tag.repository';
+import { InboxTagRepository, type EvolutionTagRemoveSync } from './inbox-tag.repository';
 import { InboxReplySnippetRepository } from './inbox-reply-snippet.repository';
 import { InboxMessageRepository } from './inbox-message.repository';
 import { ChannelCredentialResolverService } from '../channels/channel-credential-resolver.service';
@@ -606,64 +604,19 @@ export class InboxService {
     const result = await this.tagRepo.addTag(new ConversationTagMutationDto(context.organizationId, conversationId, context.userId, input.name, input.color, request.correlationId, context.isPlatformOrganizationContext));
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can add tags.' });
-    // Sync to Evolution asynchronously — tag is already saved locally, response is immediate
-    const syncContext = { event: 'evolution_tag_add_sync', organizationId: context.organizationId, conversationId, tagId: result.id, correlationId: request.correlationId };
-    void this.repository.getEvolutionTagSyncTarget(context.organizationId, conversationId, result.id, context.userId, context.isPlatformOrganizationContext).then(async (target) => {
-      if (!target || target.provider !== CHANNEL_PROVIDER.evolution || !target.phone || !target.ciphertext || !target.iv || !target.authTag) return;
-      // Destructure narrowed values before async closure — TS loses narrowing inside arrow functions
-      const { instanceName, phone, channelId: syncChannelId, ciphertext, iv, authTag } = target;
-      try {
-        const credentials = await this.credentialResolver.resolve(context.organizationId, syncChannelId, { ciphertext, iv, authTag });
-        if (credentials.provider !== CHANNEL_PROVIDER.evolution) return;
-        // Retry transient Evolution API failures with exponential backoff (1s, 2s, 4s)
-        await retryWithBackoff(async () => {
-          const labels = await this.evolutionLabels.list(instanceName, credentials);
-          const matchedLabel = labels.find((label) => label.name.trim().toLocaleLowerCase('en-US') === result.name.trim().toLocaleLowerCase('en-US'));
-          if (!matchedLabel) {
-            this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'skipped', reason: 'provider_label_not_found', channelId: syncChannelId }));
-            return;
-          }
-          await this.evolutionLabels.apply(instanceName, phone.replace(/\D/g, ''), matchedLabel.id, true, credentials);
-          await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'provider_accepted', matchedLabel.id);
-          this.logger.log(JSON.stringify({ ...syncContext, outcome: 'completed', channelId: syncChannelId }));
-        }, 3, 1_000);
-      } catch (error: unknown) {
-        this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'failed', channelId: syncChannelId, ...safeErrorDiagnostics(error) }));
-        try {
-          await this.repository.setEvolutionTagProviderState(context.organizationId, conversationId, result.id, 'failed', null);
-        } catch (stateError: unknown) {
-          this.logger.error(JSON.stringify({ ...syncContext, outcome: 'failure_state_persist_failed', channelId: syncChannelId, ...safeErrorDiagnostics(stateError) }));
-        }
-      }
-    }).catch((error: unknown) => {
-      this.logger.error(JSON.stringify({ ...syncContext, outcome: 'target_lookup_failed', ...safeErrorDiagnostics(error) }));
-    });
     return result;
   }
   async removeTag(request: ApiRequestDto, conversationId: string, tagId: string) {
     const context = await this.tenantAccess.require(request, 'assign', 'inbox');
-    // Fetch sync target before removal — the tag row is gone after removeTag
+    // Fetch sync target before removal — the tag link will be gone after removeTag
     const target = await this.repository.getEvolutionTagSyncTarget(context.organizationId, conversationId, tagId, context.userId, context.isPlatformOrganizationContext);
-    const result = await this.tagRepo.removeTag(new ConversationTagRemoveDto(context.organizationId, conversationId, tagId, context.userId, request.correlationId, context.isPlatformOrganizationContext));
+    const evolutionSync: EvolutionTagRemoveSync | undefined = (
+      target?.provider === CHANNEL_PROVIDER.evolution && target.labelId && target.origin !== 'local' &&
+      target.phone && target.channelId && target.instanceName && target.ciphertext && target.iv && target.authTag
+    ) ? { instanceName: target.instanceName, channelId: target.channelId, phone: target.phone, providerLabelId: target.labelId, ciphertext: target.ciphertext, iv: target.iv, authTag: target.authTag } : undefined;
+    const result = await this.tagRepo.removeTag(new ConversationTagRemoveDto(context.organizationId, conversationId, tagId, context.userId, request.correlationId, context.isPlatformOrganizationContext), evolutionSync);
     if (result === 'not_found') throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     if (result === 'not_owner') throw new ForbiddenException({ code: 'CONVERSATION_OWNER_REQUIRED', message: 'Only the conversation owner can remove tags.' });
-    // Sync removal to Evolution asynchronously — tag is already removed locally
-    if (target?.provider === CHANNEL_PROVIDER.evolution && target.labelId && target.origin !== 'local' && target.phone && target.ciphertext && target.iv && target.authTag && target.channelId && target.instanceName) {
-      // Destructure narrowed values before the async closure — TS loses narrowing inside async IIFEs
-      const { channelId, instanceName, phone, ciphertext, iv, authTag, labelId } = target;
-      const syncContext = { event: 'evolution_tag_remove_sync', organizationId: context.organizationId, conversationId, tagId, channelId, correlationId: request.correlationId };
-      void (async () => {
-        try {
-          const credentials = await this.credentialResolver.resolve(context.organizationId, channelId, { ciphertext, iv, authTag });
-          if (credentials.provider === CHANNEL_PROVIDER.evolution) {
-            // Retry transient Evolution API failures with exponential backoff (1s, 2s, 4s)
-            await retryWithBackoff(() => this.evolutionLabels.apply(instanceName, phone.replace(/\D/g, ''), labelId, false, credentials), 3, 1_000);
-          }
-        } catch (err) {
-          this.logger.warn(JSON.stringify({ ...syncContext, outcome: 'failed', stage: 'provider_apply', ...safeErrorDiagnostics(err) }));
-        }
-      })();
-    }
     return { success: true };
   }
 }

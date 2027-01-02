@@ -737,7 +737,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
     {hasActiveFilters && <Button type="button" className="text-button lead-clear-filters" onClick={clearFilters}><X size={13} aria-hidden="true" />{t('leads.clearFilters')}</Button>}
   </>
 
-  const emptyState = error ? <div><strong>{error}</strong></div> : hasActiveFilters ? <div><strong>{t('leads.noSearchResults')}</strong><p>{t('leads.noSearchHint')}</p><Button className="text-button" onClick={clearFilters}>{t('leads.clearFilters')}</Button></div> : <div><strong>{t('leads.emptyTitle')}</strong><p>{t('leads.emptyHint')}</p><Button className="text-button" onClick={() => setShowForm(true)}>{t('leads.addFirstLead')}</Button></div>
+  const emptyState = error ? <div><strong>{error}</strong><Button type="button" onClick={() => setRefreshVersion((version) => version + 1)}>{t('platform.retry')}</Button></div> : hasActiveFilters ? <div><strong>{t('leads.noSearchResults')}</strong><p>{t('leads.noSearchHint')}</p><Button className="text-button" onClick={clearFilters}>{t('leads.clearFilters')}</Button></div> : <div><strong>{t('leads.emptyTitle')}</strong><p>{t('leads.emptyHint')}</p><Button className="text-button" onClick={() => setShowForm(true)}>{t('leads.addFirstLead')}</Button></div>
 
   return <section className="leads-page">
     <header className="leads-heading"><div><p className="eyebrow">{t('leads.eyebrow')}</p><h2>{t('leads.title')}</h2><p className="muted">{t('leads.description')}</p></div>

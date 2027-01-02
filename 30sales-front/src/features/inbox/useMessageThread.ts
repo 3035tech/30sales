@@ -91,7 +91,9 @@ export function useMessageThread({
                   message.transcriptText === next.transcriptText &&
                   message.transcriptionStatus === next.transcriptionStatus &&
                   message.isDeleted === next.isDeleted &&
-                  message.isHiddenForUser === next.isHiddenForUser
+                  message.isHiddenForUser === next.isHiddenForUser &&
+                  message.attachments.length === (next?.attachments.length ?? 0) &&
+                  message.attachments.every((a, i) => a.status === next?.attachments[i]?.status)
                 )
               })
             if (stable) return current

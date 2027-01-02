@@ -706,10 +706,10 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     setPollSendError('')
     try {
       const message = await api.inbox.sendPollMessage(selected.id, { title, options, idempotencyKey: crypto.randomUUID() })
-      setMessages((current) => [...new Map([...current, message].map((m) => [m.id, m])).values()].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id)))
+      setMessages((current) => current.some((item) => item.id === message.id) ? current : [...current, message])
+      await refresh(true)
       setPollModalOpen(false)
       setPollDraft({ title: '', options: ['', ''] })
-      scrollToBottom()
     } catch { setPollSendError(t('inboxComposer.pollSendFailed')) }
     finally { setPollSending(false) }
   }

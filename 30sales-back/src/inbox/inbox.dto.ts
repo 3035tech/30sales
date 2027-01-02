@@ -100,6 +100,13 @@ export const sendConversationLocationSchema = z.object({
   idempotencyKey: z.string().uuid(),
 }).strict();
 export type SendConversationLocationDto = z.infer<typeof sendConversationLocationSchema>;
+export const sendConversationPollSchema = z.object({
+  title: z.string().trim().min(1).max(255),
+  options: z.array(z.string().trim().min(1).max(100)).min(2).max(12),
+  selectableCount: z.number().int().min(1).max(12).default(1),
+  idempotencyKey: z.string().uuid(),
+}).strict();
+export type SendConversationPollDto = z.infer<typeof sendConversationPollSchema>;
 export type OutboundMediaInputDto = { readonly id: string; readonly mediaType: typeof OUTBOUND_MEDIA_TYPE[keyof typeof OUTBOUND_MEDIA_TYPE]; readonly mimeType: string; readonly fileName: string; readonly sizeBytes: number; readonly sha256: string };
 export const createConversationNoteSchema = z.object({ bodyText: z.string().trim().min(1).max(4096), idempotencyKey: z.string().uuid() }).strict();
 export type CreateConversationNoteDto = z.infer<typeof createConversationNoteSchema>;

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { ChannelCredentialsDto } from '../channels/channels.dto';
 import { EvolutionMessagingAdapter } from './evolution-messaging.adapter';
 import { MetaCloudMessagingAdapter } from './meta-cloud-messaging.adapter';
-import type { ChannelMessagingAdapter, ChannelMessagingCapabilities, ChannelMessagingProvider, ContactMessageFields, LocationMessageFields, GroupParticipantsResult, MessagingAdapterContext, ProviderMutationResult, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
+import type { ChannelMessagingAdapter, ChannelMessagingCapabilities, ChannelMessagingProvider, ContactMessageFields, LocationMessageFields, PollMessageFields, GroupParticipantsResult, MessagingAdapterContext, ProviderMutationResult, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
 import type { PreparedOutboundMedia } from './outbound-media';
 
 @Injectable()
@@ -43,6 +43,11 @@ export class ChannelMessagingAdapterRegistry {
   deleteMessageForEveryone(input: MessagingAdapterContext & { targetMessage: QuotedMessage }): Promise<ProviderMutationResult | 'unsupported'> {
     const adapter = this.adapter(input.credentials);
     return adapter.deleteMessageForEveryone ? adapter.deleteMessageForEveryone(input) : Promise.resolve('unsupported');
+  }
+
+  sendPoll(input: MessagingAdapterContext & { poll: PollMessageFields }): Promise<ProviderSendResult | 'unsupported'> {
+    const adapter = this.adapter(input.credentials);
+    return adapter.sendPoll ? adapter.sendPoll(input) : Promise.resolve('unsupported');
   }
 
   sendPresence(input: MessagingAdapterContext & { state: 'composing' | 'paused' }): Promise<void> {

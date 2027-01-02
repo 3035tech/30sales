@@ -54,6 +54,7 @@ export const inboxApi = {
       form.set('file', file, file.name);
       return request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages/sticker`, messageSchema, { method: 'POST', body: form });
     },
+    sendPollMessage: (conversationId: string, input: { title: string; options: string[]; selectableCount?: number; idempotencyKey: string }) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages/poll`, messageSchema, { method: 'POST', body: JSON.stringify({ ...input, selectableCount: input.selectableCount ?? 1 }) }),
     createFollowUp: (conversationId: string, input: { requestKey: string; title: string; dueAt: string; assignedToUserId?: string; conversationSummary?: string }) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/follow-up`, z.object({ taskId: z.string().uuid(), leadId: z.string().uuid(), created: z.boolean() }), { method: 'POST', body: JSON.stringify(input) }),
     addNote: (conversationId: string, input: { bodyText: string; idempotencyKey: string }) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/notes`, messageSchema, { method: 'POST', body: JSON.stringify(input) }),
     addTag: (conversationId: string, name: string, color: string) => request(`/api/v1/conversations/${encodeURIComponent(conversationId)}/tags`, conversationTagSchema, { method: 'POST', body: JSON.stringify({ name, color }) }),

@@ -7,7 +7,7 @@ import type { ChannelCredentialsDto } from '../channels/channels.dto';
 import { OUTBOUND_MEDIA_TYPE } from './outbound-media.constants';
 import type { PreparedOutboundMedia } from './outbound-media';
 import { z } from 'zod';
-import type { ChannelMessagingAdapter, ContactMessageFields, LocationMessageFields, GroupParticipant, GroupParticipantsResult, MessagingAdapterContext, ProviderMutationResult, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
+import type { ChannelMessagingAdapter, ContactMessageFields, LocationMessageFields, PollMessageFields, GroupParticipant, GroupParticipantsResult, MessagingAdapterContext, ProviderMutationResult, ProviderSendResult, QuotedMessage } from './channel-messaging-adapter';
 
 const MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024;
 const MAX_GROUP_PARTICIPANTS_RESPONSE_BYTES = 256 * 1024;
@@ -28,7 +28,7 @@ const groupParticipantsSchema = z.union([
 export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
   private readonly logger = new Logger(EvolutionMessagingAdapter.name);
   readonly provider = CHANNEL_PROVIDER.evolution;
-  readonly capabilities = { directMessages: true, groupReplies: true, groupParticipants: true, reactions: true, quotedReplies: true, media: true, contactCards: true, locationMessages: true, stickerMessages: true } as const;
+  readonly capabilities = { directMessages: true, groupReplies: true, groupParticipants: true, reactions: true, quotedReplies: true, media: true, contactCards: true, locationMessages: true, stickerMessages: true, polls: true } as const;
 
   async sendText(input: MessagingAdapterContext & { bodyText: string; targetMessage: QuotedMessage | null; mode: 'reply' | 'reaction' }): Promise<ProviderSendResult> {
     const credentials = this.credentials(input.credentials);
@@ -87,6 +87,13 @@ export class EvolutionMessagingAdapter implements ChannelMessagingAdapter {
     const url = `${credentials.baseUrl.replace(/\/+$/, '')}/message/sendSticker/${encodeURIComponent(input.providerChannelId)}`;
     const body = { number: input.recipientPhone, sticker: content.toString('base64'), mimeType: metadata.mimeType };
     return this.post(url, body, { apikey: credentials.apiKey }, 30_000, input);
+  }
+
+  async sendPoll(input: MessagingAdapterContext & { poll: PollMessageFields }): Promise<ProviderSendResult> {
+    const credentials = this.credentials(input.credentials);
+    const url = `${credentials.baseUrl.replace(/\/+$/, '')}/message/sendPoll/${encodeURIComponent(input.providerChannelId)}`;
+    const body = { number: input.recipientPhone, pollMessage: { name: input.poll.title, selectableCount: input.poll.selectableCount, values: input.poll.options } };
+    return this.post(url, body, { apikey: credentials.apiKey }, 15_000, input);
   }
 
   async editMessage(input: MessagingAdapterContext & { targetMessage: QuotedMessage; bodyText: string }): Promise<ProviderMutationResult> {

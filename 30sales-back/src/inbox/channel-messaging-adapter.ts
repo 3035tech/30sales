@@ -11,6 +11,7 @@ export type LocationMessageFields = { latitude: number; longitude: number; name?
 export type MessagingAdapterContext = { providerChannelId: string; recipientPhone: string; credentials: ChannelCredentialsDto; organizationId?: string; channelId?: string; messageId?: string; correlationId?: string | null };
 export type GroupParticipant = { readonly id: string; readonly phone: string | null; readonly name: string | null; readonly isAdmin: boolean };
 export type GroupParticipantsResult = { readonly supported: boolean; readonly participants: GroupParticipant[] };
+export type PollMessageFields = { title: string; options: string[]; selectableCount: number };
 export type ChannelMessagingCapabilities = {
   readonly directMessages: boolean;
   readonly groupReplies: boolean;
@@ -21,6 +22,7 @@ export type ChannelMessagingCapabilities = {
   readonly contactCards: boolean;
   readonly locationMessages: boolean;
   readonly stickerMessages: boolean;
+  readonly polls?: boolean;
 };
 
 export interface ChannelMessagingAdapter {
@@ -33,6 +35,7 @@ export interface ChannelMessagingAdapter {
   sendSticker?(input: MessagingAdapterContext & { media: PreparedOutboundMedia }): Promise<ProviderSendResult>;
   editMessage?(input: MessagingAdapterContext & { targetMessage: QuotedMessage; bodyText: string }): Promise<ProviderMutationResult>;
   deleteMessageForEveryone?(input: MessagingAdapterContext & { targetMessage: QuotedMessage }): Promise<ProviderMutationResult>;
+  sendPoll?(input: MessagingAdapterContext & { poll: PollMessageFields }): Promise<ProviderSendResult>;
   sendPresence?(input: MessagingAdapterContext & { state: 'composing' | 'paused' }): Promise<void>;
   sendReadReceipt?(input: { providerChannelId: string; externalConversationId: string; externalMessageId: string; credentials: ChannelCredentialsDto }): Promise<void>;
   listGroupParticipants(input: { providerChannelId: string; groupJid: string; credentials: ChannelCredentialsDto }): Promise<GroupParticipantsResult>;

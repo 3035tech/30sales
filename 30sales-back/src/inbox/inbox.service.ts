@@ -6,7 +6,7 @@ import { safeErrorDiagnostics } from '../common/safe-error-diagnostics';
 import { retryWithBackoff } from '../common/retry-with-backoff';
 import { LinkPreviewService } from '../common/link-preview.service';
 import { TenantAccessService } from '../common/tenant-access.service';
-import { AssignConversationDto, ConversationAssignDto, ConversationAutomationMode, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, ConversationFollowUpCreateDto, CreateConversationNoteDto, CreateConversationTagDto, LinkPreviewDto, ListConversationsQueryDto, MarkConversationReadInputDto, MessageRecordDto, SendConversationMessageDto, SendConversationMediaDto, SendConversationContactDto, SendConversationLocationDto, type ConversationStatusUpdateInputDto, type ReconcileConversationContactInputDto, type CreateConversationOpportunityInputDto, type CreateConversationFollowUpInputDto, type ConversationTypingPresenceInputDto, type UpdateConversationContactDetailsInputDto, type StartLeadConversationInputDto, type SendLeadFirstMessageInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
+import { AssignConversationDto, ConversationAssignDto, ConversationAutomationMode, ConversationAutomationUpdateDto, ConversationContactReconcileDto, ConversationContactDetailsUpdateDto, ConversationControlDto, ConversationMessageDeliveryDto, ConversationMessageSendDto, ConversationMessagesQueryDto, ConversationNoteCreateDto, ConversationPageDto, ConversationReadDto, ConversationRepositoryListDto, ConversationReplyAssessmentRestoreDto, ConversationStatusUpdateDto, ConversationTagMutationDto, ConversationTagRemoveDto, ConversationOpportunityCreateDto, ConversationFollowUpCreateDto, CreateConversationNoteDto, CreateConversationTagDto, LinkPreviewDto, ListConversationsQueryDto, MarkConversationReadInputDto, MessageRecordDto, SendConversationMessageDto, SendConversationMediaDto, SendConversationContactDto, SendConversationLocationDto, SendConversationPollDto, type ConversationStatusUpdateInputDto, type ReconcileConversationContactInputDto, type CreateConversationOpportunityInputDto, type CreateConversationFollowUpInputDto, type ConversationTypingPresenceInputDto, type UpdateConversationContactDetailsInputDto, type StartLeadConversationInputDto, type SendLeadFirstMessageInputDto, StartLeadConversationRepositoryDto, StartedLeadConversationDto } from './inbox.dto';
 import { CHANNEL_PROVIDER } from '../channels/channels.constants';
 import { InboxRepository } from './inbox.repository';
 import { InboxTagRepository } from './inbox-tag.repository';
@@ -46,6 +46,7 @@ interface SendHumanMessageCommand {
   media: PreparedOutboundMedia | null;
   contact: SendConversationContactDto | null;
   location: import('./channel-messaging-adapter').LocationMessageFields | null;
+  poll?: import('./channel-messaging-adapter').PollMessageFields | null;
   isPlatformOrganizationContext: boolean;
   targetMessageId?: string | null;
   mode?: 'reply' | 'reaction';
@@ -492,8 +493,13 @@ export class InboxService {
     const media = prepareOutboundSticker(file);
     return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText: null, idempotencyKey: crypto.randomUUID(), correlationId: request.correlationId, media, contact: null, location: null, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
   }
+  async sendPollMessage(request: ApiRequestDto, conversationId: string, input: SendConversationPollDto): Promise<MessageRecordDto> {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    return this.sendHumanMessage({ organizationId: context.organizationId, userId: context.userId, conversationId, bodyText: input.title, idempotencyKey: input.idempotencyKey, correlationId: request.correlationId, media: null, contact: null, location: null, poll: { title: input.title, options: input.options, selectableCount: input.selectableCount }, isPlatformOrganizationContext: context.isPlatformOrganizationContext });
+  }
   private async sendHumanMessage(cmd: SendHumanMessageCommand): Promise<MessageRecordDto> {
     const { organizationId, userId, conversationId, bodyText, idempotencyKey, correlationId, media, contact, location, isPlatformOrganizationContext } = cmd;
+    const poll = cmd.poll ?? null;
     const targetMessageId = cmd.targetMessageId ?? null;
     const mode = cmd.mode ?? 'reply';
     const allowLeadQueueSend = cmd.allowLeadQueueSend ?? false;
@@ -532,7 +538,10 @@ export class InboxService {
       const credentials = await this.credentialResolver.resolve(organizationId, prepared.channelId, prepared.credentials);
       if (credentials.provider !== prepared.provider) throw new Error('CHANNEL_CREDENTIAL_PROVIDER_MISMATCH');
       const destination = { providerChannelId: prepared.providerChannelId, recipientPhone: prepared.recipientPhone, credentials, organizationId, channelId: prepared.channelId, messageId: prepared.message.id, correlationId };
-      if (contact) {
+      if (poll) {
+        const r = await this.messagingAdapters.sendPoll({ ...destination, poll });
+        delivery = r === 'unsupported' ? { deliveryState: 'failed', externalMessageId: null } : r;
+      } else if (contact) {
         delivery = await this.messagingAdapters.sendContact({ ...destination, contact });
       } else if (media && media.metadata.mediaType === OUTBOUND_MEDIA_TYPE.sticker) {
         const r = await this.messagingAdapters.sendSticker({ ...destination, media });

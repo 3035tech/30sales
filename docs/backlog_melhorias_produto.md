@@ -182,7 +182,7 @@ Auto-pausa quando o lead responde. Auto-cria task ao terminar sem resposta. SDR 
 | Item | Localização | Problema | Esforço |
 |---|---|---|---|
 | ~~TU1~~ | ✅ Breakpoints canônicos documentados em `index.css:1`; spacing normalizado em todos os 50 arquivos CSS via `perl -i -pe` — `@media (max-width: Xpx)` → `@media(max-width:Xpx)` em 20 arquivos. Valores não-canônicos (720, 480, etc.) são intencionais por componente. |
-| TU2 | `inbox/InboxWorkspace.css:11` | Cores hardcoded (`#edf2fa`, `#244a82`, etc.) em vez das CSS custom properties já definidas em `index.css` | Substituir por variáveis do design system | Pequeno |
+| ~~TU2~~ | ✅ Cores extraídas para tokens nomeados no `:root` de `InboxWorkspace.css`: modo (assistant/human/paused), ações (pause/resolve/release/lead), composer (reply/note/private), contact panel, qual facts, error, location card, quick reply — regras referenciam tokens |
 | ~~TU3~~ | ~~`inbox/InboxWorkspace.css:160`~~ | ✅ `.inbox-context-collapsed .inbox-layout` já ajusta `grid-template-columns` e `grid-template-areas` |
 | ~~TU4~~ | ~~`pipeline/PipelineWorkspace.tsx:298`~~ | ✅ `<WorkspaceState kind="empty" compact>` já usado na coluna vazia em `PipelineWorkspace.tsx:295` |
 | ~~TU5~~ | ~~`pipeline/PipelineWorkspace.tsx:295`~~ | ~~Drag-and-drop sem suporte a teclado~~ | ✅ Botão "Mover etapa" adicionado ao card (abre modal direto na aba Move); CSS posicionado acima do botão de atividade |
@@ -194,7 +194,7 @@ Auto-pausa quando o lead responde. Auto-cria task ao terminar sem resposta. SDR 
 | TA1 | `inbox/InboxWorkspace.tsx` (1.463 linhas) | God Component — mistura áudio, reply snippets, paginação, perfis de grupo, follow-up, oportunidades | Extrair hooks: `useConversationList`, `useMessageThread`, `useAudioRecorder`, `useReplySnippets`; subcomponentes: `ConversationThread`, `MessageComposer` | Grande |
 | TA2 | `inbox/inbox.repository.ts` (1.308 linhas) | God Repository — queries de conversa, mensagem, tags, snippets, group participants, profile pictures tudo junto | Dividir em `ConversationRepository`, `MessageRepository`, `InboxTagRepository`, `InboxReplySnippetRepository` | Médio |
 | TA3 | `pipeline/PipelineWorkspace.tsx` (906 linhas) | Mistura board view, list view, detail modal com 5 tabs, formulário de edição, propostas, timeline | `OpportunityDetailModal`, `OpportunityTimeline`, `OpportunityProposals`, `OpportunityEditForm` | Médio |
-| TA4 | `inbox/inbox.service.ts:476` | Tag sync Evolution com `void` fire-and-forget — sem retry, sem queue; estado local e Evolution podem divergir após crash | Usar tabela `outboxEvents` (já existe no schema) ou BullMQ/pg-boss | Médio |
+| ~~TA4~~ | ✅ Tag sync Evolution via `outboxEvents` transacional com `EvolutionTagSyncWorker` — sem fire-and-forget; commit "Replace fire-and-forget Evolution tag sync with transactional outbox pattern" |
 | ~~TA5~~ | ✅ `IInboxReadService` / `ILeadsReadService` com tokens de injeção já implementados |
 | TA6 | `front/src/lib/api/` | Enums duplicados entre `contracts.ts` (front) e `leads.dto.ts` (back) — duas fontes de verdade | Criar pacote `shared/` ou script de codegen | Médio |
 | ~~TA7~~ | ✅ `useApiQuery<T>` hook centralizado já existe em `lib/useApiQuery.ts` |

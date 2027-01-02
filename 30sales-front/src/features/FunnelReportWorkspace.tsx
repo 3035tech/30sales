@@ -92,6 +92,7 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
   const reportTabParam = searchParams.get('reportTab')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const requestVersion = useRef(0)
   const reportQueryKey = JSON.stringify([organizationId, businessLineId ?? null, from, to])
 
@@ -150,6 +151,7 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
       setReportData((current) => mergeFunnelSection(sameQuery ? current : null, result, section))
       setReportDataKey(queryKey)
       setLoadedReportSections((current) => new Set([...(sameQuery ? current : []), section]))
+      setLastRefreshedAt(new Date())
     }
     catch { setError(t('funnelReport.loadFailed')) }
     setLoading(false)
@@ -232,7 +234,7 @@ export function FunnelReportWorkspace({ organizationId, canManageActivity, onOpe
   }
 
   return <section className="leads-page funnel-report-page">
-    <header className="leads-heading"><div><p className="eyebrow">{t('funnelReport.eyebrow')}</p><h2>{t('funnelReport.title')}</h2><p className="muted">{t('funnelReport.description')}</p></div><Button className="refresh" onClick={handleRefresh} aria-label={t('funnelReport.refresh')}><RefreshCw size={16} /></Button></header>
+    <header className="leads-heading"><div><p className="eyebrow">{t('funnelReport.eyebrow')}</p><h2>{t('funnelReport.title')}</h2><p className="muted">{t('funnelReport.description')}</p></div>{lastRefreshedAt && <span className="workspace-last-refreshed" aria-live="polite">{t('common.updatedAt', { time: formatOperationDateTime(lastRefreshedAt, i18n.language, { timeStyle: 'short' }) })}</span>}<Button className="refresh" onClick={handleRefresh} aria-label={t('funnelReport.refresh')}><RefreshCw size={16} /></Button></header>
     {activeTab !== REPORT_TAB.activity && activeTab !== REPORT_TAB.forecast && <form className="funnel-report-filter" onSubmit={(event) => { event.preventDefault(); if (activeTab === REPORT_TAB.responseWait) setChildRefreshKey((current) => current + 1); else void refresh() }}><label>{t('funnelReport.from')}<CalendarField mode="date" value={from} max={to} onValueChange={(value) => setFrom(value)} required /></label><label>{t('funnelReport.to')}<CalendarField mode="date" value={to} min={from} max={today} onValueChange={(value) => setTo(value)} required /></label><Button variant="primary">{t('funnelReport.apply')}</Button></form>}
     <p className="funnel-report-scope" role="note">{t(businessLineId ? 'funnelReport.lineScope' : 'funnelReport.portfolioScope')}</p>
     <Tabs className="funnel-report-tabs" role="tablist" aria-label={t('funnelReport.sections')} aria-orientation="horizontal">

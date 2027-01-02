@@ -42,6 +42,7 @@ export function TasksWorkspace({ onOpenInbox, canManageTasks = false }: { onOpen
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
   const [hasNextPage, setHasNextPage] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const [calendarRefreshTick, setCalendarRefreshTick] = useState(0)
   const [calendarRange, setCalendarRange] = useState<CalendarRange | null>(null)
   const [calendarTasks, setCalendarTasks] = useState<TaskDto[]>([])
@@ -116,7 +117,7 @@ export function TasksWorkspace({ onOpenInbox, canManageTasks = false }: { onOpen
           return [item, result.pagination.total] as const
         })).then((items) => Object.fromEntries(items) as Record<TaskView, number>).catch(() => null),
       ])
-      if (revision === requestRevision.current) { setTasks(page.data); setTotal(page.pagination.total); setHasNextPage(page.pagination.hasNextPage); if (counts) setViewCounts(counts) }
+      if (revision === requestRevision.current) { setTasks(page.data); setTotal(page.pagination.total); setHasNextPage(page.pagination.hasNextPage); if (counts) setViewCounts(counts); setLastRefreshedAt(new Date()) }
     }
     catch { if (revision === requestRevision.current) setError(t('errors.loadTasks')) }
     finally { if (revision === requestRevision.current) setLoading(false) }
@@ -341,6 +342,7 @@ export function TasksWorkspace({ onOpenInbox, canManageTasks = false }: { onOpen
           <Button type="button" onClick={() => setPageView('calendar')}><CalendarDays size={16} aria-hidden="true" />{t('tasks.calendar.show')}</Button>
           <Button type="button" variant="primary" onClick={() => openCreateTask()}><Plus size={16} />{t('tasks.newTask')}</Button>
         </> : <Button type="button" onClick={() => setPageView('list')}><ListTodo size={16} aria-hidden="true" />{t('tasks.calendar.showList')}</Button>}
+        {lastRefreshedAt && pageView === 'list' && <span className="workspace-last-refreshed" aria-live="polite">{t('common.updatedAt', { time: formatOperationDateTime(lastRefreshedAt, i18n.language, { timeStyle: 'short' }) })}</span>}
         <Button type="button" className="refresh" onClick={() => pageView === 'calendar' ? setCalendarRefreshTick((tick) => tick + 1) : void refresh()} aria-label={t('tasks.refresh')}><RefreshCw size={16} /></Button>
       </div>
     </header>

@@ -40,6 +40,7 @@ export function HandoffsWorkspace({ onOpenInbox }: { onOpenInbox?: (conversation
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc')
   const [hasNextPage, setHasNextPage] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const [leads, setLeads] = useState<LeadDto[]>([])
   const [leadOptionsState, setLeadOptionsState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [loading, setLoading] = useState(true)
@@ -69,7 +70,7 @@ export function HandoffsWorkspace({ onOpenInbox }: { onOpenInbox?: (conversation
     setLoading(true); setError('')
     try {
       const page = await api.handoffs.listPage(status, { handoffId, businessLineId, search: debouncedSearch || undefined, sortBy, sortDirection, limit: pageSize, offset })
-      if (revision === requestRevision.current) { setHandoffs(page.data); setTotal(page.pagination.total); setHasNextPage(page.pagination.hasNextPage) }
+      if (revision === requestRevision.current) { setHandoffs(page.data); setTotal(page.pagination.total); setHasNextPage(page.pagination.hasNextPage); setLastRefreshedAt(new Date()) }
     }
     catch { if (revision === requestRevision.current) setError(t('errors.loadHandoffs')) }
     finally { if (revision === requestRevision.current) setLoading(false) }
@@ -141,7 +142,7 @@ export function HandoffsWorkspace({ onOpenInbox }: { onOpenInbox?: (conversation
   }
 
   return <section className="leads-page handoffs-page">
-    <header className="leads-heading"><div><p className="eyebrow">{t('handoffs.eyebrow')}</p><h2>{t('handoffs.title')}</h2><p className="muted">{t('handoffs.description')}</p></div><div className="handoff-header-actions"><Button type="button" variant="primary" onClick={() => setCreateFormOpen(true)}><Plus size={16} />{t('handoffs.new')}</Button><Button type="button" className="refresh" onClick={() => void refresh()} aria-label={t('handoffs.refresh')}><RefreshCw size={16} /></Button></div></header>
+    <header className="leads-heading"><div><p className="eyebrow">{t('handoffs.eyebrow')}</p><h2>{t('handoffs.title')}</h2><p className="muted">{t('handoffs.description')}</p></div><div className="handoff-header-actions">{lastRefreshedAt && <span className="workspace-last-refreshed" aria-live="polite">{t('common.updatedAt', { time: formatOperationDateTime(lastRefreshedAt, i18n.language, { timeStyle: 'short' }) })}</span>}<Button type="button" variant="primary" onClick={() => setCreateFormOpen(true)}><Plus size={16} />{t('handoffs.new')}</Button><Button type="button" className="refresh" onClick={() => void refresh()} aria-label={t('handoffs.refresh')}><RefreshCw size={16} /></Button></div></header>
     <Modal open={createFormOpen} onOpenChange={setCreateFormOpen} title={t('handoffs.new')} description={t('handoffs.newHint')} closeLabel={t('common.close')} className="handoff-create-modal">
     <form id="new-handoff-form" className="handoff-form" onSubmit={create}>
       <div className="handoff-fields">

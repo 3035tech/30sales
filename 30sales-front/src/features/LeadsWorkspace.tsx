@@ -109,6 +109,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
   const [pageSize, setPageSize] = useState(25)
   const [offset, setOffset] = useState(0)
   const [refreshVersion, setRefreshVersion] = useState(0)
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const [leadToDelete, setLeadToDelete] = useState<LeadDto | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [startConversationLead, setStartConversationLead] = useState<LeadDto | null>(null)
@@ -443,7 +444,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
     setError('')
     if (studentRangeInvalid) { setLeads([]); setTotal(0); setHasNextPage(false); setLoading(false); return () => { active = false } }
     api.leads.listPage({ businessLineId: businessLineFilter || undefined, status: statusFilter || undefined, source: sourceFilter || undefined, assignedToUserId: assigneeFilter || undefined, segmentId: segmentFilter || undefined, marketSegment: ACCOUNT_MARKET_SEGMENTS.find((segment) => segment === marketFilter), withoutMarketSegment: marketFilter === ACCOUNT_MARKET_FILTER.unclassified || undefined, studentCountMin: studentCountMin ?? undefined, studentCountMax: studentCountMax ?? undefined, city: cityFilter.trim() || undefined, state: stateFilter.trim() || undefined, search: search || undefined, sortBy, sortDirection, limit: pageSize, offset })
-      .then((result) => { if (active) { setLeads(result.data); setTotal(result.pagination.total); setHasNextPage(result.pagination.hasNextPage) } })
+      .then((result) => { if (active) { setLeads(result.data); setTotal(result.pagination.total); setHasNextPage(result.pagination.hasNextPage); setLastRefreshedAt(new Date()) } })
       .catch(() => { if (active) setError(t('errors.loadLeads')) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
@@ -742,7 +743,7 @@ export function LeadsWorkspace({ initialSearch = '', currentUserId, currentUserN
 
   return <section className="leads-page">
     <header className="leads-heading"><div><p className="eyebrow">{t('leads.eyebrow')}</p><h2>{t('leads.title')}</h2><p className="muted">{t('leads.description')}</p></div>
-      <div className="lead-actions"><Button type="button" variant="primary" className="add-lead" disabled={businessLines.length === 0} onClick={() => setShowForm(true)}><Plus size={16} />{t('leads.addLead')}</Button><CampaignsWorkspace onOpenInbox={onOpenInbox} /><Button type="button" onClick={openSdrPreview}><Bot size={16} />{t('sdrPreview.open')}</Button><Button type="button" className="refresh" onClick={() => setRefreshVersion((version) => version + 1)} aria-label={t('leads.refresh')}><RefreshCw size={16} /></Button></div>
+      <div className="lead-actions"><Button type="button" variant="primary" className="add-lead" disabled={businessLines.length === 0} onClick={() => setShowForm(true)}><Plus size={16} />{t('leads.addLead')}</Button><CampaignsWorkspace onOpenInbox={onOpenInbox} /><Button type="button" onClick={openSdrPreview}><Bot size={16} />{t('sdrPreview.open')}</Button>{lastRefreshedAt && <span className="workspace-last-refreshed" aria-live="polite">{t('common.updatedAt', { time: formatOperationDateTime(lastRefreshedAt, i18n.language, { timeStyle: 'short' }) })}</span>}<Button type="button" className="refresh" onClick={() => setRefreshVersion((version) => version + 1)} aria-label={t('leads.refresh')}><RefreshCw size={16} /></Button></div>
     </header>
     <Tabs className="lead-queue-tabs" role="tablist" aria-label={t('leads.queueViews')} onKeyDown={handleTabListKeyDown}>
       <Button type="button" role="tab" aria-selected={isAllLeadsQueue} tabIndex={isAllLeadsQueue ? 0 : -1} className={isAllLeadsQueue ? 'selected' : ''} onClick={showAllLeads}>{t('leads.allLeadsView')}</Button>

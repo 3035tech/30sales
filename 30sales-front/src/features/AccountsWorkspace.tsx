@@ -48,6 +48,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [refresh, setRefresh] = useState(0)
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const [profileAccount, setProfileAccount] = useState<AccountRow | null>(null)
   const [profileMarketSegment, setProfileMarketSegment] = useState<AccountMarketSegment | typeof ACCOUNT_PROFILE_EMPTY_VALUE>(ACCOUNT_PROFILE_EMPTY_VALUE)
   const [profileStudentCount, setProfileStudentCount] = useState<number | null>(null)
@@ -86,7 +87,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
     if (studentRangeInvalid) { setRows([]); setTotal(0); setHasNextPage(false); setLoading(false); setError(false); return () => { active = false } }
     setLoading(true); setError(false)
     api.accounts.listPage({ businessLineId, search: search || undefined, leadStatus: leadStatus || undefined, segmentId: segmentFilter || undefined, marketSegment: ACCOUNT_MARKET_SEGMENTS.find((segment) => segment === marketFilter), withoutMarketSegment: marketFilter === ACCOUNT_MARKET_FILTER.unclassified || undefined, studentCountMin: studentCountMin ?? undefined, studentCountMax: studentCountMax ?? undefined, sortBy, sortDirection, limit, offset })
-      .then((page) => { if (active) { setRows(page.data); setTotal(page.pagination.total); setHasNextPage(page.pagination.hasNextPage) } })
+      .then((page) => { if (active) { setRows(page.data); setTotal(page.pagination.total); setHasNextPage(page.pagination.hasNextPage); setLastRefreshedAt(new Date()) } })
       .catch(() => { if (active) setError(true) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [businessLineId, search, leadStatus, segmentFilter, marketFilter, studentCountMin, studentCountMax, studentRangeInvalid, sortBy, sortDirection, limit, offset, refresh])
@@ -176,7 +177,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
   ]
   const emptyState = <div><strong>{error ? t('accounts.loadFailed') : t('accounts.empty')}</strong>{!error && (search || leadStatus || segmentFilter || marketFilter !== ACCOUNT_MARKET_FILTER.all || studentCountMin !== null || studentCountMax !== null) && <Button className="text-button" onClick={() => { setQuery(''); setSearch(''); setLeadStatus(''); setSegmentFilter(''); setMarketFilter(ACCOUNT_MARKET_FILTER.all); setStudentCountMin(null); setStudentCountMax(null); setOffset(0) }}>{t('accounts.clearFilters')}</Button>}</div>
   return <section className="accounts-page">
-    <header className="accounts-heading"><div><p className="eyebrow">{t('accounts.eyebrow')}</p><h2>{t('accounts.title')}</h2><p className="muted">{t('accounts.description')}</p></div><Button className="refresh" onClick={() => setRefresh((value) => value + 1)} aria-label={t('accounts.refresh')}><RefreshCw size={16} /></Button></header>
+    <header className="accounts-heading"><div><p className="eyebrow">{t('accounts.eyebrow')}</p><h2>{t('accounts.title')}</h2><p className="muted">{t('accounts.description')}</p></div>{lastRefreshedAt && <span className="workspace-last-refreshed" aria-live="polite">{t('common.updatedAt', { time: formatOperationDateTime(lastRefreshedAt, i18n.language, { timeStyle: 'short' }) })}</span>}<Button className="refresh" onClick={() => setRefresh((value) => value + 1)} aria-label={t('accounts.refresh')}><RefreshCw size={16} /></Button></header>
     {error && rows.length > 0 && <WorkspaceState kind="error" compact message={t('accounts.loadFailed')} detail={t('table.resultsRetained')} />}
     {segmentError && <WorkspaceState kind="error" compact message={segmentError} />}
     {canManageSegments && <div className="account-segment-toolbar"><span><Tags size={16} />{t('accounts.segmentCount', { count: segments.length })}</span><Button type="button" onClick={() => { setSegmentDraft(''); setSegmentError(''); setSegmentModalOpen(true) }}>{t('accounts.manageSegments')}</Button></div>}

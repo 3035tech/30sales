@@ -64,6 +64,7 @@ export function CloserQueueWorkspace({ onOpenPipeline, onOpenInbox, onOpenTask }
   const [eventAssignTarget, setEventAssignTarget] = useState('')
   const [eventAssignId, setEventAssignId] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null)
   const queueLoadInProgressRef = useRef(false)
   const pendingRefreshRef = useRef(false)
   const hasLoadedQueueRef = useRef(false)
@@ -132,6 +133,7 @@ export function CloserQueueWorkspace({ onOpenPipeline, onOpenInbox, onOpenTask }
     api.closerEvents.queue({ businessLineId, kind: kindFilter || undefined, search: debouncedQuery, sortBy: sortKey, sortDirection, limit, offset }).then((page) => {
       if (!active) return
       setQueuePage(page)
+      setLastRefreshedAt(new Date())
       setSummaryLoadFailed(page.summaryUnavailable)
       setPartial(page.partial)
       setQueueLoadFailed(page.queueUnavailable)
@@ -229,7 +231,7 @@ export function CloserQueueWorkspace({ onOpenPipeline, onOpenInbox, onOpenTask }
   const emptyState = <div><strong>{error || (!kindFilter && unreadConversationCount > 0 ? t('closerQueue.emptyWithUnread') : t('closerQueue.empty'))}</strong></div>
 
   return <section className="closer-queue-page">
-    <header className="closer-queue-heading"><div><p className="eyebrow">{t('closerQueue.eyebrow')}</p><h2>{t('closerQueue.title')}</h2><p className="muted">{t('closerQueue.description')}</p></div><Button className={`refresh${refreshing ? ' is-refreshing' : ''}`} aria-busy={refreshing ? 'true' : undefined} type="button" onClick={requestRefresh} aria-label={t('closerQueue.refresh')}><RefreshCw size={16} /></Button></header>
+    <header className="closer-queue-heading"><div><p className="eyebrow">{t('closerQueue.eyebrow')}</p><h2>{t('closerQueue.title')}</h2><p className="muted">{t('closerQueue.description')}</p></div>{lastRefreshedAt && <span className="workspace-last-refreshed" aria-live="polite">{t('common.updatedAt', { time: formatOperationDateTime(lastRefreshedAt, i18n.language, { timeStyle: 'short' }) })}</span>}<Button className={`refresh${refreshing ? ' is-refreshing' : ''}`} aria-busy={refreshing ? 'true' : undefined} type="button" onClick={requestRefresh} aria-label={t('closerQueue.refresh')}><RefreshCw size={16} /></Button></header>
     {slaNotifications.length > 0 && <section className="closer-sla-notifications" aria-label={t('closerSlaSettings.notifications.title')}><h3>{t('closerSlaSettings.notifications.title')}</h3>{slaNotifications.map((notification) => <article key={notification.id}><div><strong>{t(`closerSlaSettings.notifications.${notification.notificationType === 'closer_event_sla_escalated' ? 'escalated' : 'overdue'}`)}</strong><span>{notification.accountName ?? notification.summary}</span><small>{t(`closerEventTypes.${notification.eventType}`)} · {dateLabel(notification.dueAt)}</small></div><Button type="button" disabled={Boolean(acceptingId)} onClick={() => void openSlaNotification(notification)}>{t('closerQueue.openConversation')}<ArrowRight size={13} /></Button></article>)}</section>}
     <div className="closer-queue-focus">
       <div className="closer-queue-focus-copy">

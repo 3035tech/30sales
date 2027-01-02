@@ -75,8 +75,9 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
   const [accountContactsLoading, setAccountContactsLoading] = useState(false)
   const [accountContactsError, setAccountContactsError] = useState('')
   const [contactToUnlink, setContactToUnlink] = useState<{ id: string; name: string } | null>(null)
-  const [showMoreFilters, setShowMoreFilters] = useState(false)
+  const [showMoreFilters, setShowMoreFilters] = useState(() => localStorage.getItem('accounts_more_filters') === '1')
   const hasSecondaryFilters = marketFilter !== ACCOUNT_MARKET_FILTER.all || studentCountMin !== null || studentCountMax !== null
+  const secondaryFilterCount = Number(marketFilter !== ACCOUNT_MARKET_FILTER.all) + Number(studentCountMin !== null) + Number(studentCountMax !== null)
   const studentRangeInvalid = studentCountMin !== null && studentCountMax !== null && studentCountMin > studentCountMax
 
   useEffect(() => { const timer = window.setTimeout(() => { setSearch(query); setOffset(0) }, 250); return () => window.clearTimeout(timer) }, [query])
@@ -183,7 +184,7 @@ export function AccountsWorkspace({ onOpenLeads, canManageSegments, canUpdatePro
       <label className="account-search"><Search size={15} /><TextField type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('accounts.search')} aria-label={t('accounts.search')} /></label>
       <label className="account-status-filter">{t('common.status')}<SelectField value={leadStatus} onChange={(event) => { setLeadStatus(statuses.find((status) => status === event.target.value) ?? ''); setOffset(0) }}><option value="">{t('accounts.allStatuses')}</option>{statuses.map((status) => <option key={status} value={status}>{t(`leadStatuses.${status}`)}</option>)}</SelectField></label>
       <label className="account-status-filter">{t('accounts.columns.segment')}<SelectField value={segmentFilter} onChange={(event) => { setSegmentFilter(event.target.value); setOffset(0) }}><option value="">{t('accounts.allSegments')}</option><option value={ACCOUNT_SEGMENT_FILTER.unassigned}>{t('accounts.unsegmented')}</option>{segments.map((segment) => <option key={segment.id} value={segment.id}>{segment.name}</option>)}</SelectField></label>
-      <Button type="button" className="text-button account-more-filters-btn" onClick={() => setShowMoreFilters((v) => !v)} aria-expanded={showMoreFilters}><SlidersHorizontal size={13} aria-hidden="true" />{showMoreFilters ? t('common.fewerFilters') : t('common.moreFilters')}</Button>
+      <Button type="button" className="text-button account-more-filters-btn" onClick={() => setShowMoreFilters((v) => { const next = !v; localStorage.setItem('accounts_more_filters', next ? '1' : '0'); return next })} aria-expanded={showMoreFilters}><SlidersHorizontal size={13} aria-hidden="true" />{showMoreFilters ? t('common.fewerFilters') : t('common.moreFilters')}{!showMoreFilters && secondaryFilterCount > 0 && <span className="more-filters-badge">{secondaryFilterCount}</span>}</Button>
       {(showMoreFilters || hasSecondaryFilters) && <>
         <label className="account-status-filter">{t('accountProfileFields.marketSegment')}<SelectField value={marketFilter} onChange={(event) => { setMarketFilter(event.target.value); setOffset(0) }}><option value={ACCOUNT_MARKET_FILTER.all}>{t('accountProfileFields.allMarketSegments')}</option><option value={ACCOUNT_MARKET_FILTER.unclassified}>{t('accountProfileFields.unclassifiedMarketSegment')}</option>{ACCOUNT_MARKET_SEGMENTS.map((segment) => <option key={segment} value={segment}>{t(`accountProfileFields.marketSegments.${segment}`)}</option>)}</SelectField></label>
         <label className="account-size-filter">{t('accountProfileFields.minStudents')}<NumericField mode="integer" min={0} max={10000000} value={studentCountMin} onValueChange={(value) => { setStudentCountMin(value); setOffset(0) }} /></label>

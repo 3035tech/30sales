@@ -94,7 +94,7 @@ export class EvolutionIncomingMessageWebhookAdapter implements IncomingMessageWe
     const mediaContent = mediaType ? record(messageContent[`${mediaType}Message`]) : {};
     const resolvedMediaContent = Object.keys(mediaContent).length ? mediaContent : cardImage;
     const media = mediaType ? this.createMedia(input.channelId, input.organizationId, mediaType, null, JSON.stringify({ key, message: data.message }), resolvedMediaContent) : null;
-    const unsupportedType = !bodyText && !media && !richContent && !reaction && !encryptedReaction ? messageType.replace(/[^a-z0-9_-]/gi, '').slice(0, 80) || 'unknown' : null;
+    const unsupportedType = !bodyText && !media && !richContent && !reaction && !encryptedReaction ? messageType.replace(/[^a-z0-9_-]/gi, '').slice(0, 80) || null : null;
     const occurredAt = toDate(data.messageTimestamp);
     const groupName = string(data.groupName) ?? string(data.subject);
     const hasEvolutionMetadata = reaction || encryptedReaction || quotedMessage || richContent || isGroup || unsupportedType || isViewOnce;

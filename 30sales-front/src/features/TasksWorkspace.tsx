@@ -247,7 +247,7 @@ export function TasksWorkspace({ onOpenInbox, canManageTasks = false }: { onOpen
   }
   const openEditTask = (task: TaskDto) => {
     setEditingTask(task)
-    setEditTitle(task.title)
+    setEditTitle(task.title.slice(0, 240))
     setEditType(task.type)
     setEditDueAt(operationDateTimeInputFromBrowserDate(new Date(task.dueAt)))
   }

@@ -307,6 +307,8 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [markAsInterested, setMarkAsInterested] = useState(false)
   const [reconciling, setReconciling] = useState(false)
   const [reconcileError, setReconcileError] = useState('')
+  const [reconcilePhoneCheck, setReconcilePhoneCheck] = useState<{ phone: string; status: 'checking' | 'available' | 'not-whatsapp' | 'failed' } | null>(null)
+  const [reconcilePhoneCheckAttempt, setReconcilePhoneCheckAttempt] = useState(0)
   const [opportunityOpen, setOpportunityOpen] = useState(false)
   const [opportunityRequestKey, setOpportunityRequestKey] = useState('')
   const [opportunitySummary, setOpportunitySummary] = useState('')
@@ -995,6 +997,19 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
     const timer = window.setTimeout(() => { void api.leads.listPage({ businessLineId: selected?.businessLineId ?? undefined, search: leadSearch.trim(), limit: 10, offset: 0 }).then((result) => { if (active) setLeadOptions(result.data.map((lead) => ({ id: lead.id, accountName: lead.accountName, contactName: lead.contactName, phone: lead.phone }))) }).catch(() => { if (active) { setLeadOptions([]); setLeadSearchFailed(true) } }).finally(() => { if (active) setLeadSearchLoading(false) }) }, 250)
     return () => { active = false; window.clearTimeout(timer) }
   }, [reconcileOpen, opportunityOpen, leadSearch, selected?.businessLineId])
+  useEffect(() => {
+    if (!reconcileOpen || !confirmedPhone || !selected?.channelId) { setReconcilePhoneCheck(null); return }
+    const phone = confirmedPhone
+    const channelId = selected.channelId
+    setReconcilePhoneCheck({ phone, status: 'checking' })
+    let active = true
+    const timeout = window.setTimeout(() => {
+      void api.channels.checkWhatsappNumber(channelId, phone)
+        .then((result) => { if (active) setReconcilePhoneCheck({ phone, status: result.exists ? 'available' : 'not-whatsapp' }) })
+        .catch(() => { if (active) setReconcilePhoneCheck({ phone, status: 'failed' }) })
+    }, 500)
+    return () => { active = false; window.clearTimeout(timeout) }
+  }, [reconcileOpen, confirmedPhone, selected?.channelId, reconcilePhoneCheckAttempt])
   const generateFollowUpSummary = async () => {
     if (!selected || (!isPlatformOrganizationContext && !isOrgAdmin && selected.ownerUserId !== currentUserId && selected.automationMode !== 'assistant')) return
     setFollowUpSummaryLoading(true); setFollowUpSummaryError('')
@@ -1304,6 +1319,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
         {reconcileLead && <p className="inbox-contact-reconcile-selected"><strong>{t('inbox.contactReconciliation.selectedLead')}:</strong> {reconcileLead.accountName} · {reconcileLead.contactName ?? t('inbox.unknownContact')}</p>}
         <label>{t('inbox.contactReconciliation.name')}<TextField value={confirmedName} onChange={(event) => setConfirmedName(event.target.value)} maxLength={160} /></label>
         <label>{t('inbox.contactReconciliation.phone')}<PhoneField value={confirmedPhone} onValueChange={setConfirmedPhone} placeholder="+55 11 99999-0000" requireInternational /></label>
+        {confirmedPhone && reconcilePhoneCheck && <div className="lead-start-conversation-number-check" role="status"><p className={`form-hint${reconcilePhoneCheck.phone === confirmedPhone && reconcilePhoneCheck.status === 'not-whatsapp' ? ' is-warning' : ''}`}>{reconcilePhoneCheck.phone !== confirmedPhone || reconcilePhoneCheck.status === 'checking' ? t('leads.startConversationNumberChecking') : reconcilePhoneCheck.status === 'available' ? t('inbox.contactReconciliation.phoneOnWhatsapp') : reconcilePhoneCheck.status === 'not-whatsapp' ? t('leads.startConversationNumberNoWhatsapp') : t('leads.startConversationNumberCheckFailed', { recipient: confirmedPhone, sender: selected?.channelPhoneNumber ?? '' })}</p>{reconcilePhoneCheck.phone === confirmedPhone && reconcilePhoneCheck.status === 'failed' && <Button type="button" onClick={() => setReconcilePhoneCheckAttempt((n) => n + 1)}>{t('leads.startConversationNumberRetry')}</Button>}</div>}
         <div className="inbox-contact-reconcile-flags"><label><CheckboxField checked={markAsPrimary} onChange={(event) => setMarkAsPrimary(event.target.checked)} />{t('inbox.contactReconciliation.markPrimary')}</label><label><CheckboxField checked={markAsInterested} onChange={(event) => setMarkAsInterested(event.target.checked)} />{t('inbox.contactReconciliation.markInterested')}</label></div>
         {reconcileError && <WorkspaceState kind="error" compact message={reconcileError} />}
         <Button type="submit" disabled={reconciling || !reconcileLeadId || confirmedName.trim().length < 2}>{reconciling ? t('common.saving') : t('inbox.contactReconciliation.save')}</Button>

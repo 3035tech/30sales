@@ -1,22 +1,22 @@
 :root {
-  --inbox-avatar-bg: #edf2fa;
-  --inbox-avatar-color: var(--app-muted, #64748b);
-  --inbox-messages-bg: #f8f9fb;
+  --inbox-avatar-bg: var(--app-subtle);
+  --inbox-avatar-color: var(--app-muted);
+  --inbox-messages-bg: var(--app-canvas);
   --inbox-outbound-bg: #eef5ff;
   --inbox-internal-bg: #fff7e8;
   --inbox-ai-note-bg: #f0f6ff;
   --inbox-contact-avatar-bg: #e5eef9;
   --inbox-contact-avatar-color: #315782;
-  --inbox-icon-color: var(--inbox-icon-color);
-  --inbox-icon-border: #dbe4ec;
+  --inbox-icon-color: var(--ui-control-muted);
+  --inbox-icon-border: var(--app-border);
   --inbox-icon-hover-border: #b9c9d9;
-  --inbox-icon-hover-bg: #f5f8fb;
+  --inbox-icon-hover-bg: var(--ui-control-hover);
   --inbox-icon-hover-color: #26384d;
   --inbox-action-hover-bg: #eef3f8;
   --inbox-action-active-color: #244a82;
-  --inbox-control-border: #dbe2ea;
+  --inbox-control-border: var(--app-border);
   --inbox-body-text: #475569;
-  --inbox-bg-subtle: #f8fafc;
+  --inbox-bg-subtle: var(--ui-control-disabled);
 }
 
 .inbox-page { display: grid; gap: 20px; min-height: 0; }

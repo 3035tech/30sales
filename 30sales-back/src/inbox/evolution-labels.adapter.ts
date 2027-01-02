@@ -10,7 +10,17 @@ const RESPONSE_LIMIT = 64 * 1024;
 @Injectable()
 export class EvolutionLabelsAdapter {
   async setContactBlocked(instanceName: string, number: string, blocked: boolean, credentials: Extract<ChannelCredentialsDto, { provider: 'evolution' }>): Promise<void> {
-    await this.request(credentials, `/chat/updateBlockStatus/${encodeURIComponent(instanceName)}`, 'POST', { number, status: blocked ? 'block' : 'unblock' });
+    try { await assertPublicEvolutionTarget(credentials.baseUrl); }
+    catch (error) { throw new ServiceUnavailableException({ code: 'WHATSAPP_BLOCK_UNAVAILABLE', message: error instanceof UnsafeExternalTargetError ? 'The Evolution API host is unavailable.' : 'The Evolution API could not be reached.' }); }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const url = new URL(`/chat/updateBlockStatus/${encodeURIComponent(instanceName)}`, `${credentials.baseUrl.replace(/\/+$/, '')}/`);
+      const response = await evolutionFetch(url, { method: 'POST', signal: controller.signal, headers: { accept: 'application/json', apikey: credentials.apiKey, 'content-type': 'application/json' }, body: JSON.stringify({ number, status: blocked ? 'block' : 'unblock' }) });
+      if (!response.ok) throw new Error('EVOLUTION_BLOCK_REJECTED');
+    } catch {
+      throw new ServiceUnavailableException({ code: 'WHATSAPP_BLOCK_UNAVAILABLE', message: 'The WhatsApp block operation could not be completed.' });
+    } finally { clearTimeout(timeout); }
   }
 
   async list(instanceName: string, credentials: Extract<ChannelCredentialsDto, { provider: 'evolution' }>): Promise<EvolutionLabel[]> {

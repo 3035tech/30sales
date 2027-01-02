@@ -40,7 +40,7 @@ export class CloserWhatsAppAlertWorker implements OnModuleInit, OnModuleDestroy 
           const context = await this.repository.loadContext(event);
           if (!context) {
             await this.repository.fail(event, 'ALERT_CONTEXT_UNAVAILABLE', true);
-            this.logger.warn(JSON.stringify({ event: 'closer_whatsapp_group_alert', outcome: 'failed', reason: 'context_unavailable', organizationId: event.organizationId, conversationId: event.conversationId }));
+            this.logger.warn(JSON.stringify({ event: 'closer_whatsapp_group_alert', outcome: 'failed', reason: 'context_unavailable', kind: event.kind, organizationId: event.organizationId, conversationId: event.conversationId }));
             continue;
           }
           const credentials = await this.credentialResolver.resolve(context.organizationId, context.channelId, { ciphertext: context.credentialsCiphertext, iv: context.credentialsIv, authTag: context.credentialsAuthTag });
@@ -70,14 +70,14 @@ export class CloserWhatsAppAlertWorker implements OnModuleInit, OnModuleDestroy 
           const delivery = await this.messagingAdapters.sendText({ providerChannelId: context.providerChannelId, recipientPhone: CLOSER_WHATSAPP_ALERT_GROUP_JID, bodyText, credentials, targetMessage: null, mode: 'reply', organizationId: context.organizationId, channelId: context.channelId, correlationId: event.id });
           if (delivery.deliveryState === 'accepted' && delivery.externalMessageId) {
             await this.repository.complete(event);
-            this.logger.log(JSON.stringify({ event: 'closer_whatsapp_group_alert', outcome: 'sent', organizationId: event.organizationId, conversationId: event.conversationId, deliveryState: delivery.deliveryState }));
+            this.logger.log(JSON.stringify({ event: 'closer_whatsapp_group_alert', outcome: 'sent', kind: event.kind, organizationId: event.organizationId, conversationId: event.conversationId, deliveryState: delivery.deliveryState }));
           } else {
             await this.repository.fail(event, delivery.deliveryState === 'unknown' ? 'PROVIDER_DELIVERY_UNKNOWN' : 'PROVIDER_REJECTED_ALERT', true);
-            this.logger.warn(JSON.stringify({ event: 'closer_whatsapp_group_alert', outcome: delivery.deliveryState === 'unknown' ? 'delivery_unknown' : 'provider_rejected', organizationId: event.organizationId, conversationId: event.conversationId }));
+            this.logger.warn(JSON.stringify({ event: 'closer_whatsapp_group_alert', outcome: delivery.deliveryState === 'unknown' ? 'delivery_unknown' : 'provider_rejected', kind: event.kind, organizationId: event.organizationId, conversationId: event.conversationId }));
           }
         } catch (error) {
           await this.repository.fail(event, providerRequestStarted ? 'PROVIDER_DELIVERY_UNKNOWN' : 'ALERT_SEND_FAILED', providerRequestStarted).catch(() => undefined);
-          this.logger.error(JSON.stringify({ event: 'closer_whatsapp_group_alert', outcome: 'error', organizationId: event.organizationId, conversationId: event.conversationId, ...safeErrorDiagnostics(error) }));
+          this.logger.error(JSON.stringify({ event: 'closer_whatsapp_group_alert', outcome: 'error', kind: event.kind, organizationId: event.organizationId, conversationId: event.conversationId, ...safeErrorDiagnostics(error) }));
         }
       }
     } finally { this.processing = false; }

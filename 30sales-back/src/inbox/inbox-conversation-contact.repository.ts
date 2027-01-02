@@ -37,6 +37,36 @@ export class InboxConversationContactRepository {
     });
   }
 
+  async setConversationArchived(input: { organizationId: string; conversationId: string; userId: string; archived: boolean; isPlatformOrganizationContext?: boolean }): Promise<boolean> {
+    if (!input.isPlatformOrganizationContext && !await this.accessRepo.canAccessConversationLine(input.organizationId, input.conversationId, input.userId)) return false;
+    const now = new Date();
+    const [updated] = await database.update(conversations).set({ providerArchived: input.archived, updatedAt: now })
+      .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.id, input.conversationId))).returning({ id: conversations.id });
+    if (!updated) return false;
+    await database.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: input.conversationId, occurredAt: now.toISOString() })})`);
+    return true;
+  }
+
+  async setConversationPinned(input: { organizationId: string; conversationId: string; userId: string; pinned: boolean; isPlatformOrganizationContext?: boolean }): Promise<boolean> {
+    if (!input.isPlatformOrganizationContext && !await this.accessRepo.canAccessConversationLine(input.organizationId, input.conversationId, input.userId)) return false;
+    const now = new Date();
+    const [updated] = await database.update(conversations).set({ providerPinned: input.pinned, updatedAt: now })
+      .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.id, input.conversationId))).returning({ id: conversations.id });
+    if (!updated) return false;
+    await database.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: input.conversationId, occurredAt: now.toISOString() })})`);
+    return true;
+  }
+
+  async setConversationMuted(input: { organizationId: string; conversationId: string; userId: string; muted: boolean; isPlatformOrganizationContext?: boolean }): Promise<boolean> {
+    if (!input.isPlatformOrganizationContext && !await this.accessRepo.canAccessConversationLine(input.organizationId, input.conversationId, input.userId)) return false;
+    const now = new Date();
+    const [updated] = await database.update(conversations).set({ isMuted: input.muted, updatedAt: now })
+      .where(and(eq(conversations.organizationId, input.organizationId), eq(conversations.id, input.conversationId))).returning({ id: conversations.id });
+    if (!updated) return false;
+    await database.execute(sql`select pg_notify('sales_inbox_updates', ${JSON.stringify({ organizationId: input.organizationId, conversationId: input.conversationId, occurredAt: now.toISOString() })})`);
+    return true;
+  }
+
   async reconcileContact(input: ConversationContactReconcileDto): Promise<ConversationContactReconcileResultDto | 'not_found' | 'missing_contact' | 'invalid_phone' | 'contact_shared_across_lines' | 'changed_concurrently'> {
     const phone = input.phone?.trim();
     const digits = phone?.replace(/\D/g, '') ?? '';

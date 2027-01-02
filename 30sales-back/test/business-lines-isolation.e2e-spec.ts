@@ -7,7 +7,7 @@ import { accounts, activities, auditEvents, businessLineMembers, businessLines, 
 import { BusinessLineCreateCommandDto, BusinessLineMembersCommandDto, BusinessLineUpdateCommandDto, createBusinessLineSchema, updateBusinessLineSchema } from '../src/business-lines/business-lines.dto';
 import { OpportunityRepositoryAssignOwnerDto, OpportunityRepositoryTransitionDto, transitionOpportunitySchema } from '../src/opportunities/opportunities.dto';
 import { FunnelReportRepositoryQueryDto, funnelReportQuerySchema } from '../src/reports/reports.dto';
-import { LeadRepositoryAccessDto, QualificationFactRepositoryDto, createQualificationFactSchema, listQualificationFactsSchema } from '../src/leads/leads.dto';
+import { LeadRepositoryAccessDto, QualificationFactRecordDto, QualificationFactRepositoryDto, createQualificationFactSchema, listQualificationFactsSchema } from '../src/leads/leads.dto';
 import { LEAD_QUALIFICATION_FACT_AUDIT_ACTION, LEAD_QUALIFICATION_FACT_KEY, LEAD_QUALIFICATION_FACT_RESULT, LEAD_QUALIFICATION_FACT_SOURCE, LEAD_QUALIFICATION_FACT_STATE } from '../src/leads/constants';
 import { ConversationControlDto, ConversationMessagesQueryDto, ConversationReadDto, ConversationRepositoryListDto } from '../src/inbox/inbox.dto';
 import { INBOX_COMMAND_RESULT } from '../src/inbox/inbox.constants';
@@ -79,8 +79,24 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
     reportsRepository = new reportsRepositoryModule.ReportsRepository();
     const leadsRepositoryModule = jest.requireActual<typeof import('../src/leads/leads.repository')>('../src/leads/leads.repository');
     leadsRepository = new leadsRepositoryModule.LeadsRepository();
+    const inboxAccessRepoModule = jest.requireActual<typeof import('../src/inbox/inbox-conversation-access.repository')>('../src/inbox/inbox-conversation-access.repository');
+    const inboxListRepoModule = jest.requireActual<typeof import('../src/inbox/inbox-conversation-list.repository')>('../src/inbox/inbox-conversation-list.repository');
+    const inboxControlRepoModule = jest.requireActual<typeof import('../src/inbox/inbox-conversation-control.repository')>('../src/inbox/inbox-conversation-control.repository');
+    const inboxContactRepoModule = jest.requireActual<typeof import('../src/inbox/inbox-conversation-contact.repository')>('../src/inbox/inbox-conversation-contact.repository');
+    const inboxTagSyncRepoModule = jest.requireActual<typeof import('../src/inbox/inbox-conversation-tag-sync.repository')>('../src/inbox/inbox-conversation-tag-sync.repository');
+    const inboxMediaRepoModule = jest.requireActual<typeof import('../src/inbox/inbox-conversation-media.repository')>('../src/inbox/inbox-conversation-media.repository');
+    const inboxGroupRepoModule = jest.requireActual<typeof import('../src/inbox/inbox-conversation-group.repository')>('../src/inbox/inbox-conversation-group.repository');
     const inboxRepositoryModule = jest.requireActual<typeof import('../src/inbox/inbox.repository')>('../src/inbox/inbox.repository');
-    inboxRepository = new inboxRepositoryModule.InboxRepository();
+    const accessRepo = new inboxAccessRepoModule.InboxConversationAccessRepository();
+    inboxRepository = new inboxRepositoryModule.InboxRepository(
+      accessRepo,
+      new inboxListRepoModule.InboxConversationListRepository(accessRepo),
+      new inboxControlRepoModule.InboxConversationControlRepository(accessRepo),
+      new inboxContactRepoModule.InboxConversationContactRepository(accessRepo),
+      new inboxTagSyncRepoModule.InboxConversationTagSyncRepository(accessRepo),
+      new inboxMediaRepoModule.InboxConversationMediaRepository(accessRepo),
+      new inboxGroupRepoModule.InboxConversationGroupRepository(accessRepo),
+    );
     const inboxMessageRepositoryModule = jest.requireActual<typeof import('../src/inbox/inbox-message.repository')>('../src/inbox/inbox-message.repository');
     inboxMessageRepository = new inboxMessageRepositoryModule.InboxMessageRepository(inboxRepository);
     const webhooksRepositoryModule = jest.requireActual<typeof import('../src/webhooks/webhooks.repository')>('../src/webhooks/webhooks.repository');
@@ -222,7 +238,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
 
     expect(first).toMatchObject({ factKey: LEAD_QUALIFICATION_FACT_KEY.need, state: LEAD_QUALIFICATION_FACT_STATE.confirmed });
     expect(second).toMatchObject({ factKey: LEAD_QUALIFICATION_FACT_KEY.need, state: LEAD_QUALIFICATION_FACT_STATE.conflict });
-    expect(second.id).not.toBe(first.id);
+    expect((second as QualificationFactRecordDto).id).not.toBe((first as QualificationFactRecordDto).id);
 
     const page = await leadsRepository.listQualificationFacts(new QualificationFactRepositoryDto(
       organizationAId,
@@ -443,7 +459,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
 
     const visibleRead = await inboxMessageRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerAId, latestVisibleMessageId));
     expect(visibleRead).toMatchObject({ conversationId, lastReadAt: '2026-11-29T10:10:00.000Z' });
-    const unreadAfterVisibleCursor = await inboxRepository.list(new ConversationRepositoryListDto(organizationAId, ownerAId, true, { conversationId, unreadOnly: true, limit: 25, offset: 0 }));
+    const unreadAfterVisibleCursor = await inboxRepository.list(new ConversationRepositoryListDto(organizationAId, ownerAId, true, { conversationId, unreadOnly: true, mineOnly: false, awaitingHumanReplyOnly: false, archivedOnly: false, sort: 'priority', limit: 25, offset: 0 }));
     expect(unreadAfterVisibleCursor.pagination.total).toBe(0);
 
     const newestMessageId = randomUUID();
@@ -460,7 +476,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
     });
     const latestRead = await inboxMessageRepository.markRead(new ConversationReadDto(organizationAId, conversationId, ownerAId, null));
     expect(latestRead).toMatchObject({ conversationId, lastReadAt: newestMessageAt.toISOString() });
-    const unreadAfterLatestCursor = await inboxRepository.list(new ConversationRepositoryListDto(organizationAId, ownerAId, true, { conversationId, unreadOnly: true, limit: 25, offset: 0 }));
+    const unreadAfterLatestCursor = await inboxRepository.list(new ConversationRepositoryListDto(organizationAId, ownerAId, true, { conversationId, unreadOnly: true, mineOnly: false, awaitingHumanReplyOnly: false, archivedOnly: false, sort: 'priority', limit: 25, offset: 0 }));
 
     expect(unreadAfterLatestCursor.pagination.total).toBe(0);
   });
@@ -566,7 +582,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
   });
 
   it('returns each assignable closer with only their active business line memberships', async () => {
-    const assignees = await opportunitiesRepository.listAssignees(organizationAId);
+    const assignees = await opportunitiesRepository.listAssignees(organizationAId, ownerAId, true);
 
     expect(assignees.find(({ id }) => id === closerA2Id)).toEqual({ id: closerA2Id, name: 'Closer A2', businessLineIds: [lineA2Id] });
     expect(assignees.some(({ id }) => id === memberAId || id === ownerAId)).toBe(false);
@@ -794,7 +810,7 @@ integrationDescribe('BusinessLinesRepository isolation (PostgreSQL)', () => {
 
   async function createLine(tenantId: string, actorId: string, name: string) {
     const input = createBusinessLineSchema.parse({ name, slug: `${name.toLowerCase().replaceAll(' ', '-')}-${randomUUID().slice(0, 8)}` });
-    const result = await repository.create(new BusinessLineCreateCommandDto(tenantId, actorId, input, null));
+    const result = await repository.create(new BusinessLineCreateCommandDto(tenantId, actorId, input, null, false));
     if (typeof result === 'string') throw new Error(`Could not create fixture line: ${result}`);
     return result;
   }

@@ -838,6 +838,7 @@ export const conversations = pgTable('conversations', {
   providerUnreadCount: integer('provider_unread_count'),
   providerDeleted: boolean('provider_deleted'),
   whatsappBlocked: boolean('whatsapp_blocked').default(false).notNull(),
+  isMuted: boolean('is_muted').default(false).notNull(),
   ownerUserId: uuid('owner_user_id').references(() => authUser.id, { onDelete: 'set null' }),
   automationMode: text('automation_mode').default('assistant').notNull(),
   assistantQualificationIntent: text('assistant_qualification_intent'),

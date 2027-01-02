@@ -3,7 +3,7 @@ import { InboxCallMessage, InboxConversationAvatar, InboxEmojiPicker, InboxInlin
 import { formatAudioTime, InboxAudioPlayer, InboxMediaAttachment } from './MessageMedia'
 import { PhoneField } from '../../components/ui/PhoneField'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArrowLeft, Ban, BarChart2, Bot, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Eye, Forward, Info, Loader2, Mail, MapPin, MessageSquareText, Mic, Paperclip, Pencil, Phone, Pin, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, Sticker, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
+import { Archive, ArrowLeft, Ban, BarChart2, BellOff, Bell, Bot, Building2, CalendarClock, Check, CheckCheck, ChevronDown, CircleHelp, CircleX, CirclePlus, ClipboardList, Clock3, Copy, Download, Ellipsis, Eye, Forward, Info, Loader2, Mail, MapPin, MessageSquareText, Mic, Paperclip, Pencil, Phone, Pin, PinOff, RefreshCw, Reply, Send, SlidersHorizontal, Smile, SmilePlus, Sparkles, Square, Sticker, UserRound, UserRoundCheck, UserRoundPlus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { api, ApiError, INBOX_CONTACT_ERROR_CODE, INBOX_MEDIA_ERROR_CODE, INBOX_SEND_ERROR_CODE, type BusinessLineDto, type ChannelDto, type MessageAttachmentDto, type MessageDto, type PipelineStageDto, type QualificationFactDto } from '../../lib/api'
@@ -284,6 +284,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const [controlling, setControlling] = useState(false)
   const [whatsappBlockDialogOpen, setWhatsappBlockDialogOpen] = useState(false)
   const [whatsappBlockSaving, setWhatsappBlockSaving] = useState(false)
+  const [conversationActionSaving, setConversationActionSaving] = useState(false)
   const [controlError, setControlError] = useState('')
   const loadMoreConversationsRef = useRef<HTMLDivElement>(null)
   const [contactContextOpen, setContactContextOpen] = useState(false)
@@ -349,7 +350,7 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
   const skipUnreadAutoSelect = useRef(false)
   const unreadOnlyRef = useRef(false)
   const { messages, setMessages, messagesConversationId, messagesLoading, messagesLoadError, setMessagesLoadError, olderMessagesAvailable, olderMessagesOffset, olderMessagesLoading, setOlderMessagesLoading, setOlderMessagesAvailable, setOlderMessagesOffset, messageSearch, setMessageSearch, messageSearchDraft, setMessageSearchDraft, reactionBusyMessageId, setReactionBusyMessageId, messageReactions, visibleMessages, refreshMessagesRef } = useMessageThread({ selectedId, selectedConversation: undefined })
-  const { conversations, conversationTotal, loading, error, loadingMoreConversations, loadMoreConversationsError, businessLineFilter, setBusinessLineFilter, channelFilter, setChannelFilter, tagFilter, setTagFilter, statusFilter, setStatusFilter, ownerFilter, setOwnerFilter, setDebouncedSearch, searchResetVersion, unreadOnly, setUnreadOnly, conversationSort, setConversationSort, quickView, hasConversationFilters, activeAdvancedFilterCount, applyQuickView, clearConversationFilters, refresh, refreshRef, loadMoreConversations, clockNow, mobilePane, setMobilePane, filtersOpen, setFiltersOpen } = useConversationList({ initialSearch, initialConversationId, globalBusinessLineId, setSelectedId, onRealtimeUpdate, refreshMessagesRef, selectedIdRef, unreadOnlyRef, skipUnreadAutoSelect, conversationItemsRef, loadMoreConversationsRef, setPresenceState, presenceTimerRef })
+  const { conversations, conversationTotal, loading, error, loadingMoreConversations, loadMoreConversationsError, businessLineFilter, setBusinessLineFilter, channelFilter, setChannelFilter, tagFilter, setTagFilter, statusFilter, setStatusFilter, ownerFilter, setOwnerFilter, setDebouncedSearch, searchResetVersion, unreadOnly, setUnreadOnly, archivedOnly, setArchivedOnly, conversationSort, setConversationSort, quickView, hasConversationFilters, activeAdvancedFilterCount, applyQuickView, clearConversationFilters, refresh, refreshRef, loadMoreConversations, clockNow, mobilePane, setMobilePane, filtersOpen, setFiltersOpen } = useConversationList({ initialSearch, initialConversationId, globalBusinessLineId, setSelectedId, onRealtimeUpdate, refreshMessagesRef, selectedIdRef, unreadOnlyRef, skipUnreadAutoSelect, conversationItemsRef, loadMoreConversationsRef, setPresenceState, presenceTimerRef })
   const selected = useMemo(() => conversations.find((conversation) => conversation.id === selectedId), [conversations, selectedId])
   const handleAudioMediaReady = useCallback((file: File) => { setMediaDraft(file) }, [])
   const handleAudioError = useCallback((msg: string) => { setMessageSendError(msg) }, [])
@@ -614,6 +615,48 @@ export function InboxWorkspace({ initialSearch = '', initialConversationId = '',
       notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inbox.whatsappBlockFailed'))
     } finally {
       setWhatsappBlockSaving(false)
+    }
+  }
+  const toggleArchived = async () => {
+    if (!selected || conversationActionSaving) return
+    setConversationActionSaving(true)
+    const wasArchived = selected.providerArchived
+    try {
+      await api.inbox.setArchived(selected.id, !wasArchived)
+      await refresh()
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t(wasArchived ? 'inbox.unarchived' : 'inbox.archived'))
+    } catch {
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inbox.archiveFailed'))
+    } finally {
+      setConversationActionSaving(false)
+    }
+  }
+  const togglePinned = async () => {
+    if (!selected || conversationActionSaving) return
+    setConversationActionSaving(true)
+    const wasPinned = selected.providerPinned
+    try {
+      await api.inbox.setPinned(selected.id, !wasPinned)
+      await refresh(true)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t(wasPinned ? 'inbox.unpinned' : 'inbox.pinned'))
+    } catch {
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inbox.pinFailed'))
+    } finally {
+      setConversationActionSaving(false)
+    }
+  }
+  const toggleMuted = async () => {
+    if (!selected || conversationActionSaving) return
+    setConversationActionSaving(true)
+    const wasMuted = selected.isMuted
+    try {
+      await api.inbox.setMuted(selected.id, !wasMuted)
+      await refresh(true)
+      notifySystemAlert(SYSTEM_ALERT_KIND.success, t(wasMuted ? 'inbox.unmuted' : 'inbox.muted'))
+    } catch {
+      notifySystemAlert(SYSTEM_ALERT_KIND.error, t('inbox.muteFailed'))
+    } finally {
+      setConversationActionSaving(false)
     }
   }
   const controlConversation = async (action: 'claim' | 'release' | 'assign' | 'resolve' | 'reopen' | 'restoreReplyAssessment') => {
@@ -1130,7 +1173,10 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
             <div><dt><Building2 size={14} />{t('inbox.company')}</dt><dd>{selected.accountName ?? '—'}</dd></div>
           </dl></section>
           {selected.conversationType !== 'group' && <Button type="button" onClick={openContactDetailsEdit}><Pencil size={15} aria-hidden="true" />{t('inbox.contactNameEdit.action')}</Button>}
-          {selected.conversationType === 'direct' && selected.channelProvider === 'evolution' && canManageSelected && <Button type="button" disabled={whatsappBlockSaving} onClick={() => setWhatsappBlockDialogOpen(true)}><Ban size={15} aria-hidden="true" />{t(selected.whatsappBlocked ? 'inbox.whatsappUnblockAction' : 'inbox.whatsappBlockAction')}</Button>}
+          {selected.conversationType === 'direct' && selected.channelProvider === 'evolution' && (canManageSelected || selected.automationMode === 'assistant') && <Button type="button" disabled={whatsappBlockSaving} onClick={() => setWhatsappBlockDialogOpen(true)}><Ban size={15} aria-hidden="true" />{t(selected.whatsappBlocked ? 'inbox.whatsappUnblockAction' : 'inbox.whatsappBlockAction')}</Button>}
+          <Button type="button" disabled={conversationActionSaving} onClick={() => void toggleArchived()}>{selected.providerArchived ? <><Archive size={15} aria-hidden="true" />{t('inbox.unarchiveAction')}</> : <><Archive size={15} aria-hidden="true" />{t('inbox.archiveAction')}</>}</Button>
+          <Button type="button" disabled={conversationActionSaving} onClick={() => void togglePinned()}>{selected.providerPinned ? <><PinOff size={15} aria-hidden="true" />{t('inbox.unpinAction')}</> : <><Pin size={15} aria-hidden="true" />{t('inbox.pinAction')}</>}</Button>
+          <Button type="button" disabled={conversationActionSaving} onClick={() => void toggleMuted()}>{selected.isMuted ? <><Bell size={15} aria-hidden="true" />{t('inbox.unmuteAction')}</> : <><BellOff size={15} aria-hidden="true" />{t('inbox.muteAction')}</>}</Button>
           {selected && <Button type="button" onClick={openContactReconciliation}><UserRoundCheck size={15} aria-hidden="true" />{t('inbox.contactReconciliation.action')}</Button>}
           {selected.conversationType === 'direct' && (canManageSelected || selected.automationMode === 'assistant') && <Button type="button" onClick={openFollowUp}><CalendarClock size={15} aria-hidden="true" />{t('inbox.followUp.action')}</Button>}
           <section className="inbox-contact-section"><h4>{t('inbox.leadContext')}</h4><dl>
@@ -1226,6 +1272,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
             <label className="inbox-channel-filter">{t('channels.inboxFilter')}<SelectField value={channelFilter} onChange={(event) => { setChannelFilter(event.target.value); }} disabled={sendingMessage}><option value="">{t('channels.allInboxChannels')}</option>{channels.filter((channel) => !businessLineFilter || channel.businessLineId === businessLineFilter).map((channel) => <option key={channel.id} value={channel.id}>{channel.displayName} · {channel.phoneNumber}</option>)}</SelectField></label>
             <label className="inbox-channel-filter"><span className="inbox-tag-filter-label"><span style={{ background: tags.find((tag) => tag.id === tagFilter)?.color ?? undefined }} aria-hidden="true" />{t('inboxComposer.tagFilter')}</span><SelectField value={tagFilter} onChange={(event) => { setTagFilter(event.target.value); }} disabled={sendingMessage}><option value="">{t('inboxComposer.allTags')}</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</SelectField></label>
             <label className="inbox-unread-filter"><CheckboxField checked={unreadOnly} onChange={(event) => { setUnreadOnly(event.target.checked); }} />{t('inbox.unreadOnly')}</label>
+            <label className="inbox-unread-filter"><CheckboxField checked={archivedOnly} onChange={(event) => { setArchivedOnly(event.target.checked); }} />{t('inbox.archivedOnly')}</label>
             {hasConversationFilters && <Button type="button" className="inbox-clear-all-filters" onClick={() => { clearConversationFilters(); setFiltersOpen(false) }}>{t('inbox.clearConversationFilters')}</Button>}
           </div>
         </Modal>
@@ -1236,7 +1283,7 @@ const formatDate = (value: string | null) => value ? formatOperationDateTime(val
           const label = conversation.conversationType === 'group' ? getGroupConversationName(conversation.displayName, t('inbox.groupConversation')) : conversation.personName ?? conversation.accountName ?? t('inbox.unknownContact')
           const replyStatus = conversation.awaitingHumanReplySince ? conversationReplyStatuses.get(conversation.id) ?? 'waiting' : null
           return <Button key={conversation.id} className={`inbox-conversation ${conversation.id === selectedId ? 'selected' : ''} ${conversation.unread ? 'unread' : ''} ${replyStatus ? `is-awaiting-reply is-response-${replyStatus}` : ''}`} onClick={() => selectConversation(conversation.id)} aria-pressed={conversation.id === selectedId}>
-            <InboxConversationAvatar conversationId={conversation.id} label={label} enabled={conversation.provider === 'evolution' && (conversation.conversationType === 'direct' || conversation.conversationType === 'group')} /><span className="inbox-conversation-copy"><span className="inbox-conversation-topline"><strong title={label}>{label}</strong>{conversation.providerPinned && <Pin size={11} className="inbox-conversation-pin" aria-label={t('inbox.providerPinned')} title={t('inbox.providerPinned')} />}{conversation.providerArchived && <Archive size={11} className="inbox-conversation-archived" aria-label={t('inbox.providerArchived')} title={t('inbox.providerArchived')} />}{conversation.lastMessageAt && <time dateTime={conversation.lastMessageAt}>{formatConversationListTimestamp(conversation.lastMessageAt)}</time>}</span><span className="inbox-conversation-meta"><small>{conversation.conversationType === 'group' ? conversation.lastMessageAuthorName ?? conversation.lastMessageAuthorPhone ?? t('inbox.groupConversation') : conversation.personPhone ?? '—'}</small>{conversation.channelName && <small className="inbox-conversation-channel" title={conversation.channelName}>{conversation.channelName}</small>}</span><span className="inbox-conversation-preview">{conversation.lastMessageDirection === 'outbound' && <span className={`inbox-list-ticks ${conversation.lastMessageDeliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${conversation.lastMessageDeliveryState ?? 'unknown'}`)}>{conversation.lastMessageDeliveryState === 'requested' ? <Clock3 size={13} /> : conversation.lastMessageDeliveryState === 'delivered' || conversation.lastMessageDeliveryState === 'read' ? <CheckCheck size={14} /> : <Check size={14} />}</span>}<span className="inbox-conversation-preview-text">{conversation.lastMessagePreviewKind === 'encrypted_reaction' ? t('inbox.encryptedReactionPreview') : conversation.lastMessagePreview ?? (conversation.lastMessagePreviewKind === 'non_text' ? t('inbox.mediaPreview') : t('inbox.noMessagesYet'))}</span></span>{conversation.awaitingHumanReplySince && <small className={`inbox-waiting-indicator ${conversation.replyAssessmentPending ? 'inbox-assessment-pending' : ''}`}><Clock3 size={13} aria-hidden="true" />{conversation.replyAssessmentPending ? t('inbox.replyAssessmentPending') : conversation.replyAssessmentDelayed ? t('inbox.replyAssessmentDelayed', { status: awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId) }) : awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId)}</small>}{conversation.replyAssessmentUncertain && <small className="inbox-waiting-indicator inbox-assessment-uncertain"><Clock3 size={13} aria-hidden="true" />{t('inbox.replyAssessmentUncertain')}</small>}</span>{conversation.unread && <span className="inbox-unread-indicator" aria-label={t('inbox.unread')} />}
+            <InboxConversationAvatar conversationId={conversation.id} label={label} enabled={conversation.provider === 'evolution' && (conversation.conversationType === 'direct' || conversation.conversationType === 'group')} /><span className="inbox-conversation-copy"><span className="inbox-conversation-topline"><strong title={label}>{label}</strong>{conversation.providerPinned && <Pin size={11} className="inbox-conversation-pin" aria-label={t('inbox.providerPinned')} />}{conversation.providerArchived && <Archive size={11} className="inbox-conversation-archived" aria-label={t('inbox.providerArchived')} />}{conversation.isMuted && <BellOff size={11} className="inbox-conversation-muted" aria-label={t('inbox.muted')} />}{conversation.lastMessageAt && <time dateTime={conversation.lastMessageAt}>{formatConversationListTimestamp(conversation.lastMessageAt)}</time>}</span><span className="inbox-conversation-meta"><small>{conversation.conversationType === 'group' ? conversation.lastMessageAuthorName ?? conversation.lastMessageAuthorPhone ?? t('inbox.groupConversation') : conversation.personPhone ?? '—'}</small>{conversation.channelName && <small className="inbox-conversation-channel" title={conversation.channelName}>{conversation.channelName}</small>}</span><span className="inbox-conversation-preview">{conversation.lastMessageDirection === 'outbound' && <span className={`inbox-list-ticks ${conversation.lastMessageDeliveryState === 'read' ? 'is-read' : ''}`} aria-label={t(`inbox.delivery.${conversation.lastMessageDeliveryState ?? 'unknown'}`)}>{conversation.lastMessageDeliveryState === 'requested' ? <Clock3 size={13} /> : conversation.lastMessageDeliveryState === 'delivered' || conversation.lastMessageDeliveryState === 'read' ? <CheckCheck size={14} /> : <Check size={14} />}</span>}<span className="inbox-conversation-preview-text">{conversation.lastMessagePreviewKind === 'encrypted_reaction' ? t('inbox.encryptedReactionPreview') : conversation.lastMessagePreview ?? (conversation.lastMessagePreviewKind === 'non_text' ? t('inbox.mediaPreview') : t('inbox.noMessagesYet'))}</span></span>{conversation.awaitingHumanReplySince && <small className={`inbox-waiting-indicator ${conversation.replyAssessmentPending ? 'inbox-assessment-pending' : ''}`}><Clock3 size={13} aria-hidden="true" />{conversation.replyAssessmentPending ? t('inbox.replyAssessmentPending') : conversation.replyAssessmentDelayed ? t('inbox.replyAssessmentDelayed', { status: awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId) }) : awaitingReplyLabel(conversation.awaitingHumanReplySince, conversation.channelId)}</small>}{conversation.replyAssessmentUncertain && <small className="inbox-waiting-indicator inbox-assessment-uncertain"><Clock3 size={13} aria-hidden="true" />{t('inbox.replyAssessmentUncertain')}</small>}</span>{conversation.unread && !conversation.isMuted && <span className="inbox-unread-indicator" aria-label={t('inbox.unread')} />}
           </Button>
         })}
         {loadingMoreConversations && Array.from({ length: 2 }, (_, i) => <div key={i} className="inbox-conversation inbox-conversation--skeleton" aria-hidden="true"><span className="skeleton inbox-avatar" /><span className="inbox-conversation-copy"><span className="skeleton inbox-skeleton-name" style={{ width: `${[65, 80][i]}%` }} /><span className="skeleton inbox-skeleton-line" style={{ width: `${[80, 68][i]}%` }} /><span className="skeleton inbox-skeleton-line" style={{ width: '50%' }} /></span></div>)}

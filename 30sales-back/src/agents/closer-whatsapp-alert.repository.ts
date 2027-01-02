@@ -42,8 +42,6 @@ export class CloserWhatsAppAlertRepository {
   async loadContext(event: CloserWhatsAppAlertQueueEvent): Promise<CloserWhatsAppAlertContext | null> {
     if (event.kind === 'monitor') return this.loadMonitorContext(event);
     const [row] = await database.select({
-      channelId: messagingChannels.id, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId,
-      credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag,
       summary: closerEvents.summary, eventType: closerEvents.eventType, conversationId: conversations.id,
       accountName: accounts.name, contactName: people.name, contactPhone: people.phone, closerName: authUser.name,
       businessLineId: messagingChannels.businessLineId,
@@ -55,10 +53,12 @@ export class CloserWhatsAppAlertRepository {
       .innerJoin(authMember, and(eq(authMember.userId, closerEvents.assignedToUserId), eq(authMember.organizationId, closerEvents.organizationId)))
       .innerJoin(authUser, eq(authUser.id, authMember.userId))
       .where(and(eq(closerEvents.id, event.closerEventId), eq(closerEvents.organizationId, event.organizationId), eq(closerEvents.conversationId, event.conversationId), eq(closerEvents.status, 'new'), eq(conversations.id, event.conversationId), eq(conversations.automationMode, 'human'))).limit(1);
-    if (!row || !row.businessLineId || !row.credentialsCiphertext || !row.credentialsIv || !row.credentialsAuthTag || row.provider !== 'evolution') return null;
+    if (!row?.businessLineId) return null;
+    const alertChannel = await this.findAlertChannel(event.organizationId);
+    if (!alertChannel) return null;
     return {
-      channelId: row.channelId, provider: row.provider, providerChannelId: row.providerChannelId,
-      credentialsCiphertext: row.credentialsCiphertext, credentialsIv: row.credentialsIv, credentialsAuthTag: row.credentialsAuthTag,
+      channelId: alertChannel.channelId, provider: 'evolution', providerChannelId: alertChannel.providerChannelId,
+      credentialsCiphertext: alertChannel.credentialsCiphertext, credentialsIv: alertChannel.credentialsIv, credentialsAuthTag: alertChannel.credentialsAuthTag,
       summary: row.summary, accountName: row.accountName, contactName: row.contactName,
       contactPhone: row.contactPhone, closerName: row.closerName, eventType: row.eventType,
       conversationId: row.conversationId, businessLineId: row.businessLineId, organizationId: event.organizationId, kind: 'handoff', reason: null, nextStep: null,
@@ -67,24 +67,45 @@ export class CloserWhatsAppAlertRepository {
 
   private async loadMonitorContext(event: Extract<CloserWhatsAppAlertQueueEvent, { kind: 'monitor' }>): Promise<CloserWhatsAppAlertContext | null> {
     const [row] = await database.select({
-      channelId: messagingChannels.id, provider: messagingChannels.provider, providerChannelId: messagingChannels.providerChannelId,
-      credentialsCiphertext: messagingChannels.credentialsCiphertext, credentialsIv: messagingChannels.credentialsIv, credentialsAuthTag: messagingChannels.credentialsAuthTag,
       accountName: accounts.name, contactName: people.name, contactPhone: people.phone,
       businessLineId: messagingChannels.businessLineId,
     }).from(conversations)
-      .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId), eq(messagingChannels.isActive, true)))
+      .innerJoin(messagingChannels, and(eq(messagingChannels.id, conversations.channelId), eq(messagingChannels.organizationId, conversations.organizationId)))
       .innerJoin(businessLines, and(eq(businessLines.id, messagingChannels.businessLineId), eq(businessLines.organizationId, messagingChannels.organizationId), eq(businessLines.status, 'active')))
       .leftJoin(accounts, and(eq(accounts.id, conversations.accountId), eq(accounts.organizationId, conversations.organizationId)))
       .innerJoin(people, and(eq(people.id, conversations.personId), eq(people.organizationId, conversations.organizationId)))
-      .where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.automationMode, 'assistant'), eq(conversations.whatsappBlocked, false), sql`${conversations.ownerUserId} is null`)).limit(1);
-    if (!row || !row.businessLineId || !row.credentialsCiphertext || !row.credentialsIv || !row.credentialsAuthTag || row.provider !== 'evolution') return null;
+      .where(and(eq(conversations.id, event.conversationId), eq(conversations.organizationId, event.organizationId), eq(conversations.whatsappBlocked, false))).limit(1);
+    if (!row?.businessLineId) return null;
+    const alertChannel = await this.findAlertChannel(event.organizationId);
+    if (!alertChannel) return null;
     return {
-      channelId: row.channelId, provider: row.provider, providerChannelId: row.providerChannelId,
-      credentialsCiphertext: row.credentialsCiphertext, credentialsIv: row.credentialsIv, credentialsAuthTag: row.credentialsAuthTag,
+      channelId: alertChannel.channelId, provider: 'evolution', providerChannelId: alertChannel.providerChannelId,
+      credentialsCiphertext: alertChannel.credentialsCiphertext, credentialsIv: alertChannel.credentialsIv, credentialsAuthTag: alertChannel.credentialsAuthTag,
       summary: event.summary, accountName: row.accountName, contactName: row.contactName, contactPhone: row.contactPhone,
       closerName: 'Quem assumir primeiro no Inbox', eventType: 'buying_intent', conversationId: event.conversationId,
       businessLineId: row.businessLineId, organizationId: event.organizationId, kind: 'monitor', reason: event.reason, nextStep: event.nextStep,
     };
+  }
+
+  private async findAlertChannel(organizationId: string): Promise<{ channelId: string; providerChannelId: string; credentialsCiphertext: string; credentialsIv: string; credentialsAuthTag: string } | null> {
+    const [channel] = await database.select({
+      channelId: messagingChannels.id,
+      providerChannelId: messagingChannels.providerChannelId,
+      credentialsCiphertext: messagingChannels.credentialsCiphertext,
+      credentialsIv: messagingChannels.credentialsIv,
+      credentialsAuthTag: messagingChannels.credentialsAuthTag,
+    }).from(messagingChannels)
+      .where(and(
+        eq(messagingChannels.organizationId, organizationId),
+        eq(messagingChannels.provider, 'evolution'),
+        eq(messagingChannels.isActive, true),
+        sql`${messagingChannels.credentialsCiphertext} is not null`,
+        sql`${messagingChannels.credentialsIv} is not null`,
+        sql`${messagingChannels.credentialsAuthTag} is not null`,
+      ))
+      .orderBy(asc(messagingChannels.createdAt)).limit(1);
+    if (!channel?.credentialsCiphertext || !channel.credentialsIv || !channel.credentialsAuthTag) return null;
+    return { channelId: channel.channelId, providerChannelId: channel.providerChannelId, credentialsCiphertext: channel.credentialsCiphertext, credentialsIv: channel.credentialsIv, credentialsAuthTag: channel.credentialsAuthTag };
   }
 
   async complete(event: CloserWhatsAppAlertQueueEvent): Promise<void> {

@@ -386,7 +386,7 @@
 .inbox-conversation-topline { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
 .inbox-conversation-topline strong { flex:1 1 0; min-width:0; }
 .inbox-conversation-topline time { flex:0 0 auto; color:var(--muted,#6f7785); font-size:var(--font-size-xs); font-weight:400; }
-.inbox-conversation-pin,.inbox-conversation-archived { flex:0 0 auto; color:var(--muted,#6f7785); opacity:.65; }
+.inbox-conversation-pin,.inbox-conversation-archived,.inbox-conversation-muted { flex:0 0 auto; color:var(--muted,#6f7785); opacity:.65; }
 .inbox-conversation-meta { display:flex; align-items:center; gap:6px; min-width:0; }
 .inbox-conversation-meta small { min-width:0; }
 .inbox-conversation-channel { flex:1 1 0; padding-inline-start:6px; border-inline-start:1px solid #d6dee8; }

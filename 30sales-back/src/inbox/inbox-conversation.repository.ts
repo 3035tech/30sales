@@ -93,6 +93,18 @@ export class InboxConversationRepository {
     return this.contactRepo.saveContactBlockState(input);
   }
 
+  setConversationArchived(input: { organizationId: string; conversationId: string; userId: string; archived: boolean; isPlatformOrganizationContext?: boolean }): Promise<boolean> {
+    return this.contactRepo.setConversationArchived(input);
+  }
+
+  setConversationPinned(input: { organizationId: string; conversationId: string; userId: string; pinned: boolean; isPlatformOrganizationContext?: boolean }): Promise<boolean> {
+    return this.contactRepo.setConversationPinned(input);
+  }
+
+  setConversationMuted(input: { organizationId: string; conversationId: string; userId: string; muted: boolean; isPlatformOrganizationContext?: boolean }): Promise<boolean> {
+    return this.contactRepo.setConversationMuted(input);
+  }
+
   reconcileContact(input: ConversationContactReconcileDto): Promise<ConversationContactReconcileResultDto | 'not_found' | 'missing_contact' | 'invalid_phone' | 'contact_shared_across_lines' | 'changed_concurrently'> {
     return this.contactRepo.reconcileContact(input);
   }

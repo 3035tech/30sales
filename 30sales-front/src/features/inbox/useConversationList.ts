@@ -112,6 +112,8 @@ export type UseConversationListReturn = {
   setUnreadOnly: React.Dispatch<React.SetStateAction<boolean>>
   awaitingHumanReplyOnly: boolean
   setAwaitingHumanReplyOnly: React.Dispatch<React.SetStateAction<boolean>>
+  archivedOnly: boolean
+  setArchivedOnly: React.Dispatch<React.SetStateAction<boolean>>
   conversationSort: InboxConversationSort
   setConversationSort: React.Dispatch<React.SetStateAction<InboxConversationSort>>
   conversationIdFilter: string
@@ -135,6 +137,7 @@ export type UseConversationListReturn = {
     debouncedSearch: string
     unreadOnly: boolean
     awaitingHumanReplyOnly: boolean
+    archivedOnly: boolean
     conversationSort: InboxConversationSort
   }>
   clockNow: number
@@ -184,6 +187,7 @@ export function useConversationList({
   const [awaitingHumanReplyOnly, setAwaitingHumanReplyOnly] = useState(
     () => new URLSearchParams(window.location.search).get('queue') === 'awaitingMine',
   )
+  const [archivedOnly, setArchivedOnly] = useState(false)
   const [conversationSort, setConversationSort] = useState<InboxConversationSort>('newest')
   const [conversationIdFilter, setConversationIdFilter] = useState(initialConversationId)
 
@@ -213,6 +217,7 @@ export function useConversationList({
     debouncedSearch,
     unreadOnly,
     awaitingHumanReplyOnly,
+    archivedOnly,
     conversationSort,
   })
   filtersRef.current = {
@@ -226,6 +231,7 @@ export function useConversationList({
     debouncedSearch,
     unreadOnly,
     awaitingHumanReplyOnly,
+    archivedOnly,
     conversationSort,
   }
 
@@ -260,7 +266,7 @@ export function useConversationList({
   }, [
     conversationIdFilter, businessLineFilter, channelFilter, tagFilter,
     statusFilter, ownerFilter, mineOnly, debouncedSearch,
-    unreadOnly, awaitingHumanReplyOnly, conversationSort,
+    unreadOnly, awaitingHumanReplyOnly, archivedOnly, conversationSort,
     conversationItemsRef,
   ])
 
@@ -285,6 +291,7 @@ export function useConversationList({
         debouncedSearch,
         unreadOnly,
         awaitingHumanReplyOnly,
+        archivedOnly,
         conversationSort,
       } = filtersRef.current
       try {
@@ -299,6 +306,7 @@ export function useConversationList({
           search: debouncedSearch || undefined,
           unreadOnly,
           awaitingHumanReplyOnly,
+          archivedOnly,
           sort: conversationSort,
           limit: PAGE_SIZE,
           offset: 0,
@@ -365,6 +373,7 @@ export function useConversationList({
         debouncedSearch,
         unreadOnly,
         awaitingHumanReplyOnly,
+        archivedOnly,
         conversationSort,
       } = filtersRef.current
       try {
@@ -379,6 +388,7 @@ export function useConversationList({
           search: debouncedSearch || undefined,
           unreadOnly,
           awaitingHumanReplyOnly,
+          archivedOnly,
           sort: conversationSort,
           limit: PAGE_SIZE,
           offset: nextOffset,
@@ -447,7 +457,7 @@ export function useConversationList({
   }, [
     conversationIdFilter, businessLineFilter, channelFilter, tagFilter,
     statusFilter, ownerFilter, mineOnly, debouncedSearch,
-    unreadOnly, awaitingHumanReplyOnly, conversationSort, refresh,
+    unreadOnly, awaitingHumanReplyOnly, archivedOnly, conversationSort, refresh,
   ])
 
   // SSE / polling for real-time updates
@@ -534,12 +544,13 @@ export function useConversationList({
   // Derived values
   const hasConversationFilters = Boolean(
     conversationIdFilter || businessLineFilter || channelFilter || tagFilter ||
-    statusFilter || ownerFilter || mineOnly || unreadOnly || awaitingHumanReplyOnly || debouncedSearch,
+    statusFilter || ownerFilter || mineOnly || unreadOnly || awaitingHumanReplyOnly || archivedOnly || debouncedSearch,
   )
   const activeAdvancedFilterCount = [
     businessLineFilter, channelFilter, tagFilter, statusFilter, ownerFilter,
     unreadOnly ? 'unread' : '', conversationIdFilter,
     mineOnly ? 'mine' : '', awaitingHumanReplyOnly ? 'awaiting' : '',
+    archivedOnly ? 'archived' : '',
     conversationSort !== 'newest' ? conversationSort : '',
   ].filter(Boolean).length
 
@@ -580,6 +591,7 @@ export function useConversationList({
     setMineOnly(false)
     setUnreadOnly(false)
     setAwaitingHumanReplyOnly(false)
+    setArchivedOnly(false)
     setBusinessLineFilter('')
     setChannelFilter('')
     setTagFilter('')
@@ -618,6 +630,8 @@ export function useConversationList({
     setUnreadOnly,
     awaitingHumanReplyOnly,
     setAwaitingHumanReplyOnly,
+    archivedOnly,
+    setArchivedOnly,
     conversationSort,
     setConversationSort,
     conversationIdFilter,

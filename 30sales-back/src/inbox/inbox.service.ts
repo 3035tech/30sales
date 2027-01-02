@@ -176,6 +176,21 @@ export class InboxService {
     if (!await this.repository.saveContactBlockState({ organizationId: context.organizationId, conversationId, actorUserId: context.userId, correlationId: request.correlationId, blocked })) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
     return { conversationId, blocked };
   }
+  async setArchived(request: ApiRequestDto, conversationId: string, archived: boolean): Promise<{ conversationId: string; archived: boolean }> {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    if (!await this.repository.setConversationArchived({ organizationId: context.organizationId, conversationId, userId: context.userId, archived, isPlatformOrganizationContext: context.isPlatformOrganizationContext })) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
+    return { conversationId, archived };
+  }
+  async setPinned(request: ApiRequestDto, conversationId: string, pinned: boolean): Promise<{ conversationId: string; pinned: boolean }> {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    if (!await this.repository.setConversationPinned({ organizationId: context.organizationId, conversationId, userId: context.userId, pinned, isPlatformOrganizationContext: context.isPlatformOrganizationContext })) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
+    return { conversationId, pinned };
+  }
+  async setMuted(request: ApiRequestDto, conversationId: string, muted: boolean): Promise<{ conversationId: string; muted: boolean }> {
+    const context = await this.tenantAccess.require(request, 'assign', 'inbox');
+    if (!await this.repository.setConversationMuted({ organizationId: context.organizationId, conversationId, userId: context.userId, muted, isPlatformOrganizationContext: context.isPlatformOrganizationContext })) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation was not found in the active organization.' });
+    return { conversationId, muted };
+  }
   async list(request: ApiRequestDto, query: ListConversationsQueryDto): Promise<ConversationPageDto> {
     const context = await this.tenantAccess.require(request, 'read', 'inbox');
     const canManageAll = hasOrganizationRole(context.role, ORGANIZATION_MANAGEMENT_ROLES);
